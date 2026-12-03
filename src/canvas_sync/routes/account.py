@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,10 @@ class FolderRequest(BaseModel):
 
 class MoveRequest(BaseModel):
     root: str
+
+
+class SiteRequest(BaseModel):
+    url: str  # what was typed as the school's Canvas
 
 
 class TokenRequest(BaseModel):
@@ -125,6 +130,11 @@ def routes(b: Backend) -> APIRouter:
             account.user = me["name"]
             account.save()
         return {"ok": True, "user": account.user}
+
+    @r.post("/account/site")
+    async def find_site(req: SiteRequest) -> dict[str, Any]:
+        """Where the Canvas typed is, before signing in there (see `_find_canvas`)."""
+        return await _find_canvas(_canvas_site(req.url))
 
     @r.post("/account/setup")
     async def set_up(req: SetupRequest) -> dict[str, Any]:
@@ -354,6 +364,43 @@ def _canvas_site(url: str) -> str:
     if parts.scheme == "http" and parts.hostname not in ("localhost", "127.0.0.1"):
         raise HTTPException(400, "https only")  # the token would travel unencrypted
     return f"{parts.scheme}://{parts.netloc}"
+
+
+# Canvas sites Instructure hosts, as a page links to them ("https://umich.instructure.com/login").
+_INSTRUCTURE = re.compile(r"https://((?:[a-z0-9-]+\.)+instructure\.com)\b", re.I)
+
+
+async def _canvas_at(http: httpx.AsyncClient, url: str) -> str | None:
+    """The Canvas site answering at `url` (or where it sends you), if one does: signed out,
+    Canvas's API says so in JSON; elsewhere it's a page, or an error from some other server."""
+    resp = await http.get(f"{url}/api/v1/users/self")
+    try:
+        body = parse_json(resp)
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or not {"errors", "id"} & body.keys():
+        return None
+    return f"{resp.url.scheme}://{resp.url.netloc.decode()}"
+
+
+async def _find_canvas(url: str) -> dict[str, Any]:
+    """Where Canvas is, from a site's address: there, or where that sends you; or, for a school's
+    page about Canvas (canvas.it.umich.edu), the Canvas it links to (`linked`). Else a 400."""
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as http:
+            if found := await _canvas_at(http, url):
+                return {"url": found, "linked": False}
+            page = await http.get(url)
+            hosts = dict.fromkeys(h.lower() for h in _INSTRUCTURE.findall(page.text) if not h.lower().startswith("www."))
+            for host in list(hosts)[:5]:
+                try:
+                    if found := await _canvas_at(http, f"https://{host}"):
+                        return {"url": found, "linked": True}
+                except httpx.HTTPError:
+                    continue
+    except httpx.HTTPError:
+        raise HTTPException(400, "can't reach the site")
+    raise HTTPException(400, "not a Canvas site")
 
 
 async def _who(url: str, auth: Auth) -> dict[str, Any]:

@@ -720,3 +720,28 @@ def test_a_config_kept_elsewhere_stays_a_link(root, tmp_path):
     config.symlink_to(kept)
     save_sidebar_order(config, ["Fall 2026"])
     assert config.is_symlink() and Settings.load(kept).term_order == ["Fall 2026"]
+
+
+def test_find_the_canvas_typed(root, tmp_path, keychain, monkeypatch):
+    """Before signing in: whether the address is Canvas, where it sends you, or the Canvas it links to."""
+    def handle(req: httpx.Request) -> httpx.Response:
+        host, path = req.url.host, req.url.path
+        if host in ("canvas.test", "school.instructure.com") and path == "/api/v1/users/self":
+            return httpx.Response(401, json={"status": "unauthenticated", "errors": [{"message": "user authorization required"}]})
+        if host == "old.test":
+            return httpx.Response(301, headers={"location": f"https://canvas.test{path}"})
+        if host == "about.test" and path == "/":  # a school's page about Canvas (S3 behind it)
+            return httpx.Response(200, html='<a href="https://www.instructure.com">x</a> <a href="https://School.instructure.com/login/saml">Sign in</a>')
+        if host == "down.test":
+            raise httpx.ConnectError("no")
+        return httpx.Response(403, content=b"<Error><Code>AccessDenied</Code></Error>", headers={"content-type": "application/xml"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr("httpx.AsyncClient", lambda **kw: real(**{"transport": httpx.MockTransport(handle), **kw}))
+    with client(None, tmp_path) as api:
+        site = lambda url: api.post("/api/account/site", json={"url": url}).json()  # noqa: E731
+        assert site("canvas.test/courses/1") == {"url": "https://canvas.test", "linked": False}
+        assert site("old.test") == {"url": "https://canvas.test", "linked": False}
+        assert site("about.test") == {"url": "https://school.instructure.com", "linked": True}
+        assert site("other.test")["detail"] == "not a Canvas site"
+        assert site("down.test")["detail"] == "can't reach the site"

@@ -10,6 +10,8 @@ new version.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in
   is renewed quietly if it can be, and otherwise the sidebar's top says so (click to sign in).
+- Signing in checks your school's address first: a page about Canvas (canvas.it.umich.edu, say)
+  is swapped for the Canvas it links to, instead of a sign-in window that says "Access Denied".
 
 ## 0.4.0 — 2026-11-15
 

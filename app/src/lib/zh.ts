@@ -536,6 +536,7 @@ export const zh: Record<string, string> = {
   "This folder can't be renamed": "这个文件夹不能重命名",
   "That token isn't valid, or it expired. Make a new one in Canvas.": "令牌无效或已经过期。请在 Canvas 上重新生成一个。",
   "Couldn't reach that address. Make sure it's spelled correctly and check your internet connection.": "连不上这个网址。检查一下网址和网络连接。",
+  "{from} isn't Canvas itself, but it links to your school's Canvas, {to}, which is filled in now. Click Next to use it.": "{from} 不是 Canvas 本身，但它链接到学校的 Canvas：{to}，已经替你填好。点“下一步”就用它。",
   "That address isn't Canvas. Enter your school's Canvas address.": "这个网址不是 Canvas。请填学校 Canvas 的网址。",
   "That isn't a web address. For example: bcourses.berkeley.edu": "网址不对。例如 bcourses.berkeley.edu",
   "Only https addresses work: the token mustn't travel unencrypted.": "只支持 https 网址：令牌不能明文传输。",

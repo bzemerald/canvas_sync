@@ -574,6 +574,9 @@ export const account = () => api<AccountInfo>("/account");
 export const checkAccount = () => api<{ ok: boolean; user?: string; error?: string }>("/account/check");
 /** What signs in to Canvas: an access token, or the cookies of signing in in the app's Canvas window. */
 export type Credentials = { token: string } | { cookies: Record<string, string> };
+/** Where the Canvas typed is (`url`), before signing in there: that address, where it sends you,
+ * or (`linked`) the Canvas a page about it links to. Errors: "not a Canvas site", "can't reach the site". */
+export const findCanvas = (url: string) => post<{ url: string; linked: boolean }>("/account/site", { url });
 /** Sign in (or switch account / school): checks the sign-in, then starts a sync (a folder that has never synced: once its courses are chosen). */
 export const setUp = (url: string, cred: Credentials, root?: string) => post<AccountInfo>("/account/setup", { url, ...cred, root });
 /** The sync folder went missing: where it is now (`isNew` false), or an empty one to sync into anew. */

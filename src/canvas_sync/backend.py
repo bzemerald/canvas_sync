@@ -28,7 +28,7 @@ from .plan import TRANSFERS, Kind, Scope
 from .sync import keep_sign_in, other_sources, reindex
 
 # What works before an account is set up: enough to set one up.
-SETUP_PATHS = {"/health", "/prefs", "/account", "/account/setup", "/open"}
+SETUP_PATHS = {"/health", "/prefs", "/account", "/account/site", "/account/setup", "/open"}
 # What can be asked while the sync folder moves: none of it opens the folder's databases.
 WHILE_MOVING = {"/health", "/sync", "/account", "/account/move"}
 # Opening the app syncs, unless it synced this recently.

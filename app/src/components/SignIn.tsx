@@ -62,9 +62,10 @@ export function SignInForm({ another, seed, onProgress, submitLabel, onDone, onC
   useEffect(() => onProgress?.({ step, url, how, root }), [step, url, how, root]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [linked, setLinked] = useState<{ from: string; to: string } | null>(null); // an address about Canvas, swapped for its Canvas
   const site = siteOf(url);
   const at = STEPS.indexOf(step);
-  const go = (to: Step) => (setError(null), setStep(to));
+  const go = (to: Step) => (setError(null), setLinked(null), setStep(to));
 
   const choose = async () => {
     const picked = await open({ directory: true, title: t("Choose a sync folder"), defaultPath: !root || root.startsWith("~") ? undefined : root });
@@ -85,11 +86,35 @@ export function SignInForm({ another, seed, onProgress, submitLabel, onDone, onC
       setBusy(false);
     }
   };
+  /** The address checked before going on: it must be Canvas (else the sign-in window would show
+   * whatever is there). Where it sends you is used instead; a page linking to a Canvas
+   * (canvas.it.umich.edu) has that put in, for you to see and go on. */
+  const checkSite = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const found = await api.findCanvas(url);
+      const host = new URL(found.url).host;
+      if (found.linked) {
+        setLinked({ from: new URL(site ?? found.url).host, to: host });
+        setUrl(host);
+        return;
+      }
+      if (host !== new URL(site ?? found.url).host) setUrl(host);
+      go("auth");
+    } catch (err) {
+      setLinked(null);
+      setError(friendly((err as Error).message));
+    } finally {
+      setBusy(false);
+    }
+  };
   const ready = step === "folder" ? !!root : step === "site" ? !!site : how === "browser" || !!token.trim();
   const next = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready || busy) return;
     if (step === "auth") void signIn();
+    else if (step === "site") void checkSite();
     else go(STEPS[at + 1]);
   };
 
@@ -115,8 +140,13 @@ export function SignInForm({ another, seed, onProgress, submitLabel, onDone, onC
       {step === "site" && (
         <label className="block">
           <span className="mb-1 block font-medium">{t("Your school's Canvas address")}</span>
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t("e.g. bcourses.berkeley.edu")} autoFocus
+          <input value={url} onChange={(e) => (setUrl(e.target.value), setLinked(null))} placeholder={t("e.g. bcourses.berkeley.edu")} autoFocus
             spellCheck={false} autoCapitalize="off" className={inputClass} />
+          {linked && (
+            <span className="mt-1.5 block text-xs leading-relaxed text-muted">
+              {t("{from} isn't Canvas itself, but it links to your school's Canvas, {to}, which is filled in now. Click Next to use it.", linked)}
+            </span>
+          )}
         </label>
       )}
       {step === "auth" && <AuthChoice how={how} setHow={(h) => (setHow(h), setError(null))} token={token} setToken={setToken} site={site} />}
@@ -125,7 +155,7 @@ export function SignInForm({ another, seed, onProgress, submitLabel, onDone, onC
         {onCancel && <Button type="button" onClick={onCancel} className="mr-auto">{t("Cancel")}</Button>}
         {at > 0 && <Button type="button" disabled={busy} onClick={() => go(STEPS[at - 1])}>{t("Back")}</Button>}
         <Button primary type="submit" disabled={busy || !ready}>
-          {busy ? t("Signing in…") : step !== "auth" ? t("Next") : how === "browser" ? t("Open the sign-in page…") : submitLabel ?? t("Sign in")}
+          {busy ? (step === "site" ? t("Checking…") : t("Signing in…")) : step !== "auth" ? t("Next") : how === "browser" ? t("Open the sign-in page…") : submitLabel ?? t("Sign in")}
         </Button>
       </div>
     </form>
