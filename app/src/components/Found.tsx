@@ -42,6 +42,7 @@ const VIEW_WORDS: Record<ViewName, string[]> = {
   files: ["Files", "Recently added files"],
   syllabus: ["Syllabus", "Syllabus@@full"],
   pages: ["Pages"],
+  recordings: ["Recordings", "Recording", "录课", "录像"], // i18n-ignore
   tools: ["Tools and links"],
   canvas: ["Open in Canvas"],
 };
@@ -52,6 +53,7 @@ const KIND_WORDS: Record<string, string> = {
   assignment: "Assignments",
   page: "Page",
   post: "Post",
+  recording: "Recording",
   module: "Module",
   tool: "External tool",
   link: "Links",
@@ -62,7 +64,8 @@ const KIND_WORDS: Record<string, string> = {
 };
 // The words a query says a kind of thing by (both languages, as the app says them; one word each).
 const KIND_SAID: Record<KindId, string[]> = {
-  course: ["Course"], announcement: ["Announcements"], assignment: ["Assignments"], page: ["Pages", "Page"], post: ["Post", "Discussion", "thread"], module: ["Modules", "Module"],
+  course: ["Course"], announcement: ["Announcements"], assignment: ["Assignments"], page: ["Pages", "Page"], post: ["Post", "Discussion", "thread"],
+  recording: ["Recordings", "Recording", "录课", "录像"], module: ["Modules", "Module"], // i18n-ignore
   tool: ["External tool", "工具"], link: ["Links"], note: ["Notes"], search: ["Smart folder"], file: ["Files", "File"], folder: ["Folder"], // i18n-ignore
 };
 const KIND_OF_WORD: Record<string, KindId> = Object.fromEntries(
@@ -402,7 +405,7 @@ const STATUS_LABEL = { todo: t("Not submitted"), missing: t("Missing"), overdue:
 const KIND_THING: Record<KindId, Thing> = {
   course: { type: "course", course: -1 }, announcement: { type: "view", course: -1, view: "announcements" },
   assignment: { type: "view", course: -1, view: "assignments" }, page: { type: "view", course: -1, view: "pages" },
-  post: { type: "view", course: -1, view: "ed" },
+  post: { type: "view", course: -1, view: "ed" }, recording: { type: "view", course: -1, view: "recordings" },
   module: { type: "module", course: -1, module: -1 }, tool: { type: "tool", course: -1, tool: -1 }, link: { type: "link", url: "" },
   note: { type: "note", course: -1, id: "" }, search: { type: "search", query: "", courses: [], kinds: [], content: false },
   file: { type: "view", course: -1, view: "files" }, folder: { type: "folder", path: "" },

@@ -25,7 +25,7 @@ from rapidfuzz.distance import DamerauLevenshtein
 
 from .config import Settings
 from .courses import code_keys, course_label, normalized
-from .documents import DOC_BODY, canvas_copy
+from .documents import body, canvas_copy
 from .layout import Layout
 from .models import Course
 from .state import State
@@ -460,7 +460,7 @@ class Index:
             )
         for d in state.documents():
             raw, cid, kind = d.raw, d.course_id, d.kind
-            html = raw.get(DOC_BODY.get(kind, ""), "") or ""
+            html = body(kind, raw)
             ed = raw.get("ed") or {}
             # On Ed: what staff answered is part of it (the rest of the replies isn't), and its
             # category is where it is ("cs70 homework" finds what's in Homework).

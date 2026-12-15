@@ -60,7 +60,7 @@ def test_a_place_follows_the_default_until_arranged():
     # The default is what you made it: hidden, renamed, in another order.
     default = [Entry(view(None, "files"), "Files"), Entry(view(None, "pages"), hidden=True)]
     tabs = Place("tabs", 1, [], default)
-    assert tabs.arranged([]) == [*TABS[:6], Entry(view(1, "files"), "Files"), TABS[7], Entry(view(1, "pages"), hidden=True)]
+    assert tabs.arranged([]) == [*TABS[:6], Entry(view(1, "files"), "Files"), TABS[7], Entry(view(1, "pages"), hidden=True), TABS[9]]
 
     overview = Place("overview", 1, [], usual("overview"))
     assert [(e.thing.view, e.hidden) for e in overview.arranged([])][-2:] == [("tools", False), ("syllabus", True)]
@@ -171,7 +171,8 @@ def test_older_config_and_prefs_are_rewritten(root, tmp_path, fake: FakeCanvas):
                 for e in r[place] if not e["hidden"]]
     assert shown("tabs") == [("view", "overview", ""), ("folder", f"{COURSE}/Modules", "files"), ("view", "files", ""),
                              ("view", "assignments", ""), ("view", "announcements", ""), ("view", "ed", ""),
-                             ("view", "syllabus", ""), ("view", "pages", "")]  # (Ed, new since: after Announcements, as by default)
+                             ("view", "syllabus", ""), ("view", "pages", ""),
+                             ("view", "recordings", "")]  # (Ed and Recordings, new since: where they are by default)
     assert shown("overview") == [("view", "files", ""), ("note", "n1", ""), ("doc", "course-policies", "Course Policies"),
                                  ("search", None, ""), ("view", "tools", ""), ("view", "ed", "")]
     assert [e["courses"] for e in r["overview"] if e["type"] == "search"] == [[1]]  # (it searched this course)

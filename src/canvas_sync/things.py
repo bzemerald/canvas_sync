@@ -22,11 +22,12 @@ from .paths import under
 
 # A course's views: what its built-in tabs and cards show. `tools` is its tools and links (Tools
 # and links); `canvas` the course on Canvas.
-# `ed` is what it has on Ed: its posts and announcements there.
+# `ed` is what it has on Ed: its posts and announcements there. `recordings`: its lectures on Kaltura.
 VIEWS = ("overview", "modules", "announcements", "ed", "assignments", "grades", "files", "syllabus", "pages",
-         "tools", "canvas")
-DOC_KINDS = ("announcement", "assignment", "page", "post")  # (the syllabus is a view; a post is on Ed)
-SEARCH_KINDS = ("file", "page", "assignment", "announcement", "syllabus", "post")
+         "recordings", "tools", "canvas")
+# (the syllabus is a view; a post is on Ed; a recording on Kaltura)
+DOC_KINDS = ("announcement", "assignment", "page", "post", "recording")
+SEARCH_KINDS = ("file", "page", "assignment", "announcement", "syllabus", "post", "recording")
 NOTE_ID = re.compile(r"[a-z0-9-]{1,40}")
 
 # By type, the fields that say which one a thing is.

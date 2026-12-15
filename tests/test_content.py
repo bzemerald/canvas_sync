@@ -55,7 +55,7 @@ def test_overview(root, course):
     assert [a["title"] for a in o["announcements"]] == ["Midterm room", "Welcome"]
     assert o["announcements"][0]["author"] == "Prof"
     assert [f["name"] for f in o["new_files"]] == ["hw6.pdf", "lec1.pdf"]  # newest upload first
-    assert o["counts"] == {"modules": 1, "announcements": 2, "assignments": 4, "pages": 2, "ed": 0, "files": 2, "syllabus": True,
+    assert o["counts"] == {"modules": 1, "announcements": 2, "assignments": 4, "pages": 2, "ed": 0, "recordings": 0, "files": 2, "syllabus": True,
                            "grades": False}
 
 

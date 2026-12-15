@@ -18,7 +18,7 @@ export const titlesAlong = (path: string, start?: number, end?: number) =>
 
 export type ViewName =
   | "overview" | "modules" | "announcements" | "ed" | "assignments" | "grades" | "files" | "syllabus" | "pages"
-  | "tools" | "canvas"; // (ed: what it has on Ed)
+  | "recordings" | "tools" | "canvas"; // (ed: what it has on Ed; recordings: its lectures on Kaltura)
 export type DocThingKind = Exclude<DocKind, "syllabus">; // (the syllabus is a view)
 
 export type Thing =

@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .discover import file_refs
 from .layout import Layout, sanitize
 from .courses import course_label, term_label
-from .documents import DOC_BODY, canvas_copy, on_ed, relative_url
+from .documents import body, canvas_copy, on_ed, relative_url
 from .state import NEWS_KINDS, FileRecord, State
 from .text import html_to_text
 from .times import time_of
@@ -31,7 +31,7 @@ from .urls import document_url, file_url
 if TYPE_CHECKING:
     from .engine import Engine
 
-KINDS = ("announcement", "assignment", "page", "syllabus", "post")
+KINDS = ("announcement", "assignment", "page", "syllabus", "post", "recording")
 
 # Ways of handing in that Canvas itself sees. Elsewhere (Gradescope, on paper) it can't
 # tell whether you did, so it isn't "not submitted".
@@ -163,6 +163,8 @@ def _summary(course_id: int, kind: str, doc_id: str, title: str, raw: dict[str, 
             out["tool"] = {"assignment_id": int(doc_id), "name": tool_name(tag.get("url"))}
     elif kind == "page":
         out |= {"date": raw.get("updated_at"), "front_page": bool(raw.get("front_page"))}
+    elif kind == "recording":  # (see kaltura.document)
+        out |= {"date": raw.get("posted_at"), "duration": raw.get("duration"), "transcript": bool(raw.get("cues"))}
     return out
 
 
@@ -298,13 +300,14 @@ class CourseContent:
         if d is None:
             return None
         raw = d.raw
-        html = raw.get(DOC_BODY.get(kind, ""), "") or ""
+        html = body(kind, raw)
         attached = [a for a in raw.get("attachments") or [] if a.get("id")]
         refs = list(dict.fromkeys([*file_refs(html, self.id), *(a["id"] for a in attached)]))
         local = _local_files(self.state, self.root, refs)
         thread = (raw.get("ed") or {}).get("thread")
         return _summary(self.id, d.kind, d.id, d.title, raw, self._is_new(kind, d.id, raw)) | {
             "replies": thread["replies"] if thread else None,  # (on Ed: its answers and comments, once fetched)
+            "cues": raw.get("cues"),  # (a recording's transcript: [seconds in, what's said])
             "html": html,
             "files": local,  # Canvas file id -> local copy
             "attachments": [
@@ -363,6 +366,7 @@ class CourseContent:
                 "assignments": count["assignment"],
                 "pages": count["page"],
                 "ed": len(on_ed_now),
+                "recordings": count["recording"],
                 "files": len(files),
                 "syllabus": bool(syllabus and (syllabus.get("syllabus_body") or "").strip()),
                 "grades": total is not None or bool(graded),

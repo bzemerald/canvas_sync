@@ -23,6 +23,13 @@ export function shortDate(iso: string | null | undefined, withTime = true): stri
   return day + time;
 }
 
+/** How far into a recording, or how long it is: "3:24", "1:23:59". */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+
 /** "in 2 days" / "in 5 hours" / "3 days ago". */
 export function untilDue(iso: string | null | undefined): { text: string; urgent: boolean; past: boolean } | null {
   if (!iso) return null;

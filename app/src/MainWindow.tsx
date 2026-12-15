@@ -71,10 +71,11 @@ const countLabel = (names: string[]) => (names.length === 1 ? names[0] : tn("1 i
 /** The views that count what's new in them. */
 const countsNew = (v: ViewName): v is NewsView => ["announcements", "assignments", "pages", "files", "ed"].includes(v);
 // Views that narrow their own lists as you type in the search box.
-const FILTERS_ITSELF: ViewName[] = ["announcements", "assignments", "pages", "ed", "modules", "grades"];
+const FILTERS_ITSELF: ViewName[] = ["announcements", "assignments", "pages", "ed", "recordings", "modules", "grades"];
 // What a tab shows, searched from it: that comes a little first.
 const VIEW_FINDS: Partial<Record<ViewName, Pick<Where, "kind" | "source">>> = {
   announcements: { kind: "announcement" }, assignments: { kind: "assignment" }, pages: { kind: "page" }, ed: { source: "ed" },
+  recordings: { kind: "recording" },
   modules: { kind: "module" }, files: { kind: "file" },
 };
 // A course's Files shows its Files folder as itself (what Canvas's Files has), and the folders of

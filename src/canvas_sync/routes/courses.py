@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import content, ed, notes
+from .. import content, ed, kaltura, notes
 from ..api import CanvasError
 from ..backend import Backend, SyncRequest
 from ..config import save_course_place, save_pinned, save_sidebar_order, set_course_icon, set_courses_syncing
@@ -145,6 +145,22 @@ def routes(b: Backend) -> APIRouter:
         if found is None:
             raise HTTPException(404, "not found (pull to fetch what's new)")
         return found
+
+    @r.get("/courses/{course_id}/recordings/{entry}/video")
+    async def course_recording_video(course_id: int, entry: str) -> dict[str, str]:
+        """Where a recording's video is to play now (on Kaltura: asked each time it's opened)."""
+        account = b.account
+        assert account is not None
+        with b.engine() as e:
+            d = e.state.document(course_id, "recording", entry)
+        auth = account.auth()
+        if d is None or auth is None:
+            raise HTTPException(404, "not found")
+        try:
+            async with b.canvas(auth) as client:
+                return {"url": await kaltura.video_url(client, course_id, d.raw["kaltura"]["tool"], entry)}
+        except kaltura.KalturaError as err:
+            raise HTTPException(502, err.reason)
 
     @r.get("/courses/{course_id}/grades")
     def course_grades(course_id: int) -> dict[str, Any]:

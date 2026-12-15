@@ -51,6 +51,7 @@
     {"kind": "post", "id": "ed-9002", "on_ed": true},
     {"kind": "announcement", "id": "123", "on_ed": false},
     {"kind": "page", "id": "ed-discussion", "on_ed": false},
-    {"kind": "assignment", "id": "55", "on_ed": false}
+    {"kind": "assignment", "id": "55", "on_ed": false},
+    {"kind": "recording", "id": "1_abc123xy", "on_ed": false}
   ]
 }

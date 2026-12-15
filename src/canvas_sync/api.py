@@ -197,6 +197,12 @@ class CanvasClient:
             query = None  # the next link already carries the query string
         return items
 
+    async def web(self, method: str, url: str, data: dict[str, str] | None = None) -> httpx.Response:
+        """A request to Canvas's website, answered as it is: no redirect followed, nothing raised
+        (opening an external tool goes hop by hop, some of them elsewhere: see kaltura.launch)."""
+        async with self._api_slots:
+            return await self._http.request(method, url, data=data, follow_redirects=False)
+
     async def fetch(self, url: str, max_bytes: int) -> tuple[bytes, str]:
         """GET a Canvas resource (an image in a page, say): its bytes and content type.
         Follows redirects to file storage; refuses anything over `max_bytes`."""

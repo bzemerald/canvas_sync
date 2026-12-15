@@ -1,15 +1,23 @@
-"""What a course's documents (announcements, assignments, pages, the syllabus, posts on Ed) are,
-from what Canvas and Ed say of them (`raw`): where their text is, where they are on the web, and
+"""What a course's documents (announcements, assignments, pages, the syllabus, posts on Ed,
+recordings on Kaltura) are, from what Canvas, Ed and Kaltura say of them (`raw`): where their text is, where they are on the web, and
 which are from Ed."""
 
 from __future__ import annotations
 
+from html import escape
 from typing import Any
 from urllib.parse import urlsplit
 
 # By kind, where a document's HTML is in what its API gave.
 DOC_BODY = {"page": "body", "assignment": "description", "announcement": "message", "syllabus": "syllabus_body",
             "post": "message"}
+
+
+def body(kind: str, raw: dict[str, Any]) -> str:
+    """A document's HTML. A recording's (on Kaltura) is its transcript, a paragraph each."""
+    if kind == "recording":
+        return "".join(f"<p>{escape(text)}</p>" for _, text in raw.get("cues") or [])
+    return raw.get(DOC_BODY.get(kind, ""), "") or ""
 
 
 def relative_url(url: str | None) -> str | None:

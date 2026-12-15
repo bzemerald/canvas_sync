@@ -92,7 +92,7 @@ const VIEW: Record<ViewName, string[]> = {
   overview: ["Overview", "概览"], modules: ["Modules", "模块"], announcements: ["Announcements", "公告"], // i18n-ignore
   ed: ["Ed", "讨论", "Post", "帖子"], // i18n-ignore
   assignments: ["Assignments", "作业"], grades: ["Grades", "成绩"], files: ["Files", "文件"], syllabus: ["Syllabus", "大纲"], // i18n-ignore
-  pages: ["Pages", "页面"], tools: ["Tools and links", "工具与链接"], canvas: ["Open in Canvas"], // i18n-ignore
+  pages: ["Pages", "页面"], recordings: ["Recordings", "录课"], tools: ["Tools and links", "工具与链接"], canvas: ["Open in Canvas"], // i18n-ignore
 };
 const NAME: Record<number, string> = Object.fromEntries(things.flatMap((e) => (e.type === "course" ? [[e.course, e.name ?? ""]] : [])));
 const describe_: Describe = (e) => ({

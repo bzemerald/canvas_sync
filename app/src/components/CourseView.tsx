@@ -13,7 +13,7 @@ import { courseUrl, fileUrl } from "../lib/canvas";
 import type { Spare } from "../lib/navigation";
 import { usePref } from "../lib/prefs";
 import { useLoaded } from "../lib/useLoaded";
-import { shortDate, untilDue } from "../lib/dates";
+import { clock, shortDate, untilDue } from "../lib/dates";
 import {
   type Shown, type Thing, type ThingOf, type ViewName, isView, ofCourse, opensElsewhere, putIn, same, thingKey,
   thingOf, thingOfItem, view as viewOf,
@@ -63,7 +63,8 @@ export function viewsWithContent(overview: Overview | null): Set<ViewName> {
   const c = overview?.counts;
   const has: Record<ViewName, boolean> = {
     overview: true, modules: !!c?.modules, announcements: !!c?.announcements, ed: !!c?.ed, assignments: !!c?.assignments,
-    grades: !!c?.grades, files: c ? c.files > 0 : true, syllabus: !!c?.syllabus, pages: !!c?.pages, tools: true, canvas: true,
+    grades: !!c?.grades, files: c ? c.files > 0 : true, syllabus: !!c?.syllabus, pages: !!c?.pages, recordings: !!c?.recordings,
+    tools: true, canvas: true,
   };
   return new Set((Object.keys(has) as ViewName[]).filter((v) => has[v]));
 }
@@ -711,6 +712,11 @@ function ListRow({ it, thing, active, onClick }: { it: ItemSummary; thing: Shown
           <span className="ml-auto shrink-0 text-xs text-muted">{shortDate(it.date, false)}</span>
         </div>
         {it.preview && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{it.preview}</p>}
+        {it.kind === "recording" && (
+          <p className="mt-0.5 text-xs text-muted">
+            {[it.duration != null && clock(it.duration), it.transcript === false && t("No transcript")].filter(Boolean).join(" · ")}
+          </p>
+        )}
         {it.author && !it.preview && <p className="mt-0.5 text-xs text-muted">{it.author}</p>}
       </button>
     </li>
@@ -898,6 +904,7 @@ function ItemView({ course, kind, id, onLoaded }: {
             </>
           )}
           {kind === "page" && it.date && <span>{t("Updated {date}", { date: shortDate(it.date) })}</span>}
+          {kind === "recording" && <>{it.date && <span>{shortDate(it.date, false)}</span>}{it.duration != null && <span>{clock(it.duration)}</span>}</>}
           {it.tool ? (
             <span className="ml-auto flex items-center gap-3">
               {it.url && (
@@ -935,7 +942,9 @@ function ItemView({ course, kind, id, onLoaded }: {
           ))}
         </ul>
       )}
-      {it.html.trim() ? (
+      {kind === "recording" ? (
+        <Recording course={course.id} it={it} />
+      ) : it.html.trim() ? (
         <RichText html={it.html} files={it.files} />
       ) : (
         <p className="text-sm text-muted">{t("Nothing written here.")}</p>
@@ -951,6 +960,90 @@ function ItemView({ course, kind, id, onLoaded }: {
         </section>
       )}
     </article>
+  );
+}
+
+// -- Recordings ----------------------------------------------------------------------------
+
+/** A lecture recording: its video, which stays in view, over what's said in it. A paragraph's time
+ * plays from there; the one being said is lit. Where the video is, is asked as it opens (and again
+ * if that stops working: the address doesn't last); nothing plays until Play. */
+function Recording({ course, it }: { course: number; it: Item }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [saying, setSaying] = useState(-1); // which paragraph, as it plays
+  const resume = useRef<number | null>(null); // where it was, when asked for again
+  const asked = useRef(0);
+  const cues = it.cues ?? [];
+
+  const ask = () => {
+    const mine = ++asked.current;
+    api.recordingVideo(course, it.id).then(
+      (v) => mine === asked.current && (setFailed(false), setSrc(v.url)),
+      () => mine === asked.current && setFailed(true),
+    );
+  };
+  useEffect(() => {
+    ask();
+    return () => void asked.current++;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [course, it.id]);
+
+  const onTime = () => {
+    const now = video.current?.currentTime ?? 0;
+    let i = -1;
+    while (i + 1 < cues.length && cues[i + 1]![0] <= now) i++;
+    setSaying(i);
+  };
+  const onError = () => {
+    const v = video.current;
+    if (!v || resume.current !== null) return setFailed(true); // (asked again already)
+    resume.current = v.currentTime;
+    ask();
+  };
+  const onReady = () => {
+    const v = video.current;
+    if (v && resume.current) {
+      v.currentTime = resume.current;
+      void v.play().catch(() => {});
+    }
+    resume.current = null;
+  };
+  const playFrom = (seconds: number) => {
+    const v = video.current;
+    if (!v) return;
+    v.currentTime = seconds;
+    void v.play().catch(() => {});
+  };
+
+  return (
+    <div>
+      <div className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-3 pt-1">
+        {failed ? (
+          <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
+            <span>{t("The video can't be played right now.")}</span>
+            <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
+          </div>
+        ) : (
+          <video ref={video} src={src ?? undefined} controls preload="metadata" onTimeUpdate={onTime} onError={onError} onLoadedMetadata={onReady}
+            className="aspect-video max-h-[45vh] w-full rounded-lg bg-black" />
+        )}
+      </div>
+      {cues.length ? (
+        <ol className="space-y-0.5">
+          {cues.map(([at, text], i) => (
+            <li key={at} className={`flex items-start gap-3 rounded-md px-2 py-1.5 ${i === saying ? "bg-selected" : ""}`}>
+              <button data-no-mark onClick={() => playFrom(at)} title={t("Play from here")}
+                className="w-12 shrink-0 text-right text-xs leading-[1.625rem] tabular-nums text-accent hover:underline">{clock(at)}</button>
+              <p className="selectable min-w-0 text-sm leading-relaxed">{text}</p>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-sm text-muted">{t("This recording has no captions yet, so there's no transcript.")}</p>
+      )}
+    </div>
   );
 }
 

@@ -285,7 +285,7 @@ async def _sync_canvas(account: Account, client: CanvasClient, course_ids: list[
         await e.apply(plan, on_event)
         if scope is None:
             job.current = "Ed"
-            job.ed_error = await other_sources(e, account, [x.course.id for x in plan.snapshots])
+            job.ed_error = await other_sources(e, account, [x.course.id for x in plan.snapshots], client)
 
 
 async def _run_sync(b: Backend, auth: Auth, course_ids: list[int] | None, scope: Scope | None, job: SyncJob) -> None:

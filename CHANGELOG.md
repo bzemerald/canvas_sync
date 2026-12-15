@@ -6,6 +6,9 @@ new version.
 
 ## Unreleased
 
+- Lecture recordings on Kaltura (a course's Media Gallery) are in the app, with a browser sign-in:
+  a Recordings tab, where a recording plays beside its transcript (a paragraph's time plays from
+  there), and what's said in lectures is found by search.
 - The changelog is in the app: Settings → Version → Changelog.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in

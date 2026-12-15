@@ -9,10 +9,11 @@ from urllib.parse import quote
 
 from .documents import doc_url, on_ed
 
-# Where a course's views are on its site ("": its own page; what's on Ed and its tools have none).
+# Where a course's views are on its site ("": its own page; what's on Ed, its recordings and its tools have none).
 VIEW_PATHS = {
     "overview": "", "modules": "/modules", "announcements": "/announcements", "ed": "", "assignments": "/assignments",
-    "grades": "/grades", "files": "/files", "syllabus": "/assignments/syllabus", "pages": "/pages", "tools": "", "canvas": "",
+    "grades": "/grades", "files": "/files", "syllabus": "/assignments/syllabus", "pages": "/pages", "recordings": "",
+    "tools": "", "canvas": "",
 }
 # Where Canvas keeps each kind of document (an announcement is a discussion topic).
 DOC_PATHS = {"page": "pages", "assignment": "assignments", "announcement": "discussion_topics"}

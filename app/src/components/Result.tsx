@@ -15,6 +15,7 @@ export const KIND: Record<Kind, { icon: LucideIcon; label: string }> = {
   announcement: { icon: KINDS.announcement.icon, label: KINDS.announcement.all },
   syllabus: { icon: VIEWS.syllabus.icon, label: VIEWS.syllabus.tab },
   post: { icon: KINDS.post.icon, label: t("Ed post") },
+  recording: { icon: KINDS.recording.icon, label: KINDS.recording.all },
 };
 
 export { fileManager, isMac } from "../lib/keys";

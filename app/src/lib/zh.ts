@@ -511,6 +511,12 @@ export const zh: Record<string, string> = {
   "The replies aren't downloaded yet: open this again when you're online.": "回复还没下载：连上网后再打开就有了。",
   "Post": "帖子",
   "Ed post": "Ed 帖子",
+  "Recording": "录课",
+  "Recordings": "录课",
+  "No transcript": "没有字幕",
+  "Play from here": "从这里播放",
+  "The video can't be played right now.": "视频现在放不了。",
+  "This recording has no captions yet, so there's no transcript.": "这节录课还没有字幕，所以没有文字稿。",
   "Nothing pinned, announced or from staff on Ed": "Ed 上没有置顶、公告或教师发的内容",
   "Can't reach Canvas": "连不上 Canvas",
 

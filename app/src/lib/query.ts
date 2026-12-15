@@ -16,7 +16,7 @@
 // Nothing here says anything (no i18n): the words are what people type; the app's own names for
 // courses and kinds come in `Vocabulary`.
 
-export type KindId = "course" | "announcement" | "assignment" | "page" | "post" | "module" | "tool" | "link" | "note" | "search" | "file" | "folder";
+export type KindId = "course" | "announcement" | "assignment" | "page" | "post" | "recording" | "module" | "tool" | "link" | "note" | "search" | "file" | "folder";
 export type Status = "todo" | "missing" | "overdue" | "submitted" | "graded";
 export type Source = "ed"; // where something came from, besides Canvas
 export type Span = readonly [number, number];
@@ -688,8 +688,8 @@ export function indexQuery(r: Reading, abbr: Record<string, string[]>): IndexQue
     ...(when && Number.isFinite(when.to) ? { until: iso(when.to) } : {}),
   };
 }
-const INDEXED: KindId[] = ["announcement", "assignment", "page", "post", "file"]; // (what the index has)
-type IndexedKind = "announcement" | "assignment" | "page" | "post" | "file";
+const INDEXED: KindId[] = ["announcement", "assignment", "page", "post", "recording", "file"]; // (what the index has)
+type IndexedKind = "announcement" | "assignment" | "page" | "post" | "recording" | "file";
 export interface IndexQuery { q: string; courses: number[]; kinds?: IndexedKind[]; source?: Source; since?: string; until?: string }
 
 /** The reading with misspelled words taken for those meant (`fixes`, from the index: "midtrem":

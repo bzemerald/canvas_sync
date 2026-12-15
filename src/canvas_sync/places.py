@@ -28,7 +28,8 @@ from .things import PLACES, Entry, Thing, at_home, course_thing, once, view
 if TYPE_CHECKING:
     from .engine import Engine
 
-TAB_VIEWS = ("overview", "modules", "announcements", "ed", "assignments", "grades", "files", "syllabus", "pages")
+TAB_VIEWS = ("overview", "modules", "announcements", "ed", "assignments", "grades", "files", "syllabus", "pages",
+             "recordings")
 CARD_VIEWS = ("assignments", "announcements", "ed", "modules", "files", "grades", "tools", "syllabus")
 LINK_VIEWS = ("syllabus", "canvas")
 USUALLY_HIDDEN = {"overview": ("syllabus",)}

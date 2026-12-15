@@ -3,7 +3,7 @@
 // of its kind (announcement, assignment...); a course's views each have their own (`VIEWS`).
 import {
   AppWindow, Award, BookOpen, ClipboardList, ExternalLink, FileText, Folder, FolderOpen, GraduationCap, LayoutDashboard,
-  Link as LinkIcon, ListChecks, type LucideIcon, Megaphone, MessagesSquare, NotebookPen, ScrollText, Sparkles,
+  Link as LinkIcon, ListChecks, type LucideIcon, Megaphone, MessagesSquare, NotebookPen, ScrollText, Sparkles, Video,
 } from "lucide-react";
 import { t } from "./i18n";
 import type { KindId } from "./query";
@@ -15,6 +15,7 @@ export const KINDS: Record<KindId, { icon: LucideIcon; one: string; all: string 
   assignment: { icon: ClipboardList, one: t("Assignments"), all: t("Assignments") },
   page: { icon: BookOpen, one: t("Page"), all: t("Pages") },
   post: { icon: MessagesSquare, one: t("Post"), all: t("Post") },
+  recording: { icon: Video, one: t("Recording"), all: t("Recordings") },
   module: { icon: ListChecks, one: t("Module"), all: t("Modules") },
   tool: { icon: AppWindow, one: t("External tool"), all: t("External tool") },
   link: { icon: LinkIcon, one: t("Links"), all: t("Links") },
@@ -39,6 +40,7 @@ export const VIEWS: Record<ViewName, { icon: LucideIcon; tab: string; card?: str
   files: { icon: FolderOpen, tab: t("Files"), card: t("Recently added files") },
   syllabus: { icon: ScrollText, tab: t("Syllabus"), card: t("Syllabus@@full"), row: t("Syllabus@@full") },
   pages: { icon: BookOpen, tab: t("Pages") },
+  recordings: { icon: Video, tab: t("Recordings") },
   tools: { icon: AppWindow, tab: t("Tools and links") },
   canvas: { icon: ExternalLink, tab: t("Open in Canvas") },
 };

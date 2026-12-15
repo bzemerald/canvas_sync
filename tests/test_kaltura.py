@@ -1,0 +1,158 @@
+"""Kaltura: a course's lecture recordings, read through its Media Gallery as a browser signed in
+to Canvas opens it."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+from canvas_sync import Engine, content, kaltura
+from canvas_sync.api import Auth, CanvasClient
+from canvas_sync.catalog import catalog
+from canvas_sync.finding import find
+from fake_canvas import BASE, FakeCanvas, pull
+from fake_kaltura import KAF, MEDIA_GALLERY, TOOL, FakeKaltura, srt
+
+LECTURE_2 = srt(("00:00:05,000", "Instructor: Today, eigenvalues."), ("00:00:20,500", "They tell you how a matrix stretches."),
+                ("00:00:41,000", "Take a <i>diagonal</i> matrix"), ("00:00:50,000", "to begin with."))
+
+
+@pytest.fixture
+def kal() -> FakeKaltura:
+    k = FakeKaltura()
+    k.add("1_aaa", "Lecture 1, August 28", captions=srt(("00:00:01,000", "Welcome to linear algebra.")), made=1_788_000_000)
+    k.add("1_bbb", "Lecture 2, September 2", "1:23:59", LECTURE_2, made=1_788_400_000)
+    k.add("1_ccc", "Lecture 3, September 4", made=int(time.time()) - 86400)  # (yesterday's: no captions yet)
+    return k
+
+
+@pytest.fixture
+def synced(root: Path, fake: FakeCanvas, kal: FakeKaltura) -> Path:
+    """The course pulled, its menu with a Media Gallery; `sync` then reads Kaltura."""
+    fake.tabs = [MEDIA_GALLERY]
+    fake.valid_sessions = {"s"}
+    kaltura._KS.clear()
+    pull(root, fake)
+    return root
+
+
+def run(root: Path, fake: FakeCanvas, kal: FakeKaltura, work, auth: Auth | str = Auth(cookies={"canvas_session": "s"})):
+    """`work(engine, client, transport)`, with Canvas signed in to as `auth`."""
+    def canvas(req: httpx.Request) -> httpx.Response:
+        signed_in = any(f"canvas_session={x}" in req.headers.get("cookie", "") for x in fake.valid_sessions)
+        return (signed_in and kal.canvas(req)) or fake.handle(req)
+
+    async def go():
+        async with CanvasClient(BASE, auth, transport=httpx.MockTransport(canvas)) as client:
+            with Engine(root, client) as e:
+                return await work(e, client, httpx.MockTransport(kal.handle))
+
+    return asyncio.run(go())
+
+
+def sync(root: Path, fake: FakeCanvas, kal: FakeKaltura, **kw):
+    async def work(e, client, transport):
+        error = await kaltura.sync(e, client, transport=transport)
+        e.reindex()
+        return error
+
+    return run(root, fake, kal, work, **kw)
+
+
+def test_captions_become_a_transcript_in_paragraphs():
+    text = "WEBVTT\n\n" + "\n".join(f"{i}\n00:{m:02}:{s:02}.000 --> 00:{m:02}:{s + 4:02}.000\n{said}\n"
+                                    for i, (m, s, said) in enumerate([(0, 3, "All right."), (0, 10, "Let's continue"), (0, 20, "with maxima &amp; minima."),
+                                                                      (0, 40, "A new thought"), (1, 20, "that runs on"), (1, 50, "and on"), (2, 0, "still.")]))
+    assert kaltura.cues(text) == [[3, "All right. Let's continue with maxima & minima."],  # (half a minute, to the sentence's end)
+                                  [40, "A new thought that runs on"], [110, "and on still."]]  # (no sentence ends: a minute at most)
+    assert kaltura.cues("") == []
+
+
+def test_a_sync_reads_the_gallery(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    assert sync(synced, fake, kal) is None
+    with Engine(synced) as e:
+        items = content.CourseContent.of(e, 1).items("recording")
+        items.sort(key=lambda i: i["id"], reverse=True)
+        assert [(i["id"], i["title"], i["duration"], i["transcript"]) for i in items] == [
+            ("1_ccc", "Lecture 3, September 4", 3000.0, False), ("1_bbb", "Lecture 2, September 2", 5039.0, True),
+            ("1_aaa", "Lecture 1, August 28", 3000.0, True)]
+        assert items[1]["date"] == "2026-09-03T01:46:40Z" and items[1]["source"] == "kaltura"
+        assert items[1]["url"] == f"/courses/1/external_tools/{TOOL}"  # (the gallery on Canvas: a recording has no page a browser opens)
+        it = content.CourseContent.of(e, 1).item("recording", "1_bbb")
+        assert it["cues"] == [[5, "Instructor: Today, eigenvalues. They tell you how a matrix stretches."], [41, "Take a diagonal matrix to begin with."]]
+        assert "<p>Take a diagonal matrix to begin with.</p>" in it["html"]  # (what an assistant reads)
+        assert content.CourseContent.of(e, 1).overview()["counts"]["recordings"] == 3
+        # What's said in a lecture is found, and the lecture by its name.
+        hits, _ = find(e, "matrix stretches")
+        assert [(h.kind, h.doc_id, h.source) for h in hits] == [("recording", "1_bbb", "kaltura")]
+        names = {(x.get("kind"), x.get("id"), x.get("view")) for x in catalog(e) if x["type"] in ("doc", "view")}
+        assert {("recording", "1_ccc", None), (None, None, "recordings")} <= names
+        assert e.state.source("kaltura")["error"] is None
+    assert kal.launches == 1
+    # Canvas's sign-in went to Canvas only.
+    assert kal.cookies and not any("canvas_session" in c for c in kal.cookies)
+    assert fake.seen_cookies.get("kaf.school.test") is None
+
+
+def test_the_next_sync_asks_only_for_what_may_have_changed(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    sync(synced, fake, kal)
+    kal.calls.clear()
+    kal.entries[0]["captions"] = srt(("00:00:02,000", "Determinants, at last."))  # (Lecture 3's captions were made)
+    kal.entries[1]["title"] = "Lecture 2: eigenvalues"
+    kal.add("1_old", "Last year's review", made=1_700_000_000)  # (no captions, and long past getting any: asked once)
+    kal.add("1_ddd", "Lecture 4, September 9", captions=srt(("00:00:01,000", "Orthogonality.")))
+    sync(synced, fake, kal)
+    assert {c.split(":")[1] for c in kal.calls} == {"1_ccc", "1_old", "1_ddd"}  # (the two with their transcripts are left alone)
+    kal.calls.clear()
+    sync(synced, fake, kal)
+    assert kal.calls == []
+    with Engine(synced) as e:
+        docs = {d.id: d for d in e.state.documents(1, "recording")}
+        assert "Lecture 4, September 9" in [x["title"] for x in content.CourseContent.of(e, 1).items("recording")]
+        assert docs["1_ccc"].raw["cues"] == [[2, "Determinants, at last."]]
+        assert docs["1_bbb"].title == "Lecture 2: eigenvalues" and docs["1_bbb"].raw["cues"]
+    # Taken out of the gallery: gone here too. The menu without the gallery: all of them.
+    kal.entries = [x for x in kal.entries if x["id"] != "1_aaa"]
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert {d.id for d in e.state.documents(1, "recording")} == {"1_bbb", "1_ccc", "1_ddd", "1_old"}
+        e.state.save_tabs(1, [])
+        e.state.commit()
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert e.state.documents(1, "recording") == []
+        assert find(e, "eigenvalues")[0] == []
+
+
+def test_a_token_opens_no_tools(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    assert sync(synced, fake, kal, auth="t") is None
+    assert kal.cookies == [] and kal.launches == 0
+    with Engine(synced) as e:
+        assert e.state.documents(1, "recording") == []
+
+
+def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    sync(synced, fake, kal)
+    fake.valid_sessions = set()  # (the browser sign-in ran out)
+    assert sync(synced, fake, kal) == kaltura.SIGNED_OUT
+    with Engine(synced) as e:
+        assert e.state.source("kaltura")["error"] == kaltura.SIGNED_OUT
+        assert len(e.state.documents(1, "recording")) == 3
+    # A tool called Media Gallery that isn't Kaltura's: nothing to read, nothing wrong.
+    fake.valid_sessions, kal.kaltura_tool = {"s"}, False
+    assert sync(synced, fake, kal) is None
+
+
+def test_a_recording_plays_as_an_mp4_no_taller_than_720(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    async def video(e, client, transport):
+        return await kaltura.video_url(client, 1, TOOL, "1_bbb", transport)
+
+    assert run(synced, fake, kal, video) == "https://cfvod.kaltura.com/flv-1_bbb-720.mp4"
+    assert kal.launches == 1
+    assert run(synced, fake, kal, video).endswith("720.mp4")  # (the player's session is used again for a while)
+    assert kal.launches == 1
+    assert KAF.startswith("https://")

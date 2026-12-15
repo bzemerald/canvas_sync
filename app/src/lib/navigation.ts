@@ -23,10 +23,12 @@ export type View =
 /** Where each kind of document is listed. */
 export const KIND_VIEW: Record<DocKind, ViewName> = {
   announcement: "announcements", assignment: "assignments", page: "pages", syllabus: "syllabus", post: "ed",
+  recording: "recordings",
 };
 /** What each view that's a reader lists: a kind of document, or everything from Ed, whatever its kind. */
 export const VIEW_LISTS: Partial<Record<ViewName, DocKind | "ed">> = {
   announcements: "announcement", assignments: "assignment", pages: "page", syllabus: "syllabus", ed: "ed",
+  recordings: "recording",
 };
 
 /** Whether a path is in a folder (or is it; "": the sync folder, which everything is in). */

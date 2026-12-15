@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { LangPref } from "./i18n";
 import type { Placed, Shown } from "./things";
 
-export type Kind = "file" | "page" | "assignment" | "announcement" | "syllabus" | "post"; // (post: on Ed)
+export type Kind = "file" | "page" | "assignment" | "announcement" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
 
 export interface Hit {
   kind: Kind;
@@ -16,10 +16,10 @@ export interface Hit {
   snippet: { text: string; match: boolean }[];
   match: "name" | "content" | "meaning"; // name: title or folder matched; content: only the text inside; meaning: what it means (meaning.py)
   doc_id: string | null; // pages, assignments, announcements, syllabus: which one
-  source: "canvas" | "ed"; // where it came from
+  source: "canvas" | "ed" | "kaltura"; // where it came from
 }
 
-export type DocKind = "announcement" | "assignment" | "page" | "syllabus" | "post"; // (post: on Ed)
+export type DocKind = "announcement" | "assignment" | "page" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
 
 /** Where you are with an assignment. null: Canvas can't tell (handed in on Gradescope, on paper…). */
 export type SubmissionStatus = "graded" | "submitted" | "missing" | "excused" | "unsubmitted" | null;
@@ -31,7 +31,7 @@ export interface ItemSummary {
   title: string;
   url: string | null; // on Canvas, relative to the site; from elsewhere (Ed), in full
   date: string | null; // posted / due / updated
-  source?: "ed"; // from Ed, not Canvas
+  source?: "ed" | "kaltura"; // from Ed or Kaltura, not Canvas
   new: boolean; // arrived since you last looked, and you haven't opened (or read / handed in on Canvas)
   author?: string | null;
   preview?: string;
@@ -51,6 +51,8 @@ export interface ItemSummary {
   grade?: string | null;
   tool?: { assignment_id: number; name: string | null }; // handed in on an external tool (Gradescope…)
   ed?: EdInfo; // from Ed: where it is there, who wrote it, how it's going
+  duration?: number | null; // a recording: how long it is, in seconds
+  transcript?: boolean; // a recording: whether what's said in it is written down
 }
 
 /** An announcement or post on Ed, as the app knows it (see ed.py: document). */
@@ -122,6 +124,7 @@ export interface NewCounts {
 /** One in full: its HTML, and local copies of the Canvas files it refers to. */
 export interface Item extends ItemSummary {
   html: string;
+  cues: [number, string][] | null; // a recording's transcript: seconds in, what's said (null: not a recording)
   replies: Reply[] | null; // on Ed: its answers and comments (null: not fetched yet)
   files: Record<string, { path: string; name: string }>;
   attachments: { id: number; name: string; path: string | null }[];
@@ -165,7 +168,8 @@ export interface Overview {
   current_modules: Module[]; // this week's (newest upload, next deadline)
   new: NewCounts;
   counts: {
-    modules: number; announcements: number; assignments: number; pages: number; ed: number; files: number; syllabus: boolean;
+    modules: number; announcements: number; assignments: number; pages: number; ed: number; recordings: number; files: number;
+    syllabus: boolean;
     grades: boolean;
   };
 }
@@ -361,7 +365,7 @@ export type CatalogEntry = Shown & {
   status?: SubmissionStatus;
   text?: string; // a note's first line
   canvas_url?: string; // where it is on Canvas, if anywhere (a link, a note, a smart folder: nowhere); in full when it's elsewhere: Ed
-  source?: "ed"; // a document from Ed
+  source?: "ed" | "kaltura"; // a document from Ed, or Kaltura
 };
 /** What you open: how often and when last, by thingKey; and what you'd typed in search for what. */
 export interface Usage {
@@ -400,6 +404,9 @@ export const edItems = (course: number) => api<ItemSummary[]>(`/courses/${course
 /** One in full. Opening it marks it seen. */
 export const item = (course: number, kind: DocKind, id: string) =>
   api<Item>(`/courses/${course}/items/${kind}/${encodeURIComponent(id)}`);
+/** Where a recording's video is to play now (asked each time: the address doesn't last). */
+export const recordingVideo = (course: number, id: string) =>
+  api<{ url: string }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
 export const grades = (course: number) => api<Grades>(`/courses/${course}/grades`);
 /** Mark new files seen: these, and those in these folders ("": all of them). */
 export const markPathsSeen = (files: string[], folders: string[] = []) => post("/seen/paths", { files, folders });

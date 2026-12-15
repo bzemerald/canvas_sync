@@ -251,10 +251,11 @@ def pull(
 
 
 async def after_canvas(engine: Engine, plan: Plan, scope: Scope | None) -> None:
-    """The rest of a sync, as the app does it: Ed (unless only some folders were pulled), the index."""
-    if scope is None and (acc := account()).ed_region:
-        with console.status("Checking Ed…"):
-            error = await other_sources(engine, acc, [s.course.id for s in plan.snapshots])
+    """The rest of a sync, as the app does it: Ed and Kaltura (unless only some folders were
+    pulled), the index."""
+    if scope is None:
+        with console.status("Checking Ed and recordings…"):
+            error = await other_sources(engine, account(), [s.course.id for s in plan.snapshots], engine.client)
         if error:
             console.print(f"[yellow]Ed:[/] {escape(error)}")
     reindex(engine)

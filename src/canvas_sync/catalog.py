@@ -48,7 +48,8 @@ def catalog(e: Engine) -> list[dict[str, Any]]:
     documents, modules = e.state.documents(), e.state.module_names()
     for d in documents:
         if d.course_id in has:
-            has[d.course_id].add({"announcement": "announcements", "assignment": "assignments", "page": "pages"}.get(d.kind, ""))
+            has[d.course_id].add({"announcement": "announcements", "assignment": "assignments", "page": "pages",
+                                  "recording": "recordings"}.get(d.kind, ""))
             if d.source == "ed":
                 has[d.course_id].add("ed")
     for cid, _, _ in modules:
@@ -82,7 +83,7 @@ def catalog(e: Engine) -> list[dict[str, Any]]:
         if canvas_copy(kind, raw) or (kind == "post" and not (ed.get("pinned") or ed.get("staff"))):
             continue  # (by name: what's pinned on Ed, and staff's posts; the questions are the index's; a copy of a Canvas announcement is that)
         fields: dict[str, Any] = {"name": d.title, "canvas_url": document_url(cid, kind, d.id, raw), "source": raw.get("source")}
-        if kind in ("announcement", "post"):
+        if kind in ("announcement", "post", "recording"):
             fields["date"] = raw.get("posted_at")
         elif kind == "assignment":
             status = content.submission(raw)["status"]
