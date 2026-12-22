@@ -53,6 +53,7 @@ export interface ItemSummary {
   ed?: EdInfo; // from Ed: where it is there, who wrote it, how it's going
   duration?: number | null; // a recording: how long it is, in seconds
   transcript?: boolean; // a recording: whether what's said in it is written down
+  poster?: string | null; // a recording: the picture in its video's place until that's there
 }
 
 /** An announcement or post on Ed, as the app knows it (see ed.py: document). */
@@ -412,6 +413,7 @@ export type RecordingMedia = {
   captions: [number, number, string][];
   previews: (string | null)[]; // for each of `urls`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
+  posters: (string | null)[]; // for each of `urls`: the picture in its place until it's there
 };
 export const recordingVideo = (course: number, id: string) =>
   api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);

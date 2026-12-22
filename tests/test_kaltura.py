@@ -192,3 +192,18 @@ def test_a_recording_plays_with_a_preview_of_each_video(synced: Path, fake: Fake
     got = run(synced, fake, kal, play)
     assert got["previews"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/160/vid_slices/100" for x in ("1_bbb", "1_scr")]
     assert got["slices"] == 100 and len(got["urls"]) == 2
+    assert got["posters"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/960" for x in ("1_bbb", "1_scr")]
+
+
+def test_a_recording_has_its_picture_before_its_video_is_asked_for(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert content.CourseContent.of(e, 1).item("recording", "1_bbb")["poster"] == "https://cfvod.kaltura.com/thumbnail/1_bbb/width/960"
+        # One read before pictures were kept is read once more, though it has its transcript.
+        d = e.state.document(1, "recording", "1_bbb")
+        d.raw["kaltura"].pop("thumbnail")
+        e.state.save_documents(1, [x if x.id != d.id else d for x in e.state.documents(1, "recording", "kaltura")], "kaltura")
+        e.state.commit()
+    kal.calls.clear()
+    sync(synced, fake, kal)
+    assert "baseEntry.get:1_bbb" in kal.calls and "baseEntry.get:1_aaa" not in kal.calls

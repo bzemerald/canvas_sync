@@ -53,11 +53,12 @@ function fitted(place: Box, ratio: number): Box {
 const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-export function Player({ urls, captions, previews, slices, handle, onTime, onReady, onError }: {
+export function Player({ urls, captions, previews, slices, posters, handle, onTime, onReady, onError }: {
   urls: string[]; // the video's address, then its second's (if it has one)
   captions: CaptionLine[]; // none: it has none
   previews: (string | null)[]; // for each of `urls`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
+  posters: (string | null)[]; // for each of `urls`: the picture in its place until it's there
   handle: RefObject<PlayerHandle | null>;
   onTime: (seconds: number) => void;
   onReady: () => void; // the first can be played from anywhere
@@ -428,12 +429,12 @@ export function Player({ urls, captions, previews, slices, handle, onTime, onRea
           onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
           title={isSmall(i) ? t("Click to swap, drag to move") : undefined}>
           {i === 0 ? (
-            <video ref={main} src={url} preload="metadata" playsInline className="size-full object-contain"
+            <video ref={main} src={url} poster={posters[0] ?? undefined} preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(0, e.currentTarget), told(), onReady())} onError={onError}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
-            <video ref={second} src={url} muted preload="metadata" playsInline className="size-full object-contain"
+            <video ref={second} src={url} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
           )}
           {isSmall(i) && (

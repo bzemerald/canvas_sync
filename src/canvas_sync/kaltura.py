@@ -42,6 +42,7 @@ KS_LASTS = 600.0  # seconds a player's session is used again without asking for 
 READING = 6  # recordings of a course read at a time
 HEIGHT = 720  # the video played: the sharpest no taller
 SLICES, SLICE_WIDTH = 100, 160  # a video's preview: that many pictures of it, side by side in one image, each so wide
+POSTER_WIDTH = 960  # the picture in a video's place until it's there
 
 # What went wrong, as the app tells it.
 SIGNED_OUT, UNREACHABLE, CHANGED = "signed out of Canvas", "can't reach Kaltura", "Kaltura changed"
@@ -235,10 +236,21 @@ def _caption(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
     return max(ready, key=lambda a: (bool(a.get("isDefault")), a.get("accuracy") or 0), default=None)
 
 
+def _thumbnail(about: Any) -> str | None:
+    """Where Kaltura's pictures of an entry are (what's added to it says which: `poster`, `play`'s previews)."""
+    base = about.get("thumbnailUrl") if isinstance(about, dict) else None
+    return base if isinstance(base, str) and base.startswith("https://") else None
+
+
+def poster(thumbnail: str | None) -> str | None:
+    """The picture in a video's place until it's there (Kaltura has it ready; no sign-in needed)."""
+    return f"{thumbnail}/width/{POSTER_WIDTH}" if thumbnail else None
+
+
 def document(course: int, tool: int, entry: dict[str, Any], made: str | None, transcript: list[list[Any]],
-             captions: str | None) -> Document:
+             captions: str | None, thumbnail: str | None = None) -> Document:
     """A recording as the course's document. `html_url`: the tool on Canvas (a recording has no
-    address of its own that a browser can open)."""
+    address of its own that a browser can open). `thumbnail`: `_thumbnail` (None: not known)."""
     raw = {
         "title": entry["title"],
         "posted_at": made,
@@ -246,7 +258,7 @@ def document(course: int, tool: int, entry: dict[str, Any], made: str | None, tr
         "cues": transcript,
         "html_url": f"/courses/{course}/external_tools/{tool}",
         "source": SOURCE,
-        "kaltura": {"entry": entry["id"], "tool": tool, "captions": captions},
+        "kaltura": {"entry": entry["id"], "tool": tool, "captions": captions, "thumbnail": thumbnail},
     }
     return Document(course, "recording", entry["id"], entry["title"] or entry["id"], made or "", raw)
 
@@ -263,11 +275,15 @@ async def _read(s: Session, ks: str, course: int, tool: int, entry: dict[str, An
     if caption:
         url = await s.call(ks, "caption_captionAsset", "getUrl", id=caption["id"])
         transcript = cues(await s.page(url)) if isinstance(url, str) else []
-    return document(course, tool, entry, made, transcript, (caption.get("label") or caption.get("language")) if caption else None)
+    return document(course, tool, entry, made, transcript, (caption.get("label") or caption.get("language")) if caption else None,
+                    _thumbnail(about))
 
 
 def _settled(d: Document, now: datetime) -> bool:
-    """Whether a stored recording is as it will stay: it has its transcript, or is too old to get one."""
+    """Whether a stored recording is as it will stay: it has its transcript, or is too old to get
+    one. (One read before its picture was kept is read once more, for that.)"""
+    if (d.raw.get("kaltura") or {}).get("thumbnail") is None:
+        return False
     made = time_of(d.raw.get("posted_at"))
     return bool(d.raw.get("cues")) or (made is not None and now - made > CAPTIONS_COME)
 
@@ -364,12 +380,12 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
     camera: entries of their own, children of the one the gallery lists), which play along with
     it. `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs).
     `previews`: for each of `urls`, an image of SLICES pictures of it from start to end, side by
-    side (None: it has none), for the seek bar; `slices`: how many."""
+    side (None: it has none), for the seek bar; `slices`: how many. `posters`: for each of `urls`,
+    the picture in its place until it's there (`poster`)."""
     key = (client.base_url, course)
 
-    def preview(about: Any) -> str | None:
-        base = about.get("thumbnailUrl") if isinstance(about, dict) else None
-        return f"{base}/width/{SLICE_WIDTH}/vid_slices/{SLICES}" if isinstance(base, str) and base.startswith("https://") else None
+    def preview(thumbnail: str | None) -> str | None:
+        return f"{thumbnail}/width/{SLICE_WIDTH}/vid_slices/{SLICES}" if thumbnail else None
 
     async def one(s: Session, ks: str, of: str) -> str:
         flavors = await s.call(ks, "flavorAsset", "list", **{"filter[entryIdEqual]": of})
@@ -393,11 +409,11 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
         for g in got:
             if isinstance(g, BaseException) and not isinstance(g, KalturaError):
                 raise g
-        return [(g, preview(x)) for g, x in zip(got, kids) if isinstance(g, str)]
+        return [(g, _thumbnail(x)) for g, x in zip(got, kids) if isinstance(g, str)]
 
-    async def own_preview(s: Session, ks: str) -> str | None:
+    async def own(s: Session, ks: str) -> str | None:
         try:
-            return preview(await s.call(ks, "baseEntry", "get", entryId=entry))
+            return _thumbnail(await s.call(ks, "baseEntry", "get", entryId=entry))
         except KalturaError:
             return None
 
@@ -411,8 +427,10 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
             return []  # (it plays without them)
 
     async def ask(s: Session, ks: str) -> dict[str, Any]:
-        main, rest, said, shown = await asyncio.gather(one(s, ks, entry), others(s, ks), captions(s, ks), own_preview(s, ks))
-        return {"urls": [main, *(u for u, _ in rest)], "captions": said, "previews": [shown, *(p for _, p in rest)], "slices": SLICES}
+        main, rest, said, mine = await asyncio.gather(one(s, ks, entry), others(s, ks), captions(s, ks), own(s, ks))
+        pictures = [mine, *(p for _, p in rest)]
+        return {"urls": [main, *(u for u, _ in rest)], "captions": said, "previews": [preview(p) for p in pictures], "slices": SLICES,
+                "posters": [poster(p) for p in pictures]}
 
     kept = _KS.get(key)
     if kept and time.monotonic() - kept[1] < KS_LASTS:  # (the API needs only the session, not the launch)
