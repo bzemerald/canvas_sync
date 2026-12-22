@@ -545,6 +545,7 @@ export const zh: Record<string, string> = {
   "Picture in picture": "画中画",
   "One video": "只看一个画面",
   "Click to swap, drag to move": "点击互换，拖动移动",
+  "Swap sides": "左右互换",
   "Captions": "字幕",
   "Layout": "布局",
   "Quality": "清晰度",

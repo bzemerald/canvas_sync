@@ -18,8 +18,8 @@ new version.
   a Recordings tab, where a recording plays beside its transcript (a paragraph's time plays from
   there), and what's said in lectures is found by search.
 - A lecture recorded as two videos (the room and the screen) plays both together: one inside the
-  other, as it opens (click the small one to swap them, drag it to move it), side by side, or only
-  one; under the pointer a video has buttons to enlarge it and to close it; the videos grow and shrink
+  other, as it opens (click the small one to swap them, drag it to move it), side by side (a
+  button between them swaps their sides), or only one; under the pointer a video has buttons to enlarge it and to close it; the videos grow and shrink
   to where they go, and so does the player going into and out of full screen.
 - Recordings have the app's own player: full screen, speed, and keys (Space, ← → for 5 seconds,
   J L for 10, ↑ ↓ and M for the volume, < > for speed, S for the layout, F for full screen),

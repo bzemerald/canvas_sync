@@ -474,7 +474,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   return (
     <div ref={slot} className={`relative max-h-[45vh] w-full overflow-hidden rounded-lg bg-black ${shape}`}>{createPortal(
     <div data-no-mark data-no-drag onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)}
-      className={`relative size-full select-none overflow-hidden bg-black ${shown ? "" : "cursor-none"}`}>
+      className={`group/player relative size-full select-none overflow-hidden bg-black ${shown ? "" : "cursor-none"}`}>
       {urls.slice(0, 2).map((url, i) => (
         <div key={i} ref={(el) => void (places.current[i] = el)} className={where[i]} style={isSmall(i) ? smallAt : undefined} {...(isSmall(i) ? smallOne : {})}
           onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
@@ -491,7 +491,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           )}
           {two && (isSmall(i) || layout === "side") && (
             // (Over the picture itself, not the black beside it: that's where pointing shows these.)
-            <div className="group/video absolute inset-0 m-auto" style={picture(i)}>
+            <div data-picture className="group/video absolute inset-0 m-auto" style={picture(i)}>
               {isSmall(i) && (
                 <span className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity ${over}`}>
                   <span className="rounded-full bg-black/60 p-2 text-white"><ArrowLeftRight className={full ? "size-6" : "size-4"} /></span>
@@ -503,6 +503,13 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           )}
         </div>
       ))}
+      {two && layout === "side" && (
+        // Between the two side by side, with the pointer on either's picture: the other way round.
+        <button onClick={() => setSwapped(!swapped)} title={t("Swap sides")}
+          className={`absolute top-1/2 left-1/2 z-10 -translate-1/2 rounded-full bg-black/60 text-white opacity-0 ring-1 ring-white/30 transition-opacity hover:bg-black/85 ${shown ? "hover:opacity-100 group-has-[[data-picture]:hover]/player:opacity-100" : ""} ${full ? "p-2.5" : "p-1.5"}`}>
+          <ArrowLeftRight className={full ? "size-6" : "size-4"} />
+        </button>
+      )}
       {said && (
         <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-[8%] transition-[bottom] ${shown ? (full ? "bottom-16" : "bottom-14") : full ? "bottom-8" : "bottom-3"}`}>
           <span className={`rounded bg-black/75 px-2 py-0.5 text-center text-white ${full ? "text-2xl leading-snug" : "text-sm"}`}>{said}</span>
