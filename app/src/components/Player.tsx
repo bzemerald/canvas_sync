@@ -410,8 +410,10 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
   const where = swapped && two ? [b, a] : [a, b];
   const isSmall = (i: number) => two && layout === "inset" && (i === 1) !== swapped;
-  // A change of layout: each video goes from where its picture was to where it is now.
+  // A change of layout: each video goes from where its picture was to where it is now. One that's
+  // no longer shown shrinks into the layout button (as a window put away does), and comes back out of it.
   const places = useRef<(HTMLDivElement | null)[]>([]);
+  const layouts = useRef<HTMLButtonElement>(null);
   const before = useRef<{ key: string; boxes: (Box | null)[]; roles: (string | undefined)[] } | null>(null);
   useLayoutEffect(() => {
     const key = `${layout} ${swapped} ${two}`, was = before.current;
@@ -420,18 +422,25 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     const boxes = places.current.map((el) => el?.getBoundingClientRect() ?? null);
     if (changed) places.current.forEach((el, i) => {
       const from = was.boxes[i], to = boxes[i];
-      if (!el || !from || !to || where[i] === gone) return;
-      if (was.roles[i] === gone) return void el.animate([{ opacity: 0 }, { opacity: 1 }], MOVE); // (it wasn't shown)
-      const a = fitted(from, ratios[i]!), b = fitted(to, ratios[i]!);
+      const goes = where[i] === gone, comes = was.roles[i] === gone;
+      if (!el || !from || !to || (goes && comes)) return;
+      const b = fitted(to, ratios[i]!);
       const own = new DOMMatrix(getComputedStyle(el).transform); // (the small one's, which puts it where it was dragged)
-      const scale = a.width / b.width;
-      const dx = a.left - (to.left - own.m41) - scale * (b.left - to.left + own.m41);
-      const dy = a.top - (to.top - own.m42) - scale * (b.top - to.top + own.m42);
       const rest = `translate(${own.m41}px, ${own.m42}px)`;
-      el.animate([
-        { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${scale}) ${rest}` },
-        { transformOrigin: "0 0", transform: rest },
-      ], MOVE);
+      const at = (a: Box) => { // with its picture there
+        const scale = a.width / b.width;
+        const dx = a.left - (to.left - own.m41) - scale * (b.left - to.left + own.m41);
+        const dy = a.top - (to.top - own.m42) - scale * (b.top - to.top + own.m42);
+        return { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${scale}) ${rest}` };
+      };
+      const here = { transformOrigin: "0 0", transform: rest };
+      if (!goes && !comes) return void el.animate([at(fitted(from, ratios[i]!)), here], MOVE);
+      const button = layouts.current?.getBoundingClientRect();
+      if (!button) return void (comes && el.animate([{ opacity: 0 }, { opacity: 1 }], MOVE)); // (no second video any more)
+      const away = { ...at(fitted(button, ratios[i]!)), opacity: 0 };
+      const over = { zIndex: 30, pointerEvents: "none" }; // (over the other video, and the controls)
+      if (comes) el.animate([{ ...away, ...over }, { opacity: 1, offset: 0.4 }, { ...here, ...over }], MOVE);
+      else el.animate([{ ...at(fitted(from, ratios[i]!)), ...over, visibility: "visible", opacity: 1 }, { opacity: 1, offset: 0.6 }, { ...away, ...over, visibility: "visible" }], MOVE);
     });
     before.current = { key: `${key} ${full}`, boxes, roles: [...where] };
   });
@@ -609,7 +618,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           {two && (
             <div data-menu className="relative">
               <button onClick={() => setMenu(menu === "layout" ? null : "layout")} aria-haspopup="menu" aria-expanded={menu === "layout"}
-                title={`${t("Layout")} (S)`} className={button}><LayoutIcon className="size-4" /></button>
+                title={`${t("Layout")} (S)`} className={button} ref={layouts}><LayoutIcon className="size-4" /></button>
               {menu === "layout" && (
                 <div role="menu" style={{ maxHeight: host.clientHeight - 52 }} className={popup}>
                   {LAYOUTS.map((l) => {
