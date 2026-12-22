@@ -521,8 +521,8 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           </div>
           {hover && length > 0 && (() => {
             // Over the bar: the time there, under a picture of each video shown, as it is then, under
-            // what's said then (captions on or not).
-            const there = saidAt(captions, hover.at, 5);
+            // what's said then, when captions are on.
+            const there = cc ? saidAt(captions, hover.at, 5) : null;
             const tall = Math.min(full ? 120 : 72, host.clientHeight - 76);
             const of = tall < 40 ? [] : (!two ? [0] : layout === "one" ? [swapped ? 1 : 0] : swapped ? [1, 0] : [0, 1]).filter((i) => previews[i] && drawn.includes(previews[i]!));
             const wide = of.map((i) => Math.round(tall * ratios[i]!));
