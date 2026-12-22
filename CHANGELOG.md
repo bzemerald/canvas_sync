@@ -7,7 +7,7 @@ new version.
 ## Unreleased
 
 - The sidebar can be put away, with the button beside the window's controls: the page takes its
-  room, and the top of the window stays as it is.
+  room, and the toolbar the whole top of the window.
 - Lecture recordings on Kaltura (a course's Media Gallery) are in the app, with a browser sign-in:
   a Recordings tab, where a recording plays beside its transcript (a paragraph's time plays from
   there), and what's said in lectures is found by search.

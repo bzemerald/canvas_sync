@@ -1042,22 +1042,30 @@ export function MainWindow() {
   const page = cv && course && tab && (!searching || cv.blank) ? coursePage(cv, course, tab) : null; // (a new tab searches in itself)
   const markedPlace = cv ? `${cv.id}:${tab ? thingKey(tab) : ""}:${cv.item ?? ""}:${cv.path}` : view.kind === "browse" ? view.path : view.kind === "search" ? thingKey(view.search) : "";
 
+  // What starts the window's top: the sidebar's button, then back and forward.
+  const lead = (
+    <>
+      <button onClick={() => setNarrow(!narrow)} aria-pressed={!narrow} title={narrow ? t("Show sidebar") : t("Hide sidebar")}
+        className="rounded-md p-1.5 text-fg-soft hover:bg-chip">
+        <PanelLeft className="size-4" aria-hidden />
+      </button>
+      <div className="ml-1 flex shrink-0">
+        <ToolButton title={t("Back ({back})", { back: shortcut.back })} disabled={hist.i === 0} onClick={() => step(-1)}><ChevronLeft className="size-4" /></ToolButton>
+        <ToolButton title={t("Forward ({forward})", { forward: shortcut.forward })} disabled={hist.i === hist.stack.length - 1} onClick={() => step(1)}><ChevronRight className="size-4" /></ToolButton>
+      </div>
+    </>
+  );
+
   return (
     <ThingsContext.Provider value={things}>
     <FinderContext.Provider value={finder}>
-    <div className="relative flex h-screen bg-bg text-fg">
-      {/* Put away, the sidebar is only its top row, where it was (the window's top stays as it is), over the page's corner. */}
-      <aside className={narrow ? "absolute top-0 left-0 z-10 flex w-64 flex-col border-r border-b border-line bg-sidebar" : "flex w-64 shrink-0 flex-col border-r border-line bg-sidebar"}>
+    <div className="flex h-screen bg-bg text-fg">
+      {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
+      {narrow ? null : (
+      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-sidebar">
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
-        <div data-tauri-drag-region="deep" className={`flex shrink-0 items-center pr-3 ${narrow ? "h-[calc(3.25rem-1px)]" : "h-13"} ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
-          <button onClick={() => setNarrow(!narrow)} aria-pressed={!narrow} title={narrow ? t("Show sidebar") : t("Hide sidebar")}
-            className="rounded-md p-1.5 text-fg-soft hover:bg-chip">
-            <PanelLeft className="size-4" aria-hidden />
-          </button>
-          <div className="ml-1 flex shrink-0">
-            <ToolButton title={t("Back ({back})", { back: shortcut.back })} disabled={hist.i === 0} onClick={() => step(-1)}><ChevronLeft className="size-4" /></ToolButton>
-            <ToolButton title={t("Forward ({forward})", { forward: shortcut.forward })} disabled={hist.i === hist.stack.length - 1} onClick={() => step(1)}><ChevronRight className="size-4" /></ToolButton>
-          </div>
+        <div data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center pr-3 ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
+          {lead}
           <span className="flex-1" />
           <button
             onClick={() => startSync({}, t("All courses"))}
@@ -1069,7 +1077,6 @@ export function MainWindow() {
             {t("Sync")}
           </button>
         </div>
-        {narrow ? null : <>
         {signedOut ? (
           <button onClick={() => setSigningIn(true)} className="mx-4 mb-2 rounded-md bg-warn-soft px-2.5 py-2 text-left text-xs text-warn hover:opacity-90">
             {t("Not signed in to Canvas, so nothing syncs. Click to sign in.")}
@@ -1177,12 +1184,13 @@ export function MainWindow() {
           <UpdateNotice />
           <NavItem icon={<SettingsIcon className="size-4" />} active={view.kind === "settings"} onClick={() => go({ kind: "settings" })} title={t("Settings")} keys={shortcut.settings} />
         </div>
-        </>}
       </aside>
+      )}
 
       <main className="flex min-w-0 flex-1 flex-col">
         {/* (On Windows, room at the right end for the window's buttons.) */}
-        <header data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center gap-2 border-b border-line ${narrow ? "pl-[17rem]" : "pl-4"} ${ownFrame ? "pr-[146px]" : "pr-4"}`}>
+        <header data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center gap-2 border-b border-line ${!narrow ? "pl-4" : trafficLights ? "pl-[5.5rem]" : "pl-3"} ${ownFrame ? "pr-[146px]" : "pr-4"}`}>
+          {narrow && <div className="mr-1 flex shrink-0 items-center">{lead}</div>}
           <div className="min-w-0 flex-1">
             {view.kind === "browse" && <Breadcrumb path={view.path} onGo={goFolder} />}
             {cv && course && (
