@@ -84,6 +84,8 @@ without the Canvas website or Finder.
   - `src/components/CourseView.tsx`: tabs, readers, modules, grades.
   - `src/components/Player.tsx`: a recording's player: its video, or its two (camera and screen)
     played together, the second kept with the first (`src/lib/follow.ts`); its own controls, keys.
+  - `src/lib/edge.ts`: an edge dragged to resize what's beside it (the sidebar's, a list's): the
+    width is set on the element while it's dragged and told to React at the end.
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).
@@ -96,7 +98,9 @@ without the Canvas website or Finder.
     `src/components/Found.tsx`: how it's shown (the query's parts as chips), in the search
     window and under a page's search box.
   - `src/lib/marks.ts`: what a query's words look like in text; `src/components/Marked.tsx`: marks
-    them on the page search opened, whatever the page (`found` on the view, so going back has them).
+    them on the page search opened, whatever the page (`found` on the view, so going back has them),
+    and what a tab's own box narrows it to; with the way through them. One inside another (a
+    recording's transcript box) makes the outer stand down: one set of marks at a time.
   - `src/lib/api.ts`: every backend call and its types.
   - `src/lib/useLoaded.ts`: what's loaded, remembered by key; `reload(...keys)` says what
     changed (nothing named: everything, as after a sync), and what follows those keys
