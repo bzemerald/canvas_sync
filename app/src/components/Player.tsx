@@ -41,6 +41,7 @@ const within = (n: number) => Math.max(0, Math.min(1, n));
 // Going from one layout to another, and into and out of full screen, is shown: things grow and
 // shrink to where they'll be, as a window does going full screen.
 const MOVE = { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+const AWAY = { ...MOVE, duration: 450 }; // a video put away into the layout button, or back out of it: further to go
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 type Box = { left: number; top: number; width: number; height: number };
 const boxOf = (r: Box) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
@@ -420,6 +421,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     const changed = !!was && was.key !== key.concat(` ${full}`) && was.key.endsWith(` ${full}`) && !still();
     if (changed) for (const el of places.current) el?.getAnimations().forEach((a) => a.cancel());
     const boxes = places.current.map((el) => el?.getBoundingClientRect() ?? null);
+    const how = changed && where.some((r, i) => (r === gone) !== (was.roles[i] === gone)) ? AWAY : MOVE; // (the other video keeps its time)
     if (changed) places.current.forEach((el, i) => {
       const from = was.boxes[i], to = boxes[i];
       const goes = where[i] === gone, comes = was.roles[i] === gone;
@@ -434,13 +436,13 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
         return { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${scale}) ${rest}` };
       };
       const here = { transformOrigin: "0 0", transform: rest };
-      if (!goes && !comes) return void el.animate([at(fitted(from, ratios[i]!)), here], MOVE);
+      if (!goes && !comes) return void el.animate([at(fitted(from, ratios[i]!)), here], how);
       const button = layouts.current?.getBoundingClientRect();
-      if (!button) return void (comes && el.animate([{ opacity: 0 }, { opacity: 1 }], MOVE)); // (no second video any more)
+      if (!button) return void (comes && el.animate([{ opacity: 0 }, { opacity: 1 }], how)); // (no second video any more)
       const away = { ...at(fitted(button, ratios[i]!)), opacity: 0 };
       const over = { zIndex: 30, pointerEvents: "none" }; // (over the other video, and the controls)
-      if (comes) el.animate([{ ...away, ...over }, { opacity: 1, offset: 0.4 }, { ...here, ...over }], MOVE);
-      else el.animate([{ ...at(fitted(from, ratios[i]!)), ...over, visibility: "visible", opacity: 1 }, { opacity: 1, offset: 0.6 }, { ...away, ...over, visibility: "visible" }], MOVE);
+      if (comes) el.animate([{ ...away, ...over }, { opacity: 1, offset: 0.4 }, { ...here, ...over }], how);
+      else el.animate([{ ...at(fitted(from, ratios[i]!)), ...over, visibility: "visible", opacity: 1 }, { opacity: 1, offset: 0.6 }, { ...away, ...over, visibility: "visible" }], how);
     });
     before.current = { key: `${key} ${full}`, boxes, roles: [...where] };
   });
