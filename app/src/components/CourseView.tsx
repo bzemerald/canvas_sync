@@ -23,7 +23,7 @@ import {
 import { FileIcon } from "./FileIcon";
 import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
-import { Marked } from "./Marked";
+import { Marked, useAsked } from "./Marked";
 import { usePlace, usePlaceDrag } from "./Place";
 import { Player, type PlayerHandle, Spinning, rendition } from "./Player";
 import { formatSize } from "./FileBrowser";
@@ -636,7 +636,14 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
   }, [all, narrowing.scores, course.id]);
 
   // Nothing chosen yet: the newest announcement, the next assignment, the front page (or the best match).
-  const current = selected ?? list?.[0]?.id ?? null;
+  // (A recording that's open stays open while the list is searched, if it's among what's found:
+  // it may be playing, and the best match would take its place.)
+  const open = useRef<string | null>(null);
+  const stays = of === "recording" && searching && list?.some((x) => x.id === open.current) ? open.current : null;
+  const current = selected ?? stays ?? list?.[0]?.id ?? null;
+  useEffect(() => {
+    if (!searching) open.current = current;
+  }, [current, searching]);
   // On Ed, each opens as the kind it is. (Not till that's known.)
   const kind = of === "ed" ? all?.find((x) => x.id === current)?.kind ?? (all ? "post" : null) : of;
   const seen = (id: string) => {
@@ -1092,7 +1099,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
   }, []);
   useEffect(() => {
     const row = said.current?.children[saying], scroller = top.current?.closest(".overflow-y-auto");
-    if (!row || !scroller || !top.current || !playing.current || sought || Date.now() - yours.current < FOLLOWS_AGAIN) return; // (not while you're looking for something in it)
+    if (!row || !scroller || !top.current || !playing.current || sought || pageSought || Date.now() - yours.current < FOLLOWS_AGAIN) return; // (not while you're looking for something in it)
     // (Under where the video stays once the page is scrolled: at the top of what scrolls.)
     const by = row.getBoundingClientRect().top - (scroller.getBoundingClientRect().top + top.current.offsetHeight);
     if (Math.abs(by) > 2) scroller.scrollBy({ top: by, behavior: "smooth" });
@@ -1112,8 +1119,15 @@ function Recording({ course, it }: { course: number; it: Item }) {
   // the way through what's found that a page opened from search has (components/Marked.tsx).
   const [seeking, setSeeking] = useState<string | null>(null); // what's typed (null: the box isn't open)
   const nextFound = useRef<((by: number) => void) | null>(null);
+  // It gives way to the page's own search: typing there closes this box. (And while this one marks,
+  // the page's marks are put away: Marked.)
+  const pageSought = useAsked();
+  useEffect(() => {
+    if (pageSought) setSeeking(null);
+  }, [pageSought]);
   const typed = (seeking ?? "").trim();
-  const sought = typed.length < 2 ? null : typed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"); // (as a pattern: itself, whatever's in it)
+  const [matches, setMatches] = useState<number | null>(null); // how many it found (null: nothing's looked for)
+  const sought = typed.length < 2 && /^[\x00-\x7f]*$/.test(typed) ? null : typed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"); // (as a pattern: itself, whatever's in it)
   // Download transcript: a menu of the kinds of file, then the system's own asking where to keep it.
   const things = useThings();
   const [note, setNote] = useState(""); // what became of it, for a moment
@@ -1192,23 +1206,24 @@ function Recording({ course, it }: { course: number; it: Item }) {
           </div>
         )}
         {/* The recording's tools, which stay with the video. (Not made yet: they do nothing.) */}
-        <div className="mt-2 flex items-center gap-1">
+        <div data-no-mark className="mt-2 flex h-6 items-center gap-1">
           {cues.length > 0 && (
             seeking === null ? (
               <button onClick={() => setSeeking("")} className={tool}><Search className="size-3.5" aria-hidden />{t("Search transcript")}</button>
             ) : (
-              <label className="flex w-56 items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-0.5 text-xs focus-within:border-accent">
+              <label className="flex h-6 w-56 items-center gap-1.5 rounded-md border border-line bg-bg px-2 text-xs focus-within:border-accent">
                 <Search className="size-3.5 shrink-0 text-muted" aria-hidden />
                 <input autoFocus value={seeking} onChange={(e) => setSeeking(e.target.value)} placeholder={t("Search transcript")}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") (e.stopPropagation(), setSeeking(null));
                     else if (e.key === "Enter") (e.preventDefault(), nextFound.current?.(e.shiftKey ? -1 : 1));
                   }}
-                  className="min-w-0 flex-1 bg-transparent py-0.5 outline-none placeholder:text-muted" />
+                  className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted" />
                 <button onClick={() => setSeeking(null)} title={t("Close")} aria-label={t("Close")} className="rounded p-0.5 text-muted hover:bg-chip hover:text-fg"><X className="size-3" /></button>
               </label>
             )
           )}
+          {seeking !== null && sought && matches === 0 && <span className="px-1 text-xs text-muted">{t("Not found")}</span>}
           <span className="flex-1" />
           {note && <span className="px-2 text-xs text-muted">{note}</span>}
           {fetching ? (
@@ -1225,7 +1240,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
         </div>
       </div>
       {cues.length ? (
-        <Marked pattern={sought} place={it.id} tools onClear={() => setSeeking(null)} stepper={nextFound}>
+        <Marked pattern={sought} place={it.id} tools onClear={() => setSeeking(null)} stepper={nextFound} onCount={setMatches}>
         <ol ref={said} className="space-y-0.5">
           {cues.map(([at, text], i) => (
             <li key={at} className={`flex items-start gap-3 rounded-md px-2 py-1.5 ${i === saying ? "bg-selected" : ""}`}>

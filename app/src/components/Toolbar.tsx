@@ -7,7 +7,7 @@ import { type ThingOf, folderTitle } from "../lib/things";
 import { CompletionGhost } from "./Found";
 import { KIND } from "./Result";
 
-export function SearchInput({ inputRef, value, onChange, placeholder, compact, autoFocus, completion }: {
+export function SearchInput({ inputRef, value, onChange, placeholder, compact, autoFocus, completion, onEnter }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   value: string;
   completion?: string | null; // what ⇥ would make of it: shown faint, with the key
@@ -15,6 +15,7 @@ export function SearchInput({ inputRef, value, onChange, placeholder, compact, a
   placeholder: string;
   compact?: boolean;
   autoFocus?: boolean;
+  onEnter?: (shift: boolean) => void; // ↩ in it (with ⇧ or not), where that goes through what's found on the page
 }) {
   return (
     <div className={`flex items-center border border-line bg-panel ${compact ? "w-56 shrink-0 gap-2 rounded-lg px-2.5 focus-within:border-accent" : "gap-3 rounded-xl px-4"}`}>
@@ -26,6 +27,7 @@ export function SearchInput({ inputRef, value, onChange, placeholder, compact, a
           autoFocus={autoFocus}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
+            if (e.key === "Enter" && onEnter && !e.nativeEvent.isComposing) return void (e.preventDefault(), onEnter(e.shiftKey));
             if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
             // Cleared and left: the keys go to the page (its list), as before searching.
             onChange("");

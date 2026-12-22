@@ -464,6 +464,8 @@ export function MainWindow() {
   // What's marked on the page: what its box narrows it to, as you type; else what search opened it for.
   const narrowed = useMemo(() => (filtering && query.trim() ? markPattern(read(query, vocab), vocab) ?? null : null), [filtering, query, vocab]);
   const marking = narrowed ?? (searching ? null : view.found ?? null);
+  const clearQuery = useCallback(() => setQuery(""), []);
+  const nextMark = useRef<((by: number) => void) | null>(null); // to the next of what's marked on the page (or the one before)
   const clearMarks = useCallback(() => setHist((h) => replaced(h, { ...h.stack[h.i], found: undefined } as View)), []);
   /** Above the results: what was searched, and the way to search more (or less) widely. */
   const scopeNote = (() => {
@@ -1279,7 +1281,8 @@ export function MainWindow() {
           {view.kind !== "settings" && (
             <>
               {filesView && !cv?.blank && ( // (a new tab has its own box)
-                <SearchInput inputRef={searchBox} value={query} onChange={setQuery} placeholder={searchPlaceholder} completion={query ? completing : null} compact />
+                <SearchInput inputRef={searchBox} value={query} onChange={setQuery} placeholder={searchPlaceholder} completion={query ? completing : null} compact
+                  onEnter={narrowed ? (shift) => nextMark.current?.(shift ? -1 : 1) : undefined} />
               )}
               {((filesTab && !searching) || !!smart) && (
                 <div className="flex shrink-0 rounded-md border border-line p-0.5">
@@ -1319,7 +1322,7 @@ export function MainWindow() {
           />
         )}
 
-        <Marked pattern={marking} place={markedPlace} tools={!narrowed} onClear={clearMarks}>
+        <Marked pattern={marking} place={markedPlace} tools onClear={narrowed ? clearQuery : clearMarks} stepper={nextMark}>
         {view.kind === "settings" ? (
           <Settings
             account={account}

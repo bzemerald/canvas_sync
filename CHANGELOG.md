@@ -28,6 +28,8 @@ new version.
   each video shown as it is then, and (with captions on) what's said then. A recording shows its picture until its video is there.
 - While a recording plays, its transcript follows: the paragraph being said comes up under the video.
 - A recording's transcript can be searched: what's typed is marked in it, with a way through what's found.
+- Searching a course's tab in its search box marks what's found in what's open, with the way through
+  them at the window's bottom right (↩ in the box: the next; its ×: clear the search).
 - A recording's transcript can be downloaded, as plain text or as an SRT file with its times.
 - A recording's video can be downloaded, at the quality chosen (each with its size): both videos
   when they're side by side, else the main one.

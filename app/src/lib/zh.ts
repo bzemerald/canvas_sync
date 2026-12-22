@@ -518,6 +518,7 @@ export const zh: Record<string, string> = {
   "No transcript": "没有字幕",
   "Play from here": "从这里播放",
   "Search transcript": "搜索文字稿",
+  "Not found": "没找到",
   "Download video": "下载视频",
   "Download transcript": "下载文字稿",
   "Video": "视频",

@@ -1,17 +1,26 @@
 // What search found, marked on the page it opened, whoever draws the page, and as it loads and
-// changes. With `tools` (opened from search, not narrowing a list as you type): it goes to what's
-// found, if that's not in view, with a way through them and a way to stop.
+// changes: what the page's own box is narrowing it to, or what it was opened for. With `tools` it
+// goes to what's found, if that's not in view, with a way through them and a way to stop.
 //
 // Marked with <mark> elements: WebKit paints CSS highlights unreliably (text that isn't in any
 // range, and not text that is; what was marked stays on the screen). Text can be split into them
 // where React holds no text node: HTML set as such, and an element whose only child is a string.
 // Text next to other children is React's own: it'd fail on finding the node moved, so it's left.
+//
+// One inside another (a recording's transcript, searched by its own box, in the page): while the
+// inner one marks, the outer one stands down; there's one set of marks and one way through them.
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { t } from "../lib/i18n";
 import { type Piece, compiled, locate } from "../lib/marks";
 
 const SKIP = "input, textarea, select, script, style, svg, mark, [data-no-mark]";
+
+const StandDown = createContext<((on: boolean) => void) | null>(null); // the Marked around: told while this one marks
+const Asked = createContext<string | null>(null);
+/** What the page around is asked to mark (null: nothing): what its search box narrows it to, or
+ * what search opened it for. For a box of one's own to give way to it. */
+export const useAsked = () => useContext(Asked);
 
 const reactsOwn = (text: Text) => Object.keys(text).some((k) => k.startsWith("__reactFiber$"));
 
@@ -26,7 +35,7 @@ function blockOf(el: Element, root: Element, known: Map<Element, Element>): Elem
 
 /** Marks what `re` finds under `root`. Each found thing is its marks (more than one, across
  * elements: <strong>Midterm</strong> 2), in the page's order. */
-function mark(root: Element, re: RegExp): HTMLElement[][] {
+function mark(root: Element, re: RegExp, by: string): HTMLElement[][] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n instanceof Element && n.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
@@ -64,7 +73,7 @@ function mark(root: Element, re: RegExp): HTMLElement[][] {
   for (const [i, list] of parts) {
     for (const { place, from, to } of [...list].reverse()) {
       const el = document.createElement("mark");
-      el.dataset.found = "";
+      el.dataset.found = by; // (whose it is: one Marked doesn't take away another's)
       const range = new Range();
       range.setStart(nodes[i]!, from);
       range.setEnd(nodes[i]!, to);
@@ -75,9 +84,9 @@ function mark(root: Element, re: RegExp): HTMLElement[][] {
   return found.filter((f) => f.length);
 }
 
-function unmark(root: Element) {
+function unmark(root: Element, by: string) {
   const parents = new Set<Node>();
-  root.querySelectorAll("mark[data-found]").forEach((el) => {
+  root.querySelectorAll(`mark[data-found="${CSS.escape(by)}"]`).forEach((el) => {
     parents.add(el.parentNode!);
     el.replaceWith(...el.childNodes);
   });
@@ -110,14 +119,25 @@ function bringIntoView(el: Element, behavior: ScrollBehavior) {
   scroller.scrollBy({ top: el.getBoundingClientRect().top - box.top - covered - (box.height - covered) / 3, behavior });
 }
 
-export function Marked({ pattern, place, tools, onClear, stepper, children }: {
+export function Marked({ pattern: asked, place, tools, onClear, stepper, onCount, children }: {
   pattern: string | null; // what to mark (lib/marks.ts)
   place: string; // where we are: somewhere else, it starts over
   tools: boolean;
   onClear: () => void;
   stepper?: React.RefObject<((by: number) => void) | null>; // set to going to the next (1) or the one before (-1)
+  onCount?: (found: number | null) => void; // how many are marked (null: nothing's asked for)
   children: React.ReactNode;
 }) {
+  const mine = useId();
+  const around = useContext(StandDown);
+  const [inside, setInside] = useState(0); // how many inside are marking: none, for this one to
+  const standDown = useCallback((on: boolean) => setInside((n) => n + (on ? 1 : -1)), []);
+  useEffect(() => {
+    if (!asked || !around) return;
+    around(true);
+    return () => around(false);
+  }, [!asked, around]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pattern = inside > 0 ? null : asked;
   const root = useRef<HTMLDivElement>(null);
   const found = useRef<HTMLElement[][]>([]); // the ones to go through: in what's being read, if anything is
   const [count, setCount] = useState(0);
@@ -145,22 +165,22 @@ export function Marked({ pattern, place, tools, onClear, stepper, children }: {
     };
     const rebuild = () => {
       waiting = false;
-      unmark(el);
-      const all = mark(el, re);
+      unmark(el, mine);
+      const all = mark(el, re, mine);
       changes.takeRecords(); // (those were ours)
       const reading = el.querySelector("article");
-      const mine = all.filter((f) => (!reading || reading.contains(f[0]!)) && f[0]!.getClientRects().length);
-      found.current = mine;
-      setCount(mine.length);
+      const there = all.filter((f) => (!reading || reading.contains(f[0]!)) && f[0]!.getClientRects().length);
+      found.current = there;
+      setCount(there.length);
       if (!tools) return;
-      if (!gone && mine.length && !el.querySelector("[data-loading]")) {
+      if (!gone && there.length && !el.querySelector("[data-loading]")) {
         gone = true;
         holding = true;
         // (Not if some are in view: a title, or what a module or a file was opened at.)
-        const seen = mine.findIndex((f) => inView(f[0]!));
-        if (seen < 0) bringIntoView(mine[0]![0]!, "auto");
+        const seen = there.findIndex((f) => inView(f[0]!));
+        if (seen < 0) bringIntoView(there[0]![0]!, "auto");
         show(Math.max(seen, 0));
-      } else show(Math.min(shown.current, Math.max(mine.length - 1, 0)));
+      } else show(Math.min(shown.current, Math.max(there.length - 1, 0)));
     };
     // Marking again moves the text under a selection, so that waits till it's over.
     const update = () => {
@@ -179,7 +199,10 @@ export function Marked({ pattern, place, tools, onClear, stepper, children }: {
     const letGo = () => {
       holding = false;
     };
-    const changes = new MutationObserver(() => {
+    // (Not for what changes where nothing is marked anyway: a video's clock, its captions.)
+    const unmarked = (n: Node) => !!(n instanceof Element ? n : n.parentElement)?.closest("[data-no-mark]");
+    const changes = new MutationObserver((records) => {
+      if (records.every((r) => unmarked(r.target))) return;
       frame ||= requestAnimationFrame(update);
     });
     changes.observe(el, { childList: true, characterData: true, subtree: true });
@@ -195,7 +218,7 @@ export function Marked({ pattern, place, tools, onClear, stepper, children }: {
       document.removeEventListener("selectionchange", selectionChanged);
       el.removeEventListener("load", loaded, true);
       yours.forEach((e) => window.removeEventListener(e, letGo, true));
-      unmark(el);
+      unmark(el, mine);
       found.current = [];
       setCount(0);
     };
@@ -208,6 +231,7 @@ export function Marked({ pattern, place, tools, onClear, stepper, children }: {
     bringIntoView(found.current[i]![0]!, "smooth");
   };
   if (stepper) stepper.current = step;
+  useEffect(() => onCount?.(pattern ? count : null), [count, pattern]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Esc stops it, unless it's for something else: a menu, a dialog, a box being typed in.
   const on = tools && !!pattern && count > 0;
@@ -224,7 +248,8 @@ export function Marked({ pattern, place, tools, onClear, stepper, children }: {
 
   const button = "rounded p-1 text-muted hover:bg-chip hover:text-fg";
   return (
-    <>
+    <StandDown.Provider value={standDown}>
+    <Asked.Provider value={asked}>
       <div ref={root} className="contents">{children}</div>
       {on && (
         <div data-no-drag className="fixed right-5 bottom-4 z-30 flex items-center gap-0.5 rounded-lg border border-line bg-panel py-0.5 pr-1 pl-2.5 text-xs shadow-lg">
@@ -234,6 +259,7 @@ export function Marked({ pattern, place, tools, onClear, stepper, children }: {
           <button title={t("Clear highlights (Esc)")} aria-label={t("Clear highlights (Esc)")} onClick={onClear} className={button}><X className="size-3.5" /></button>
         </div>
       )}
-    </>
+    </Asked.Provider>
+    </StandDown.Provider>
   );
 }
