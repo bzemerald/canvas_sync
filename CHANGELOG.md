@@ -10,6 +10,7 @@ new version.
   room, and the toolbar the whole top of the window.
 - A course's lists (announcements, Ed, recordings...) can be made wider or narrower by dragging
   their edge (double-click: as they were).
+- A course's Ed opens faster and its edges drag smoothly however many threads it has.
 - The sidebar's edge can be dragged to make it wider or narrower (double-click: as it was);
   dragged well past its narrowest, it's put away, and it can be dragged back out from the window's
   left edge.

@@ -6,7 +6,7 @@ import {
   AppWindow, BookOpen, ClipboardList,
   Megaphone, Plus, X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { CatalogEntry, Course, DocKind, Grades, Item, ItemSummary, LaunchTarget, ModuleItem, Overview, Reply, Total } from "../lib/api";
 import { courseUrl, fileUrl } from "../lib/canvas";
@@ -651,6 +651,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
 
   // Keys, like a mail client's: ↑ ↓ (Home, End) go through the list; space pages through what's open.
   const listEl = useRef<HTMLUListElement>(null);
+  const edRows = useRef<Rows | null>(null);
   const pane = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!(document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement)) listEl.current?.focus();
@@ -663,10 +664,17 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
       return;
     }
     const rows = Array.from(listEl.current?.querySelectorAll<HTMLElement>("[data-item]") ?? []);
-    const i = rows.findIndex((el) => el.dataset.item === current);
-    const to = ev.key === "ArrowDown" ? (i < 0 ? 0 : i + 1) : ev.key === "ArrowUp" ? i - 1 : ev.key === "Home" ? 0 : ev.key === "End" ? rows.length - 1 : null;
+    const ids = of === "ed" && edRows.current ? edRows.current.ids : rows.map((el) => el.dataset.item!); // (Ed's rows aren't all there)
+    const i = current === null ? -1 : ids.indexOf(current);
+    const to = ev.key === "ArrowDown" ? (i < 0 ? 0 : i + 1) : ev.key === "ArrowUp" ? i - 1 : ev.key === "Home" ? 0 : ev.key === "End" ? ids.length - 1 : null;
     if (to === null) return;
     ev.preventDefault();
+    if (of === "ed" && edRows.current) {
+      if (ids[to] === undefined) return;
+      onSelect(ids[to]);
+      edRows.current.reveal(to);
+      return;
+    }
     const row = rows[to];
     if (!row) return;
     onSelect(row.dataset.item!);
@@ -690,7 +698,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{t("Nothing here")}</li>}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
-          : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} /> : (list ?? []).map((it) => (
+          : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (
           <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
         ))}
       </ul>
@@ -759,15 +767,60 @@ const keeps: Record<EdFilter, (p: ItemSummary) => boolean> = {
 
 /** What a course has on Ed, pinned first then newest, as Ed lists it; narrowed to its
  * announcements, or what's pinned, staff's, new or watched, and to one category. */
-function EdList({ course, list, current, onSelect }: { course: number; list: ItemSummary[]; current: string | null; onSelect: (id: string) => void }) {
+type Rows = { ids: string[]; reveal: (i: number) => void }; // a list's rows in order, and bringing one into view
+
+const ED_ROW = 54; // px tall a row of Ed's list is, till one is measured
+const SPARE_ROWS = 12; // rows kept above and below what's in view
+
+/** Only the rows in view (and a few around) are there: a course's Ed can be hundreds of threads,
+ * and every one there is laid out again whenever the list's width changes (dragging its edge),
+ * and drawn when the tab opens. They're all one height, so where each would be is known. */
+function EdList({ course, list, current, onSelect, rows }: {
+  course: number; list: ItemSummary[]; current: string | null; onSelect: (id: string) => void; rows: React.RefObject<Rows | null>;
+}) {
   const thing = useThing();
   const [filter, setFilter] = usePref<EdFilter>("ed.filter", "all");
   const [category, setCategory] = useState("");
   const categories = useMemo(() => [...new Set(list.map((p) => p.ed?.category ?? "").filter(Boolean))].sort(), [list]);
   const shown = list.filter((p) => keeps[filter](p) && (!category || p.ed?.category === category));
+
+  const head = useRef<HTMLLIElement>(null), above = useRef<HTMLLIElement>(null);
+  const [tall, setTall] = useState(ED_ROW);
+  const [range, setRange] = useState<[number, number]>([0, 3 * SPARE_ROWS]);
+  useLayoutEffect(() => {
+    const scroller = above.current?.parentElement;
+    if (!scroller) return;
+    const see = () => {
+      const from = scroller.getBoundingClientRect().top - above.current!.getBoundingClientRect().top; // how far the rows are scrolled
+      const a = Math.max(0, Math.floor(from / tall) - SPARE_ROWS);
+      const b = Math.min(shown.length, Math.ceil((from + scroller.clientHeight) / tall) + SPARE_ROWS);
+      setRange((was) => (was[0] === a && was[1] === b ? was : [a, b]));
+      const row = scroller.querySelector<HTMLElement>("[data-item]")?.parentElement?.offsetHeight;
+      if (row && row !== tall) setTall(row);
+    };
+    see();
+    scroller.addEventListener("scroll", see, { passive: true });
+    const resized = new ResizeObserver(see);
+    resized.observe(scroller);
+    return () => (scroller.removeEventListener("scroll", see), resized.disconnect());
+  }, [shown.length, tall]);
+  rows.current = {
+    ids: shown.map((p) => p.id),
+    reveal: (i) => {
+      const scroller = above.current?.parentElement;
+      if (!scroller) return;
+      const top = above.current!.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop + i * tall; // in what scrolls
+      const under = (head.current?.offsetHeight ?? 0) - 8; // (the filters stay at the top, over the rows)
+      if (top < scroller.scrollTop + under) scroller.scrollTop = top - under;
+      else if (top + tall > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + tall - scroller.clientHeight;
+    },
+  };
+  useEffect(() => () => void (rows.current = null), [rows]);
+  const [a, b] = [Math.min(range[0], shown.length), Math.min(range[1], shown.length)];
+
   return (
     <>
-      <li className="sticky -top-2 z-10 -mx-2 -mt-2 mb-1 flex flex-wrap items-center gap-1 border-b border-line bg-bg px-2 py-2">
+      <li ref={head} className="sticky -top-2 z-10 -mx-2 -mt-2 mb-1 flex flex-wrap items-center gap-1 border-b border-line bg-bg px-2 py-2">
         {ED_FILTERS.map(([f, label]) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`rounded-full px-2 py-0.5 text-xs ${filter === f ? "bg-selected font-medium text-accent" : "text-muted hover:bg-chip"}`}>
@@ -783,7 +836,8 @@ function EdList({ course, list, current, onSelect }: { course: number; list: Ite
         )}
       </li>
       {shown.length === 0 && <li className="px-2 py-3 text-sm text-muted">{t("Nothing like that")}</li>}
-      {shown.map((p) => (
+      <li ref={above} aria-hidden style={{ height: a * tall }} />
+      {shown.slice(a, b).map((p) => (
         <li key={p.id}>
           <button data-item={p.id} onClick={() => onSelect(p.id)} {...thing(docThing(course, p))}
             className={`block w-full rounded-md px-2.5 py-2 text-left ${p.id === current ? "bg-selected" : "hover:bg-chip"}`}>
@@ -803,6 +857,7 @@ function EdList({ course, list, current, onSelect }: { course: number; list: Ite
           </button>
         </li>
       ))}
+      <li aria-hidden style={{ height: (shown.length - b) * tall }} />
     </>
   );
 }
