@@ -1048,12 +1048,17 @@ export function MainWindow() {
     <div className="relative flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar is only its top row, where it was (the window's top stays as it is), over the page's corner. */}
       <aside className={narrow ? "absolute top-0 left-0 z-10 flex w-64 flex-col border-r border-b border-line bg-sidebar" : "flex w-64 shrink-0 flex-col border-r border-line bg-sidebar"}>
-        {/* The title bar: the window controls (macOS), the sidebar's button, then the sync button. Empty space drags the window. */}
-        <div data-tauri-drag-region="deep" className={`flex shrink-0 items-center justify-between pr-3 ${narrow ? "h-[calc(3.25rem-1px)]" : "h-13"} ${trafficLights ? "pl-20" : "pl-3"}`}>
+        {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
+        <div data-tauri-drag-region="deep" className={`flex shrink-0 items-center pr-3 ${narrow ? "h-[calc(3.25rem-1px)]" : "h-13"} ${trafficLights ? "pl-20" : "pl-3"}`}>
           <button onClick={() => setNarrow(!narrow)} aria-pressed={!narrow} title={narrow ? t("Show sidebar") : t("Hide sidebar")}
             className="rounded-md p-1.5 text-fg-soft hover:bg-chip">
             <PanelLeft className="size-4" aria-hidden />
           </button>
+          <div className="ml-1 flex shrink-0">
+            <ToolButton title={t("Back ({back})", { back: shortcut.back })} disabled={hist.i === 0} onClick={() => step(-1)}><ChevronLeft className="size-4" /></ToolButton>
+            <ToolButton title={t("Forward ({forward})", { forward: shortcut.forward })} disabled={hist.i === hist.stack.length - 1} onClick={() => step(1)}><ChevronRight className="size-4" /></ToolButton>
+          </div>
+          <span className="flex-1" />
           <button
             onClick={() => startSync({}, t("All courses"))}
             disabled={syncBusy}
@@ -1178,10 +1183,6 @@ export function MainWindow() {
       <main className="flex min-w-0 flex-1 flex-col">
         {/* (On Windows, room at the right end for the window's buttons.) */}
         <header data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center gap-2 border-b border-line ${narrow ? "pl-[17rem]" : "pl-4"} ${ownFrame ? "pr-[146px]" : "pr-4"}`}>
-          <div className="flex shrink-0">
-            <ToolButton title={t("Back ({back})", { back: shortcut.back })} disabled={hist.i === 0} onClick={() => step(-1)}><ChevronLeft className="size-4" /></ToolButton>
-            <ToolButton title={t("Forward ({forward})", { forward: shortcut.forward })} disabled={hist.i === hist.stack.length - 1} onClick={() => step(1)}><ChevronRight className="size-4" /></ToolButton>
-          </div>
           <div className="min-w-0 flex-1">
             {view.kind === "browse" && <Breadcrumb path={view.path} onGo={goFolder} />}
             {cv && course && (
