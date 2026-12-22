@@ -3,7 +3,7 @@
 // silent and keeps up with it (lib/follow.ts). The controls are its own (the system's would take
 // one video full screen), with layouts for two and keys.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeftRight, Captions, Check, Columns2, Maximize, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, Maximize, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
@@ -374,8 +374,8 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
           <span className="ml-2 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
           <span className="flex-1" />
           {captions.length > 0 && (
-            <button onClick={caption} aria-pressed={cc} title={`${t("Captions")} (C)`} className={`${button} ${cc ? "bg-white/20 text-white" : ""}`}>
-              <Captions className="size-4" />
+            <button onClick={caption} aria-pressed={cc} title={`${t("Captions")} (C)`} className={button}>
+              {cc ? <Captions className="size-4" /> : <CaptionsOff className="size-4" />}
             </button>
           )}
           <div ref={ratesMenu} className="relative">
