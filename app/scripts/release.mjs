@@ -46,6 +46,7 @@ const files = [
   ["app/src-tauri/Cargo.lock", /(name = "canvas-desktop"\r?\nversion = ")[^"]+/],
   ["pyproject.toml", /^(version = ")[^"]+/m],
   ["src/canvas_sync/__init__.py", /^(__version__ = ")[^"]+/m],
+  ["mcpb/manifest.json", /^(\s*"version": ")[^"]+/m], // (the extension for Claude Desktop)
 ];
 // Every file is changed in memory first: one without its version stops the release before
 // anything is written.

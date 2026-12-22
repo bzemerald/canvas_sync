@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import shutil
 import sys
 import time
@@ -253,3 +254,13 @@ def test_a_folder_moved_by_the_app_is_found(root, course, tmp_path, monkeypatch)
             got = await c.call_tool("list_courses", {})
             assert got.is_error and "Nothing has been synced" in got.content[0].text
     asyncio.run(go())
+
+
+def test_the_extension_lists_the_tools_there_are():
+    """mcpb/manifest.json (the extension for Claude Desktop) names each tool, for its page there."""
+    manifest = json.loads((Path(__file__).parent.parent / "mcpb" / "manifest.json").read_text(encoding="utf-8"))
+
+    async def go() -> list[str]:
+        async with Client(create_server(None)) as c:
+            return [t.name for t in (await c.list_tools()).tools]
+    assert [t["name"] for t in manifest["tools"]] == asyncio.run(go())

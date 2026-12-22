@@ -1,0 +1,57 @@
+{
+  "manifest_version": "0.3",
+  "name": "canvas-sync",
+  "display_name": "Canvas Sync",
+  "version": "0.4.0",
+  "description": "Your Canvas courses, as the Canvas Sync app synced them to this computer: files, announcements, assignments, Ed, lecture recordings, grades. Read-only.",
+  "long_description": "Lets Claude search and read what the Canvas Sync app keeps on this computer: course files (PDFs, slides, documents, code) and the text inside them, announcements, assignments, pages, syllabi, modules, Ed posts, lecture transcripts, grades, what's due and what's new.\n\nIt needs the Canvas Sync app, installed and signed in: this extension only starts the app's own server, so it always matches the app you have.\n\nRead-only and offline: nothing is fetched from Canvas or Ed, nothing is marked read, no setting changes. What's newer than the app's last sync isn't seen until it syncs again.",
+  "author": {
+    "name": "Gavin",
+    "url": "https://github.com/bzemerald/canvas_cli"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bzemerald/canvas_cli"
+  },
+  "homepage": "https://github.com/bzemerald/canvas_cli",
+  "documentation": "https://github.com/bzemerald/canvas_cli#ai-assistants-mcp",
+  "support": "https://github.com/bzemerald/canvas_cli/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "CANVAS_SYNC_PROGRAM": "${user_config.program}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "list_courses", "description": "Your courses: code, name, term, what's new, last synced" },
+    { "name": "search", "description": "Everything synced, as the app's search finds it; by course, kind, dates, source (Ed)" },
+    { "name": "read", "description": "One document's whole text (with Ed replies), a recording's transcript, or a file's, in parts" },
+    { "name": "list_items", "description": "One kind of a course's items, as its tab lists them" },
+    { "name": "course_overview", "description": "A course at a glance, as its overview in the app" },
+    { "name": "modules", "description": "A course's modules in order, and this week's" },
+    { "name": "upcoming", "description": "What's due in the next days, with Canvas's status" },
+    { "name": "whats_new", "description": "What you haven't opened, or everything since a time; and how the last sync went" },
+    { "name": "grades", "description": "A course's grade so far, and each graded assignment's score" },
+    { "name": "list_files", "description": "What's in a folder of the sync folder" },
+    { "name": "local_changes", "description": "Synced files you changed on this computer" }
+  ],
+  "keywords": ["canvas", "lms", "courses", "students", "ed", "study"],
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": { "node": ">=16.0.0" }
+  },
+  "user_config": {
+    "program": {
+      "type": "file",
+      "title": "Canvas Sync, if it isn't found",
+      "description": "Leave empty when Canvas Sync is where it's usually installed (Applications on a Mac). Otherwise choose the app, or its `canvas` program.",
+      "required": false
+    }
+  }
+}

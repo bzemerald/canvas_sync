@@ -5,3 +5,4 @@ __pycache__/
 .claude/ui-test/bin/
 app/src-tauri/backend/
 .DS_Store
+*.mcpb

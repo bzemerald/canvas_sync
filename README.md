@@ -111,6 +111,12 @@ When Canvas Sync moves or is reinstalled, entries pointing at
 the old place are pointed at the new one when it starts. ChatGPT only connects to servers on the
 web, so it can't use this yet.
 
+Claude Desktop can also take it as an extension: `npm run build:mcpb` (in `app/`) makes
+`canvas-sync.mcpb`, which double-clicking (or Claude's Settings → Extensions) installs. It holds
+no server of its own: it starts the installed app's `canvas mcp` (Applications on a Mac, where the
+installer put it on Windows; anywhere else is chosen in the extension's settings), so it never
+falls behind the app. Use it or Add To…, not both: Claude would have every tool twice.
+
 By hand, `canvas-sync` being the server's name:
 
 ```sh

@@ -73,6 +73,9 @@ without the Canvas website or Finder.
     `assistants.py`: adding it to AI apps (Claude's and Codex's config files).
     Tests point `assistants.HOME` at a temporary home (conftest.py): never the real apps.
   - `config.py`: config.toml and app.toml, written with tomlkit so comments survive.
+- `mcpb/`: the extension for Claude Desktop (`npm run build:mcpb` in `app/` packs it as
+  `canvas-sync.mcpb`): a manifest, and a launcher (Node, which Claude brings) that finds the
+  installed app and starts its `canvas mcp`. The manifest lists the tools: a test keeps them agent.py's.
 - `app/`: Tauri v2, React 19, TypeScript, Vite, Tailwind v4.
   - `src/lib/navigation.ts`: where the window is (`View`), its history, and the rules of a
     course's tabs (which tab shows a thing, the tab at the end); `navigation.test.ts`.
