@@ -4,7 +4,7 @@ import {
   ChevronLeft, ChevronRight, Eye, EyeOff, FolderTree, LayoutGrid, List, ListChecks, PanelLeft, Paperclip, Plus, RefreshCw, Search,
   Settings as SettingsIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "./components/Dialog";
 import { FileBrowser, canRename, parentOf, type ViewMode } from "./components/FileBrowser";
 import { type Finder, FinderContext, FoundHere, type How, actionsFor, rememberCourse, useCatalog } from "./components/Found";
@@ -66,6 +66,9 @@ type Layout = { [P in Place]: Shown[] } & { own: CourseLayout["own"] };
 const layouts = new Map<number, Layout>(); // each course's, as last loaded: drawn at once when it's opened again
 
 const RESTORABLE = new Set(["modified", "missing", "ignored"]);
+const SIDEBAR = 256; // px wide the sidebar starts as; dragged, it's up to twice that
+const SPREAD = 4; // px between its top row's buttons at the left and Sync, at its narrowest
+const PUT_AWAY = 56; // px dragged past its narrowest that puts it away
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const countLabel = (names: string[]) => (names.length === 1 ? names[0] : tn("1 item", "{n} items", { n: names.length }));
 /** The views that count what's new in them. */
@@ -102,7 +105,46 @@ export function MainWindow() {
   const [query, setQuery] = useState("");
   const [mode, setMode] = usePref<ViewMode>("viewMode", "list");
   const [showChanges, setShowChanges] = usePref("showChanges", false); // what you changed, in files
-  const [narrow, setNarrow] = usePref("sidebar.hidden", false); // the sidebar is put away: only its top row stays
+  const [narrow, setNarrow] = usePref("sidebar.hidden", false); // the sidebar is put away
+  const [sidebarWide, setSidebarWide] = usePref("sidebar.width", SIDEBAR); // how wide it is, dragged by its edge
+  const titleRow = useRef<HTMLDivElement>(null); // the sidebar's top row
+  const [least, setLeast] = useState(0); // the narrowest it goes: its top row's buttons, a little apart
+  // What the top row's buttons take, with SPREAD between the two ends' (it's what's in it, whatever the language).
+  const measured = () => {
+    const row = titleRow.current;
+    if (!row) return least;
+    const style = getComputedStyle(row);
+    let all = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + SPREAD;
+    for (const el of row.children) if (!(el instanceof HTMLElement && el.dataset.spare !== undefined)) all += el.getBoundingClientRect().width + parseFloat(getComputedStyle(el).marginLeft);
+    return Math.ceil(all);
+  };
+  useLayoutEffect(() => {
+    const now = measured();
+    if (now !== least) setLeast(now);
+  });
+  const sidebarWidth = Math.min(2 * SIDEBAR, Math.max(least, sidebarWide));
+  // Dragging the sidebar's edge: as wide as that, between the narrowest and twice what it starts as;
+  // well past the narrowest it's put away (and comes back, as wide as it was, if the drag does).
+  const resize = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const from = sidebarWidth, x = e.clientX, lo = measured();
+    const move = (ev: PointerEvent) => {
+      const to = from + ev.clientX - x;
+      setNarrow(to < lo - PUT_AWAY);
+      setSidebarWide(to < lo - PUT_AWAY ? from : Math.round(Math.min(2 * SIDEBAR, Math.max(lo, to))));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      document.body.style.cursor = "";
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    document.body.style.cursor = "col-resize";
+  };
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [signingIn, setSigningIn] = useState(false); // signed out: signing in again (SignInDialog)
   const [order, setOrder] = useState<SidebarOrder>({ terms: [], courses: [] });
@@ -1062,11 +1104,13 @@ export function MainWindow() {
     <div className="flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
       {narrow ? null : (
-      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-sidebar">
+      <aside style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
+        <div onPointerDown={resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
+          className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize" />
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
-        <div data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center pr-3 ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
+        <div ref={titleRow} data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center pr-3 ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
           {lead}
-          <span className="flex-1" />
+          <span data-spare className="flex-1" />
           <button
             onClick={() => startSync({}, t("All courses"))}
             disabled={syncBusy}
