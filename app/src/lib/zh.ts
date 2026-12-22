@@ -31,6 +31,8 @@ export const zh: Record<string, string> = {
   "Every assignment you haven't handed in": "所有还没交的作业",
 
   // -- the main window: sidebar, menus, notices
+  "Hide sidebar": "隐藏侧栏",
+  "Show sidebar": "显示侧栏",
   "No term": "无学期",
   "{n} items": "{n} 项",
   "{what}: {why}": "{what}：{why}",
