@@ -7,6 +7,7 @@ import {
   Download, Megaphone, Plus, Search, X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
 import type { CatalogEntry, Course, DocKind, Grades, Item, ItemSummary, LaunchTarget, ModuleItem, Overview, Reply, Total } from "../lib/api";
 import { courseUrl, fileUrl } from "../lib/canvas";
@@ -28,7 +29,7 @@ import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
 import { SourceTag, ThingIcon, onTheWeb, opensHint, pinItem, sections, thingName, useThing, useThings } from "./Things";
-import { t, tn } from "../lib/i18n";
+import { locale, t, tn } from "../lib/i18n";
 import { shortcut, tabCommand } from "../lib/keys";
 
 /** The overview, loaded once per course, and again when reloaded (it also says which tabs to
@@ -1105,6 +1106,29 @@ function Recording({ course, it }: { course: number; it: Item }) {
   };
 
   const tool = "flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-soft hover:bg-chip";
+  // Download transcript: a menu of the kinds of file, then the system's own asking where to keep it.
+  const things = useThings();
+  const [note, setNote] = useState(""); // what became of it, for a moment
+  useEffect(() => {
+    if (!note) return;
+    const id = setTimeout(() => setNote(""), 4000);
+    return () => clearTimeout(id);
+  }, [note]);
+  const download = async (format: "txt" | "srt") => {
+    // "[Dec 1] ELENG 64, LEC 001 (Fall 2026)": when it was, then what it's called (without what a file's name can't have).
+    const when = it.date ? `[${new Date(it.date).toLocaleDateString(locale, { month: "short", day: "numeric" })}] ` : "";
+    const name = `${when}${it.title}`.replace(/[/\\:]/g, "-");
+    const path = await save({ defaultPath: `${name}.${format}`, filters: [{ name: format === "txt" ? t("Plain text") : t("Captions (SRT)"), extensions: [format] }] }).catch(() => null);
+    if (!path) return;
+    api.saveTranscript(course, it.id, path, format).then(() => setNote(t("Saved")), () => setNote(t("Couldn't save the transcript")));
+  };
+  const chooseFormat = (e: React.MouseEvent) => {
+    const at = e.currentTarget.getBoundingClientRect();
+    things.menu([
+      { label: t("Plain text (.txt)"), onSelect: () => void download("txt") },
+      { label: t("With timestamps (.srt)"), onSelect: () => void download("srt") },
+    ], at.left, at.bottom + 4);
+  };
   return (
     <div>
       <div ref={top} className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-2 pt-1">
@@ -1128,9 +1152,10 @@ function Recording({ course, it }: { course: number; it: Item }) {
             <button className={tool}><Search className="size-3.5" aria-hidden />{t("Search transcript")}</button>
           )}
           <span className="flex-1" />
+          {note && <span className="px-2 text-xs text-muted">{note}</span>}
           <button className={tool}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
           {cues.length > 0 && (
-            <button className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
+            <button onClick={chooseFormat} className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
           )}
         </div>
       </div>

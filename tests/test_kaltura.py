@@ -210,3 +210,32 @@ def test_a_recording_has_its_picture_before_its_video_is_asked_for(synced: Path,
     kal.calls.clear()
     sync(synced, fake, kal)
     assert "baseEntry.get:1_bbb" in kal.calls and "baseEntry.get:1_aaa" not in kal.calls
+
+
+def test_a_transcript_is_written_as_text_or_as_srt():
+    said = [[5.0, 7.5, "Today, eigenvalues."], [20.5, 20.5, "They tell you how a matrix stretches."], [3661.25, 3663.0, "Thanks."]]
+    assert kaltura.as_srt(said) == (
+        "1\n00:00:05,000 --> 00:00:07,500\nToday, eigenvalues.\n\n"
+        "2\n00:00:20,500 --> 00:00:30,500\nThey tell you how a matrix stretches.\n\n"  # (no end said: on to the next, ten seconds at most)
+        "3\n01:01:01,250 --> 01:01:03,000\nThanks.\n")
+    cues = [[5, "Today, eigenvalues. They stretch."], [41, "Take a diagonal matrix."]]
+    assert kaltura.as_text(cues) == "Today, eigenvalues. They stretch.\n\nTake a diagonal matrix.\n"
+    assert kaltura.paragraphs_as_lines(cues, 3000.0) == [[5.0, 41.0, "Today, eigenvalues. They stretch."], [41.0, 3000.0, "Take a diagonal matrix."]]
+
+
+def test_the_app_writes_a_transcript_where_its_told(synced: Path, fake: FakeCanvas, kal: FakeKaltura, tmp_path: Path):
+    from fastapi.testclient import TestClient
+
+    from canvas_sync import server
+    from canvas_sync.config import Account
+
+    sync(synced, fake, kal)
+    app = server.create_app(Account(BASE, synced, "Test"), "s", prefs_path=tmp_path / "prefs.toml")
+    with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
+        to = tmp_path / "[Sep 2] Lecture 2.txt"
+        assert api.post("/api/courses/1/recordings/1_bbb/transcript", json={"path": str(to), "format": "txt"}).status_code == 200
+        assert to.read_text().startswith("Instructor: Today, eigenvalues. They tell you how a matrix stretches.")
+        # Not a file of another kind, not somewhere that isn't, not a recording without a transcript.
+        assert api.post("/api/courses/1/recordings/1_bbb/transcript", json={"path": str(tmp_path / "x.sh"), "format": "txt"}).status_code == 400
+        assert api.post("/api/courses/1/recordings/1_bbb/transcript", json={"path": str(tmp_path / "no" / "x.txt"), "format": "txt"}).status_code == 400
+        assert api.post("/api/courses/1/recordings/1_ccc/transcript", json={"path": str(tmp_path / "x.txt"), "format": "txt"}).status_code == 404

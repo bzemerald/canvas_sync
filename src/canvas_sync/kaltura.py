@@ -228,6 +228,35 @@ def cues(captions: str) -> list[list[Any]]:
     return out
 
 
+def as_text(transcript: list[list[Any]]) -> str:
+    """A transcript (`cues`) as plain text: its paragraphs, a blank line between them."""
+    return "\n\n".join(str(text) for _, text in transcript) + "\n"
+
+
+def _clock(seconds: float) -> str:
+    """00:03:24,330, as SRT writes it."""
+    ms = max(0, round(seconds * 1000))
+    return f"{ms // 3_600_000:02d}:{ms // 60_000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def as_srt(said: list[list[Any]]) -> str:
+    """Captions (`lines`: [from, to, what's said]) as an SRT file. A line that doesn't say when
+    it ends goes on to the next (or two seconds)."""
+    out = []
+    for i, (start, end, text) in enumerate(said):
+        if end <= start:
+            end = min(said[i + 1][0], start + 10) if i + 1 < len(said) and said[i + 1][0] > start else start + 2
+        out.append(f"{i + 1}\n{_clock(start)} --> {_clock(end)}\n{text}\n")
+    return "\n".join(out)
+
+
+def paragraphs_as_lines(transcript: list[list[Any]], duration: float | None) -> list[list[Any]]:
+    """A transcript's paragraphs as captions' lines (each till the next), for when the captions
+    themselves can't be had."""
+    ends = [at for at, _ in transcript[1:]] + [max(duration or 0, transcript[-1][0] + 30)] if transcript else []
+    return [[float(at), float(end), text] for (at, text), end in zip(transcript, ends)]
+
+
 def _caption(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Of a recording's captions, the ones to read: ready, in a format `cues` reads; the default,
     or the most accurate."""

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -25,6 +26,11 @@ from ..things import NOTE_ID, PLACES, Entry, once, parse_entry
 class ChoiceRequest(BaseModel):
     sync: list[int]  # the courses chosen
     skip: list[int]  # the rest
+
+
+class TranscriptRequest(BaseModel):
+    path: str  # where to write it: a file, anywhere you chose
+    format: str  # txt (its paragraphs) or srt (its captions, with their times)
 
 
 class SeenRequest(BaseModel):
@@ -162,6 +168,38 @@ def routes(b: Backend) -> APIRouter:
                 return await kaltura.play(client, course_id, d.raw["kaltura"]["tool"], entry)
         except kaltura.KalturaError as err:
             raise HTTPException(502, err.reason)
+
+    @r.post("/courses/{course_id}/recordings/{entry}/transcript")
+    async def course_recording_transcript(course_id: int, entry: str, req: TranscriptRequest) -> dict[str, str]:
+        """Write a recording's transcript to a file: as text (its paragraphs), or as SRT (its
+        captions as Kaltura has them, line by line; its paragraphs with their times, if they
+        can't be had now)."""
+        account = b.account
+        assert account is not None
+        with b.engine() as e:
+            d = e.state.document(course_id, "recording", entry)
+        if d is None or not d.raw.get("cues"):
+            raise HTTPException(404, "no transcript")
+        to = Path(req.path)
+        if req.format not in ("txt", "srt") or not to.is_absolute() or to.suffix.lower() != f".{req.format}" or not to.parent.is_dir():
+            raise HTTPException(400, "can't write there")
+        if req.format == "txt":
+            text = kaltura.as_text(d.raw["cues"])
+        else:
+            said: list[list[Any]] = []
+            auth = account.auth()
+            if auth is not None:
+                try:
+                    async with b.canvas(auth) as client:
+                        said = (await kaltura.play(client, course_id, d.raw["kaltura"]["tool"], entry))["captions"]
+                except (kaltura.KalturaError, httpx.HTTPError, CanvasError):
+                    pass
+            text = kaltura.as_srt(said or kaltura.paragraphs_as_lines(d.raw["cues"], d.raw.get("duration")))
+        try:
+            to.write_text(text, encoding="utf-8")
+        except OSError as err:
+            raise HTTPException(400, str(err))
+        return {"path": str(to)}
 
     @r.get("/courses/{course_id}/grades")
     def course_grades(course_id: int) -> dict[str, Any]:

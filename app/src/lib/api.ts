@@ -417,6 +417,9 @@ export type RecordingMedia = {
 };
 export const recordingVideo = (course: number, id: string) =>
   api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
+/** Write a recording's transcript to a file you chose: as text, or as SRT (with its times). */
+export const saveTranscript = (course: number, id: string, path: string, format: "txt" | "srt") =>
+  post<{ path: string }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/transcript`, { path, format });
 export const grades = (course: number) => api<Grades>(`/courses/${course}/grades`);
 /** Mark new files seen: these, and those in these folders ("": all of them). */
 export const markPathsSeen = (files: string[], folders: string[] = []) => post("/seen/paths", { files, folders });
