@@ -7,7 +7,7 @@ import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, LoaderCircle, M
 import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
-import { follow } from "../lib/follow";
+import { FIRST, SETTLE, follow, learn } from "../lib/follow";
 import { t } from "../lib/i18n";
 import { usePref } from "../lib/prefs";
 
@@ -136,18 +136,38 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     return () => ((over = true), timers.forEach(clearTimeout));
   }, [previews]);
 
-  // The second, kept with the first: whenever the first says anything of itself.
+  // The second, kept with the first (lib/follow.ts): whenever the first says anything of itself.
+  // Not while the window is out of sight (the web view stops a silent video itself then, and a
+  // seek made then may never end): when it's back.
+  const lead = useRef(FIRST); // the seconds a jump of the second's takes, as they've been seen to
+  const jumped = useRef(false); // it jumped while playing, and where it landed hasn't been seen
+  const moving = useRef(0); // when the second last started moving (a jump over, playing again, another speed)
+  const moves = () => void (moving.current = performance.now());
   const keep = () => {
     const m = main.current, s = second.current;
-    if (!m || !s || !two || s.seeking || s.readyState < 1) return;
-    const at = Math.min(m.currentTime, (s.duration || Infinity) - 0.25); // (it may be a moment shorter)
-    const going = !m.paused && !m.ended && m.readyState >= 3 && at === m.currentTime;
-    const to = follow(at, s.currentTime, m.playbackRate, going);
-    if (to.seek !== null) s.currentTime = to.seek;
-    if (s.playbackRate !== to.rate) s.playbackRate = to.rate;
-    if (going && s.paused) void s.play().catch(() => {});
+    if (!m || !s || !two || document.hidden || s.seeking || s.readyState < 1) return;
+    const now = m.currentTime; // (read once: while it plays, no two readings are the same)
+    const at = Math.min(now, (s.duration || Infinity) - 0.25); // (it may be a moment shorter)
+    const going = !m.paused && !m.ended && m.readyState >= 3 && at === now;
+    const rate = m.playbackRate;
+    if (s.playbackRate !== rate) s.playbackRate = rate;
+    if (going && s.paused) (moves(), void s.play().catch(() => {}));
     else if (!going && !s.paused) s.pause();
+    const settled = !s.paused && s.readyState >= 3 && performance.now() - moving.current >= SETTLE * 1000;
+    if (!going) jumped.current = false;
+    else if (jumped.current && settled) (jumped.current = false, (lead.current = learn(lead.current, at - s.currentTime, rate)));
+    const to = follow(at, s.currentTime, rate, going, lead.current, settled);
+    if (to === null) return;
+    jumped.current = going;
+    s.currentTime = Math.min(to, (s.duration || Infinity) - 0.25);
   };
+  const kept = useRef(keep);
+  kept.current = keep;
+  useEffect(() => {
+    const back = () => void (!document.hidden && kept.current());
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
   const told = () => {
     const m = main.current;
     if (!m) return;
@@ -504,7 +524,8 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
             <video ref={second} src={url} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
-              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
+              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves} onCanPlay={keep}
+              onError={() => setLost(url)} />
           )}
           {two && (isSmall(i) || layout === "side") && (
             // (Over the picture itself, not the black beside it: that's where pointing shows these.)

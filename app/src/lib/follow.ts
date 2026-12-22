@@ -1,20 +1,30 @@
 // How a recording's second video keeps up with the first (two players, each with its own
-// buffering, drift apart).
+// start and its own buffering, end up apart). Left alone at the same speed they stay as far
+// apart as they are (measured: to the millisecond), so the second is only ever put right, by a
+// jump. Not by playing it faster or slower: a change of speed stops a video for a moment (most
+// of a second, going back to 1×), which is further apart than it was.
 
-const FAR = 3; // seconds apart: jump there
-const NEAR = 0.5; // closer than that it's only nudged
-const TOGETHER = 0.08; // as good as together
+const TOGETHER = 0.1; // seconds apart, playing: as good as together
+const STILL = 0.04; // not playing: the same picture
+const FAR = 3; // too far apart to be where a jump landed
+const LEAD = [0, 4]; // seconds a jump may be taken to take
+export const FIRST = 0.45; // what one takes, until it's been seen
+export const SETTLE = 0.6; // seconds after the second starts moving until where it is can be told
 
-/** What the second does now: where to jump (null: nowhere), and how fast to play. `main` and
- * `second` are where each is, `rate` how fast the first plays, `going` whether it is playing.
- * While it plays, a little apart is made up by playing faster or slower (a jump would stop to
- * load); when it isn't, the second is put where the first is. */
-export function follow(main: number, second: number, rate: number, going: boolean): { seek: number | null; rate: number } {
-  const behind = main - second;
-  const apart = Math.abs(behind);
-  if (!going) return { seek: apart > TOGETHER ? main : null, rate };
-  if (apart > FAR) return { seek: main, rate };
-  if (apart <= TOGETHER) return { seek: null, rate };
-  const by = apart > NEAR ? 0.5 : 0.1;
-  return { seek: null, rate: rate * (behind > 0 ? 1 + by : 1 - by) };
+/** Where the second jumps to now (null: nowhere). `main` and `second` are where each is, `rate`
+ * how fast the first plays, `going` whether it is playing, `lead` the seconds a jump takes
+ * (the first plays on meanwhile, so the jump is to where it will be). `settled`: the second has
+ * been moving long enough to tell where it is (not: only what's far off is put right). */
+export function follow(main: number, second: number, rate: number, going: boolean, lead: number, settled = true): number | null {
+  const apart = Math.abs(main - second);
+  if (!going) return apart > STILL ? main : null;
+  if (apart <= TOGETHER || (!settled && apart <= FAR)) return null;
+  return main + lead * rate;
+}
+
+/** The seconds a jump takes, after one taken to take `lead` landed `behind` (seconds of video
+ * the second is behind the first; negative: ahead). */
+export function learn(lead: number, behind: number, rate: number): number {
+  if (Math.abs(behind) > FAR) return lead; // (that's not where it landed: it stopped to load)
+  return Math.max(LEAD[0]!, Math.min(LEAD[1]!, lead + behind / rate));
 }
