@@ -420,7 +420,11 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     const key = `${layout} ${swapped} ${two}`, was = before.current;
     const changed = !!was && was.key !== key.concat(` ${full}`) && was.key.endsWith(` ${full}`) && !still();
     if (changed) for (const el of places.current) el?.getAnimations().forEach((a) => a.cancel());
-    const boxes = places.current.map((el) => el?.getBoundingClientRect() ?? null);
+    // Where each is, to go from at the next change: not where it's seen on its way there (drawn
+    // again meanwhile, that's what would be found), so what was found stays, and it's found again once there.
+    const going = () => [host, ...places.current].flatMap((el) => el?.getAnimations() ?? []);
+    const found = () => places.current.map((el) => el?.getBoundingClientRect() ?? null);
+    const boxes = was && was.key === `${key} ${full}` && going().length ? was.boxes : found();
     const how = changed && where.some((r, i) => (r === gone) !== (was.roles[i] === gone)) ? AWAY : MOVE; // (the other video keeps its time)
     if (changed) places.current.forEach((el, i) => {
       const from = was.boxes[i], to = boxes[i];
@@ -444,7 +448,9 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
       if (comes) el.animate([{ ...away, ...over }, { opacity: 1, offset: 0.4 }, { ...here, ...over }], how);
       else el.animate([{ ...at(fitted(from, ratios[i]!)), ...over, visibility: "visible", opacity: 1 }, { opacity: 1, offset: 0.6 }, { ...away, ...over, visibility: "visible" }], how);
     });
-    before.current = { key: `${key} ${full}`, boxes, roles: [...where] };
+    const now = (before.current = { key: `${key} ${full}`, boxes, roles: [...where] });
+    const on = going();
+    if (on.length) void Promise.allSettled(on.map((a) => a.finished)).then(() => before.current === now && !going().length && (now.boxes = found()));
   });
   const press = (i: number) => {
     if (!isSmall(i)) return toggle();
