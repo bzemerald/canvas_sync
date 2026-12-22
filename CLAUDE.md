@@ -106,7 +106,11 @@ without the Canvas website or Finder.
     them on the page search opened, whatever the page (`found` on the view, so going back has them),
     and what a tab's own box narrows it to; with the way through them. One inside another (a
     recording's transcript box) makes the outer stand down: one set of marks at a time.
-  - `src/lib/api.ts`: every backend call and its types.
+  - `src/lib/api.ts`: every backend call and its types. What the backend goes to the network for
+    before answering (a recording's videos, an Ed thread's replies, an image elsewhere) goes two at
+    a time and takes a `signal` (`afar`; `src/lib/slots.ts`): the web view keeps six connections to
+    the backend, and those held them all while a course's page waited. A new call of that kind
+    should go through it, and its caller let go of it when it's left (`useLoaded` gives a signal).
   - `src/lib/useLoaded.ts`: what's loaded, remembered by key; `reload(...keys)` says what
     changed (nothing named: everything, as after a sync), and what follows those keys
     (`useLoaded(…, { follow: true })`, `useReloads`) loads again. No `version` props.

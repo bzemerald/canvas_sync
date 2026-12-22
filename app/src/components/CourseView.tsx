@@ -950,7 +950,7 @@ function ItemView({ course, kind, id, onLoaded }: {
   id: string;
   onLoaded?: (it: Item) => void; // (loading it marked it seen)
 }) {
-  const { value: it, error } = useLoaded(`item:${course.id}:${kind}:${id}`, () => api.item(course.id, kind, id).then((x) => {
+  const { value: it, error } = useLoaded(`item:${course.id}:${kind}:${id}`, (signal) => api.item(course.id, kind, id, signal).then((x) => {
     onLoaded?.(x);
     return x;
   }), { follow: true });
@@ -1065,18 +1065,24 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   const [saying, setSaying] = useState(-1); // which paragraph, as it plays
   const resume = useRef<number | null>(null); // where it was, when asked for again
   const asked = useRef(0);
+  const request = useRef<AbortController | null>(null); // (it can take long: let go of when it's left)
   const cues = it.cues ?? [];
 
   const ask = () => {
     const mine = ++asked.current;
-    api.recordingVideo(course, it.id).then(
+    request.current?.abort();
+    request.current = new AbortController();
+    api.recordingVideo(course, it.id, request.current.signal).then(
       (v) => mine === asked.current && (setFailed(false), setMedia(v)),
       () => mine === asked.current && setFailed(true),
     );
   };
   useEffect(() => {
     ask();
-    return () => void asked.current++;
+    return () => {
+      asked.current++;
+      request.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course, it.id]);
 

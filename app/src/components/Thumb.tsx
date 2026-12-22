@@ -1,24 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
+import { slots } from "../lib/slots";
 import { FileIcon, hasThumbnail } from "./FileIcon";
 
-// A few at a time: each one may mean rendering a PDF page in the backend.
-const MAX_PARALLEL = 4;
+// A few at a time: each one may mean rendering a PDF page in the backend. (Three: see lib/slots.ts.)
+const inSlot = slots(3);
 const cache = new Map<string, Promise<string | null>>();
 const done = new Map<string, string | null>(); // the ones in: drawn on the first frame
-const waiting: (() => void)[] = [];
-let active = 0;
-
-async function inSlot<T>(job: () => Promise<T>): Promise<T> {
-  if (active >= MAX_PARALLEL) await new Promise<void>((go) => waiting.push(go));
-  active++;
-  try {
-    return await job();
-  } finally {
-    active--;
-    waiting.shift()?.();
-  }
-}
 
 const keyOf = (path: string, mtime: number | null, size: number) => `${path}|${mtime}|${size}`; // edited: a new key
 

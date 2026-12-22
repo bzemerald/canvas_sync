@@ -36,14 +36,17 @@ export function useReloads(key: string | null): number {
 
 /** `load()` for `key` (null: nothing to load), again whenever `again` changes, and, with
  * `follow`, when `key` is reloaded. `value` is undefined until there's an answer, the last one
- * remembered for `key` if any. */
-export function useLoaded<T>(key: string | null, load: () => Promise<T>, { again = [], follow = false }: { again?: unknown[]; follow?: boolean } = {}): { value: T | undefined; error: Error | null } {
+ * remembered for `key` if any. `load` is given a signal that says when its answer is no longer
+ * waited for (the key changed, the view went): for what's worth stopping then (lib/api.ts: what
+ * the backend goes to the network for). */
+export function useLoaded<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>, { again = [], follow = false }: { again?: unknown[]; follow?: boolean } = {}): { value: T | undefined; error: Error | null } {
   const [state, setState] = useState<{ key: string | null; value?: T; error?: Error }>({ key: null });
   const reloaded = useReloads(follow ? key : null);
   useEffect(() => {
     if (key === null) return;
     let live = true;
-    load().then(
+    const left = new AbortController();
+    load(left.signal).then(
       (value) => {
         remembered.set(key, value);
         if (live) setState({ key, value });
@@ -52,6 +55,7 @@ export function useLoaded<T>(key: string | null, load: () => Promise<T>, { again
     );
     return () => {
       live = false;
+      left.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reloaded, ...again]);

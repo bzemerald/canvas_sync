@@ -52,22 +52,26 @@ export function RichText({ html, files, className = "" }: {
   // Fill in images once the HTML is in place.
   useEffect(() => {
     const urls: string[] = [];
+    const left = new AbortController(); // (one on another site can take long: let go of when the page is left)
     box.current?.querySelectorAll<HTMLImageElement>("img[data-src]").forEach((img) => {
       const src = img.dataset.src!;
       if (src.startsWith("data:")) {
         img.src = src;
         return;
       }
-      void api.media(src).then((url) => {
+      void api.media(src, left.signal).then((url) => {
         if (url) {
           urls.push(url);
           img.src = url;
         } else {
           img.alt = img.alt || t("(the image couldn't load)");
         }
-      });
+      }, () => {});
     });
-    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+    return () => {
+      left.abort();
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
   }, [safe]);
 
   const onClick = (e: React.MouseEvent) => {

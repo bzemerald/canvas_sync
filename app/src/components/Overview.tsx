@@ -754,7 +754,7 @@ export function NoteEditor({ course, id, page = false }: { course: number; id: s
 /** A page (or an announcement, an assignment, the syllabus), right on the overview: where some
  * instructors keep the schedule. */
 function DocCard({ course, kind, id }: { course: Course; kind: DocKind; id: string }) {
-  const { value: item, error } = useLoaded(`item:${course.id}:${kind}:${id}`, () => api.item(course.id, kind, id));
+  const { value: item, error } = useLoaded(`item:${course.id}:${kind}:${id}`, (signal) => api.item(course.id, kind, id, signal));
   if (error) return <Empty>{t("This page isn't there (it may have been deleted, or isn't synced yet)")}</Empty>;
   if (!item) return <Loading className={LOADING} />;
   return (

@@ -12,6 +12,9 @@ new version.
   when the pointer leaves it (a click on the button still keeps it out).
 - What the pointer lights up goes out with a very short fade when the pointer leaves (and comes
   on at once, as before).
+- A course's page no longer says Loading… while something slow is on its way from the network (a
+  recording's video, an Ed thread's replies, an image on another site): what's on this computer
+  opens at once, whatever else is being waited for.
 - A course's lists (announcements, Ed, recordings...) can be made wider or narrower by dragging
   their edge (double-click: as they were).
 - A course's Ed opens faster and its edges drag smoothly however many threads it has.

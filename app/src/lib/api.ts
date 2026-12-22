@@ -1,6 +1,7 @@
 // Talks to the Python backend (`canvas serve`) that the shell starts for us.
 import { invoke } from "@tauri-apps/api/core";
 import type { LangPref } from "./i18n";
+import { slots } from "./slots";
 import type { Placed, Shown } from "./things";
 
 export type Kind = "file" | "page" | "assignment" | "announcement" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
@@ -310,6 +311,14 @@ const folderGone = new Set<() => void>();
 export const onFolderMissing = (f: () => void) => (folderGone.add(f), () => void folderGone.delete(f));
 export const isFolderMissing = (e: unknown) => e instanceof ApiError && e.message === MISSING;
 
+// What the backend goes to the network for before it answers (a recording's videos, from Kaltura;
+// an Ed thread's replies; an image on another site) can take a long time. A few of those at once
+// used to hold every connection the web view keeps to the backend, and everything else waited
+// behind them: a course's page said Loading… for as long, though all it needed was here. So they
+// go two at a time (with the pictures of files, components/Thumb.tsx, that leaves the rest a
+// connection, always), and take a `signal`: left behind (the page moved on), they're let go of.
+const afar = slots(2);
+
 /** A request to the backend, as this app (it takes no one else's). */
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const { port, token } = await getBackend();
@@ -333,8 +342,8 @@ function put<T>(path: string, body: unknown) {
   return api<T>(path, { method: "PUT", body: JSON.stringify(body) });
 }
 /** What a path answers with (an image), as an object URL; null if it has none. */
-async function blob(path: string): Promise<string | null> {
-  const res = await request(path);
+async function blob(path: string, signal?: AbortSignal): Promise<string | null> {
+  const res = await request(path, { signal });
   return res.ok ? URL.createObjectURL(await res.blob()) : null;
 }
 
@@ -403,8 +412,10 @@ export const items = (course: number, kind: DocKind) => api<ItemSummary[]>(`/cou
 /** Everything a course has on Ed, as Ed lists it, each the kind it is. */
 export const edItems = (course: number) => api<ItemSummary[]>(`/courses/${course}/ed`);
 /** One in full. Opening it marks it seen. */
-export const item = (course: number, kind: DocKind, id: string) =>
-  api<Item>(`/courses/${course}/items/${kind}/${encodeURIComponent(id)}`);
+export const item = (course: number, kind: DocKind, id: string, signal?: AbortSignal) => {
+  const ask = () => api<Item>(`/courses/${course}/items/${kind}/${encodeURIComponent(id)}`, { signal });
+  return id.startsWith("ed-") ? afar(ask, signal) : ask(); // (one on Ed comes with its replies, fetched)
+};
 /** What playing a recording takes (asked each time: the addresses don't last). `videos`: its video,
  * then its second's, if it has one (the screen beside the camera); `captions`: line by line
  * ([from, to (seconds in), what's said]; none: it has none); `previews`: for the seek bar. */
@@ -415,8 +426,8 @@ export type RecordingMedia = {
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
 };
-export const recordingVideo = (course: number, id: string) =>
-  api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
+export const recordingVideo = (course: number, id: string, signal?: AbortSignal) =>
+  afar(() => api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`, { signal }), signal);
 /** A recording's videos on their way to files. */
 export type DownloadState = { state: "running" | "done" | "failed" | "stopped"; done: number; total: number; error: string | null; paths: string[] };
 /** Start fetching a recording's videos (`videos`: 0 its own, 1 its other stream) at a quality to
@@ -439,7 +450,7 @@ export type NewsView = Exclude<keyof NewCounts, "total">;
 export const markSeen = (course: number, of?: NewsView) => post<NewCounts>(`/courses/${course}/seen`, { views: of ? [of] : null });
 
 /** An image in a page (needs the Canvas login, or is on another site), as an object URL. */
-export const media = (url: string) => blob(`/media?${new URLSearchParams({ url })}`);
+export const media = (url: string, signal?: AbortSignal) => afar(() => blob(`/media?${new URLSearchParams({ url })}`, signal), signal);
 /** `choosing`: signed in to a folder that has never synced, so which courses sync is asked first.
  * `folder_missing`: the sync folder isn't where it was (`root`). */
 export const health = () =>
