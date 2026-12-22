@@ -384,7 +384,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
             {rates && (
               <div role="menu" style={{ maxHeight: host.clientHeight - 52 }}
                 className="absolute right-0 bottom-full mb-1 overflow-y-auto rounded-lg bg-black/85 py-1 text-xs shadow-lg ring-1 ring-white/15">
-                {RATES.map((r) => (
+                {[...RATES].reverse().map((r) => (  // (the slowest at the bottom, next to the button)
                   <button key={r} role="menuitemradio" aria-checked={r === rate} onClick={() => (setRate(r), setRates(false))}
                     className="flex w-full items-center gap-2 py-1.5 pr-4 pl-2.5 text-left tabular-nums text-white hover:bg-white/15">
                     <Check className={`size-3.5 ${r === rate ? "" : "invisible"}`} />{r}×
