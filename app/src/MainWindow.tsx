@@ -108,6 +108,7 @@ export function MainWindow() {
   const [narrow, setNarrow] = usePref("sidebar.hidden", false); // the sidebar is put away
   const [sidebarWide, setSidebarWide] = usePref("sidebar.width", SIDEBAR); // how wide it is, dragged by its edge
   const titleRow = useRef<HTMLDivElement>(null); // the sidebar's top row
+  const sidebar = useRef<HTMLElement>(null);
   const [least, setLeast] = useState(0); // the narrowest it goes: its top row's buttons, a little apart
   // What the top row's buttons take, with SPREAD between the two ends' (it's what's in it, whatever the language).
   const measured = () => {
@@ -118,10 +119,13 @@ export function MainWindow() {
     for (const el of row.children) if (!(el instanceof HTMLElement && el.dataset.spare !== undefined)) all += el.getBoundingClientRect().width + parseFloat(getComputedStyle(el).marginLeft);
     return Math.ceil(all);
   };
+  // (Measured when the row is there or the window changes, not at every drawing: it makes the page be laid out.)
   useLayoutEffect(() => {
-    const now = measured();
-    if (now !== least) setLeast(now);
-  });
+    const again = () => setLeast(measured());
+    again();
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, [narrow]); // eslint-disable-line react-hooks/exhaustive-deps
   const sidebarWidth = Math.min(2 * SIDEBAR, Math.max(least, sidebarWide));
   // Dragging the sidebar's edge: as wide as that, between the narrowest and twice what it starts as;
   // well past the narrowest it's put away (and comes back, as wide as it was, if the drag does).
@@ -129,16 +133,22 @@ export function MainWindow() {
     if (e.button !== 0) return;
     e.preventDefault();
     const from = sidebarWidth, x = e.clientX, lo = measured();
+    // While it's dragged the sidebar's width is set on the element itself, and said to React only
+    // at the end: said at every move, the whole window was drawn again each time, which a long
+    // list (a course's Ed, hundreds of rows) made slow.
+    let now = from, away = false;
     const move = (ev: PointerEvent) => {
       const to = from + ev.clientX - x;
-      setNarrow(to < lo - PUT_AWAY);
-      setSidebarWide(to < lo - PUT_AWAY ? from : Math.round(Math.min(2 * SIDEBAR, Math.max(lo, to))));
+      if (away !== to < lo - PUT_AWAY) setNarrow((away = !away));
+      now = away ? from : Math.round(Math.min(2 * SIDEBAR, Math.max(lo, to)));
+      if (sidebar.current) sidebar.current.style.width = `${now}px`;
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       document.body.style.cursor = "";
+      setSidebarWide(now);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -1104,7 +1114,7 @@ export function MainWindow() {
     <div className="flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
       {narrow ? null : (
-      <aside style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
+      <aside ref={sidebar} style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
         <div onPointerDown={resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
           className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize" />
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
