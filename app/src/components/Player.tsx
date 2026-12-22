@@ -3,7 +3,7 @@
 // silent and keeps up with it (lib/follow.ts). The controls are its own (the system's would take
 // one video full screen), with layouts for two and keys.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, Maximize, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX, X } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
@@ -301,8 +301,8 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
 
   // Where each video is: [the first's, the second's].
   const big = "absolute inset-0", gone = "invisible absolute inset-0";
-  const small = "group/small absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
-  const left = "absolute inset-y-0 left-0 w-1/2", right = "absolute inset-y-0 left-1/2 w-1/2";
+  const small = "group/video absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
+  const left = "group/video absolute inset-y-0 left-0 w-1/2", right = "group/video absolute inset-y-0 left-1/2 w-1/2";
   const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
   const where = swapped && two ? [b, a] : [a, b];
   const isSmall = (i: number) => two && layout === "inset" && (i === 1) !== swapped;
@@ -311,6 +311,24 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
     if (!dragged.current) setSwapped(!swapped); // (dragged: it was moved, not pressed)
     dragged.current = false;
   };
+  // On a video, under the pointer, when both are shown: enlarge it (the small one: side by side;
+  // one of two side by side: the large one, the other inside it), or close it (only the other).
+  const enlarge = (i: number) => {
+    if (isSmall(i)) return setLayout("side");
+    setSwapped(i === 1);
+    setLayout("inset");
+  };
+  const close = (i: number) => {
+    setSwapped(i === 0);
+    setLayout("one");
+  };
+  const corner = (i: number, run: (i: number) => void) => ({
+    onClick: (e: { stopPropagation(): void }) => (e.stopPropagation(), run(i)),
+    onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(), // (not a press on the video: no drag, no swap)
+    onDoubleClick: (e: { stopPropagation(): void }) => e.stopPropagation(),
+    className: `absolute top-1.5 rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/85 group-hover/video:opacity-100 ${full ? "p-2" : "p-1"}`,
+  });
+  const cornerIcon = full ? "size-5" : "size-3.5";
   const said = cc ? saidAt(captions, time) : null;
 
   const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
@@ -334,9 +352,15 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
               onLoadedMetadata={keep} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
           )}
           {isSmall(i) && (
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover/small:opacity-100">
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover/video:opacity-100">
               <span className="rounded-full bg-black/60 p-2 text-white"><ArrowLeftRight className={full ? "size-6" : "size-4"} /></span>
             </span>
+          )}
+          {two && (isSmall(i) || layout === "side") && (
+            <>
+              <button {...corner(i, enlarge)} style={{ left: 6 }} title={isSmall(i) ? t("Side by side") : t("Enlarge")}><Maximize2 className={cornerIcon} /></button>
+              <button {...corner(i, close)} style={{ right: 6 }} title={t("Close")}><X className={cornerIcon} /></button>
+            </>
           )}
         </div>
       ))}
@@ -350,7 +374,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
           <span className="rounded-lg bg-black/60 px-3 py-1.5 text-sm font-medium tabular-nums text-white">{flash}</span>
         </div>
       )}
-      <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pt-8 pb-1 transition-opacity ${shown ? "" : "pointer-events-none opacity-0"}`}>
+      <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pt-8 pb-1 transition-opacity ${shown ? "*:pointer-events-auto" : "opacity-0"}`}>
         <div {...bar} className="group relative flex h-3 cursor-pointer items-center px-1">
           <div className="relative h-1 w-full rounded-full bg-white/25 group-hover:h-1.5">
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${length ? (loaded / length) * 100 : 0}%` }} />

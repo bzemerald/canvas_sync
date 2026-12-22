@@ -528,6 +528,7 @@ export const zh: Record<string, string> = {
   "One video": "只看一个画面",
   "Click to swap, drag to move": "点击互换，拖动移动",
   "Captions": "字幕",
+  "Enlarge": "放大",
   "Captions on": "字幕已开",
   "Captions off": "字幕已关",
   "The video can't be played right now.": "视频现在放不了。",
