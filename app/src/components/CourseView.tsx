@@ -22,7 +22,7 @@ import { FileIcon } from "./FileIcon";
 import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
 import { usePlace, usePlaceDrag } from "./Place";
-import { Player, type PlayerHandle } from "./Player";
+import { Player, type PlayerHandle, Spinning } from "./Player";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
@@ -1019,8 +1019,9 @@ function Recording({ course, it }: { course: number; it: Item }) {
           <Player urls={media.urls} captions={media.captions} previews={media.previews} slices={media.slices}
             posters={media.posters.map((p, i) => p ?? (i === 0 ? it.poster : null) ?? null)} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
         ) : (
-          <div className="aspect-video max-h-[45vh] w-full overflow-hidden rounded-lg bg-black">
+          <div className="relative aspect-video max-h-[45vh] w-full overflow-hidden rounded-lg bg-black">
             {it.poster && <img src={it.poster} alt="" draggable={false} className="size-full object-contain" />}
+            <Spinning />
           </div>
         )}
       </div>

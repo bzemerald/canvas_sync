@@ -3,7 +3,7 @@
 // silent and keeps up with it (lib/follow.ts). The controls are its own (the system's would take
 // one video full screen), with layouts for two and keys.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, LoaderCircle, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX, X } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
@@ -53,6 +53,17 @@ function fitted(place: Box, ratio: number): Box {
 const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
+/** Over a video's place while it's on its way: a turning circle in the middle. */
+export function Spinning({ large = false }: { large?: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+      <span className={`rounded-full bg-black/50 text-white ${large ? "p-3" : "p-2"}`}>
+        <LoaderCircle className={`animate-spin ${large ? "size-10" : "size-6"}`} />
+      </span>
+    </div>
+  );
+}
+
 export function Player({ urls, captions, previews, slices, posters, handle, onTime, onReady, onError }: {
   urls: string[]; // the video's address, then its second's (if it has one)
   captions: CaptionLine[]; // none: it has none
@@ -69,6 +80,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
   const [lost, setLost] = useState<string | null>(null); // the second's address, if it wouldn't play
   const two = urls.length > 1 && lost !== urls[1];
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(true); // nothing to show yet, or it stopped to load (not: paused)
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
   const [loaded, setLoaded] = useState(0); // how far it's buffered, from where it is
@@ -129,6 +141,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
     const m = main.current;
     if (!m) return;
     setPlaying(!m.paused && !m.ended);
+    setLoading(m.readyState < 1 || (m.readyState < 3 && (m.seeking || (!m.paused && !m.ended))));
     setTime(m.currentTime);
     setLength(Number.isFinite(m.duration) ? m.duration : 0);
     let end = m.currentTime;
@@ -431,6 +444,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
           {i === 0 ? (
             <video ref={main} src={url} poster={posters[0] ?? undefined} preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(0, e.currentTarget), told(), onReady())} onError={onError}
+              onLoadedData={told} onCanPlay={told} onStalled={told}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
@@ -455,6 +469,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
           <span className={`rounded bg-black/75 px-2 py-0.5 text-center text-white ${full ? "text-2xl leading-snug" : "text-sm"}`}>{said}</span>
         </div>
       )}
+      {loading && !flash && <Spinning large={full} />}
       {flash && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
           <span className="rounded-lg bg-black/60 px-3 py-1.5 text-sm font-medium tabular-nums text-white">{flash}</span>
