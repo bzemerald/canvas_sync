@@ -86,6 +86,8 @@ without the Canvas website or Finder.
     played together, the second kept with the first (`src/lib/follow.ts`); its own controls, keys.
   - `src/lib/edge.ts`: an edge dragged to resize what's beside it (the sidebar's, a list's): the
     width is set on the element while it's dragged and told to React at the end.
+  - `src/lib/peek.ts`: something put away that comes out over the page while the pointer is on its
+    button, and goes back when it has left (`usePeek`: the sidebar, put away).
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).

@@ -45,7 +45,8 @@ import { appCommand, copyName, fileManager, isMac, shortcut, trashName } from ".
 import { VIEWS } from "./lib/kinds";
 import { copyFiles } from "./lib/copyFiles";
 import { clickSearchButton, keysLabel, pressSearchButton, showLauncher, useLauncherKeys } from "./lib/launcherKeys";
-import { dragCursor, edgeCursor } from "./lib/edge";
+import { dragCursor, dragEdge, edgeCursor } from "./lib/edge";
+import { SLIDE, usePeek } from "./lib/peek";
 import { usePref } from "./lib/prefs";
 import { useSearch } from "./lib/useSearch";
 import { useSync } from "./lib/useSync";
@@ -111,6 +112,9 @@ export function MainWindow() {
   const [sidebarWide, setSidebarWide] = usePref("sidebar.width", SIDEBAR); // how wide it is, dragged by its edge
   const titleRow = useRef<HTMLDivElement>(null); // the sidebar's top row
   const sidebar = useRef<HTMLElement>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [renamingHere, setRenamingHere] = useState<string | null>(null); // the sidebar's row: course:<id>, term:<key>, pin:<thing>
+  const peek = usePeek(sidebar, !!menu || renamingHere !== null); // put away, the sidebar out over the page (lib/peek.ts)
   const [least, setLeast] = useState(0); // the narrowest it goes: its top row's buttons, a little apart
   // What the top row's buttons take, with SPREAD between the two ends' (it's what's in it, whatever the language).
   const measured = () => {
@@ -118,7 +122,8 @@ export function MainWindow() {
     if (!row) return least;
     const style = getComputedStyle(row);
     let all = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + SPREAD;
-    for (const el of row.children) if (!(el instanceof HTMLElement && el.dataset.spare !== undefined)) all += el.getBoundingClientRect().width + parseFloat(getComputedStyle(el).marginLeft);
+    // (Sync is in what's spare, at its end.)
+    for (const el of row.children) for (const part of el instanceof HTMLElement && el.dataset.spare !== undefined ? el.children : [el]) all += part.getBoundingClientRect().width + parseFloat(getComputedStyle(part).marginLeft);
     return Math.ceil(all);
   };
   // (Measured when the row is there or the window changes, not at every drawing: it makes the page be laid out.)
@@ -127,7 +132,7 @@ export function MainWindow() {
     again();
     window.addEventListener("resize", again);
     return () => window.removeEventListener("resize", again);
-  }, [narrow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [narrow, peek.shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const sidebarWidth = Math.min(2 * SIDEBAR, Math.max(least, sidebarWide));
   // Dragging the sidebar's edge: as wide as that, between the narrowest and twice what it starts as;
   // well past the narrowest it's put away (and comes back, as wide as it was, if the drag does).
@@ -165,6 +170,13 @@ export function MainWindow() {
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
+  // Out over the page (below), its edge only makes it wider or narrower.
+  const widen = (e: React.PointerEvent) =>
+    dragEdge(e, {
+      from: sidebarWidth, least: measured(), most: 2 * SIDEBAR,
+      onMove: (w) => void (sidebar.current && (sidebar.current.style.width = `${w}px`)),
+      onEnd: setSidebarWide,
+    });
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [signingIn, setSigningIn] = useState(false); // signed out: signing in again (SignInDialog)
   const [order, setOrder] = useState<SidebarOrder>({ terms: [], courses: [] });
@@ -178,14 +190,12 @@ export function MainWindow() {
     setLayout({ id, layout: l });
   };
   const [changes, setChanges] = useState<Record<number, number>>({});
-  const [menu, setMenu] = useState<MenuState | null>(null);
   const [restoring, setRestoring] = useState<{ scope: Scope; label: string } | null>(null);
   const [showingKeys, setShowingKeys] = useState(false); // the keyboard shortcuts
   const [completing, setCompleting] = useState<string | null>(null); // what ⇥ would make of the search box's query
   const [deleting, setDeleting] = useState<{ paths: string[]; label: string } | null>(null);
   const [editing, setEditing] = useState<{ folder: SmartFolder | null; preset?: Partial<SmartFolder> } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null); // a folder being renamed in place
-  const [renamingHere, setRenamingHere] = useState<string | null>(null); // the sidebar's row: course:<id>, term:<key>, pin:<thing>
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null); // a tool on its way, by thingKey
@@ -1106,10 +1116,20 @@ export function MainWindow() {
   const page = cv && course && tab && (!searching || cv.blank) ? coursePage(cv, course, tab) : null; // (a new tab searches in itself)
   const markedPlace = cv ? `${cv.id}:${tab ? thingKey(tab) : ""}:${cv.item ?? ""}:${cv.path}` : view.kind === "browse" ? view.path : view.kind === "search" ? thingKey(view.search) : "";
 
+  // The sidebar out over the page: what slides in, and away again, by as much as it's wide
+  // (`--slide`), for SLIDE (`--slide-time`).
+  const slides = !narrow ? "" : `animate-[slide-in_var(--slide-time)_ease-out] transition-transform duration-(--slide-time) ease-out motion-reduce:animate-none motion-reduce:transition-none ${peek.out ? "" : "-translate-x-(--slide)"}`;
   // What starts the window's top: the sidebar's button, then back and forward.
-  const lead = (
+  // (`peeks`: the pointer on the button brings the sidebar out over the page; the toolbar's does.)
+  const lead = (peeks?: boolean) => (
     <>
-      <button onClick={() => setNarrow(!narrow)} aria-pressed={!narrow} title={narrow ? t("Show sidebar") : t("Hide sidebar")}
+      <button {...(peeks ? peek.button : null)} aria-pressed={!narrow} title={narrow ? t("Show sidebar") : t("Hide sidebar")}
+        onClick={(e) => {
+          // Put away, it doesn't come straight back out for the pointer still being on the button.
+          if (!narrow) peek.rest(e.currentTarget);
+          peek.close();
+          setNarrow(!narrow);
+        }}
         className="rounded-md p-1.5 text-fg-soft hover:bg-chip">
         <PanelLeft className="size-4" aria-hidden />
       </button>
@@ -1125,31 +1145,40 @@ export function MainWindow() {
     <FinderContext.Provider value={finder}>
     <div className="flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
-      {narrow ? (
+      {narrow && (
         // Near the window's left edge a line shows: dragged from there, the sidebar comes back out.
         <div onPointerDown={resize} className="group/edge fixed inset-y-0 left-0 z-30 w-2.5 cursor-e-resize">
           <div className="h-full w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
         </div>
-      ) : (
-      <aside ref={sidebar} style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
-        <div onPointerDown={resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
+      )}
+      {/* With the pointer on its button it comes out over the page, sliding in from the left, until
+          the pointer leaves it. What slides is what's behind it and what's in it (`slides`), but not
+          its button, back and forward: they're where the toolbar's are, and stay. */}
+      {(!narrow || peek.shown) && (
+      <aside ref={sidebar} style={{ width: sidebarWidth, "--slide": `${sidebarWidth}px`, "--slide-time": `${SLIDE}ms` } as React.CSSProperties} {...(narrow ? peek.over : null)}
+        className={`flex flex-col border-r ${narrow ? "fixed inset-y-0 left-0 z-[35] border-transparent" : "relative shrink-0 border-line bg-sidebar"}`}>
+        {narrow && <div className={`absolute inset-y-0 left-0 -right-px -z-10 border-r border-line bg-sidebar shadow-2xl ${slides}`} />}
+        <div onPointerDown={narrow ? widen : resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
           style={{ cursor: edgeCursor(sidebarWidth, least, 2 * SIDEBAR) }} className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 justify-center">
           <div className="w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
         </div>
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
         <div ref={titleRow} data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center pr-3 ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
-          {lead}
-          <span data-spare className="flex-1" />
-          <button
-            onClick={() => startSync({}, t("All courses"))}
-            disabled={syncBusy}
-            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-soft hover:bg-chip disabled:opacity-60"
-            title={`${t("Get what's new in every course from Canvas")} (${shortcut.sync})`}
-          >
-            <RefreshCw className={`size-3.5 ${syncBusy ? "animate-spin" : ""}`} aria-hidden />
-            {t("Sync")}
-          </button>
+          {lead()}
+          {/* (Sliding in, Sync is with the sidebar's edge, and seen once it's past back and forward.) */}
+          <div data-spare className="flex h-full min-w-0 flex-1 items-center justify-end overflow-x-clip">
+            <button
+              onClick={() => startSync({}, t("All courses"))}
+              disabled={syncBusy}
+              className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-soft hover:bg-chip disabled:opacity-60 ${slides}`}
+              title={`${t("Get what's new in every course from Canvas")} (${shortcut.sync})`}
+            >
+              <RefreshCw className={`size-3.5 ${syncBusy ? "animate-spin" : ""}`} aria-hidden />
+              {t("Sync")}
+            </button>
+          </div>
         </div>
+        <div className={`flex min-h-0 flex-1 flex-col ${slides}`}>
         {signedOut ? (
           <button onClick={() => setSigningIn(true)} className="mx-4 mb-2 rounded-md bg-warn-soft px-2.5 py-2 text-left text-xs text-warn hover:opacity-90">
             {t("Not signed in to Canvas, so nothing syncs. Click to sign in.")}
@@ -1257,13 +1286,14 @@ export function MainWindow() {
           <UpdateNotice />
           <NavItem icon={<SettingsIcon className="size-4" />} active={view.kind === "settings"} onClick={() => go({ kind: "settings" })} title={t("Settings")} keys={shortcut.settings} />
         </div>
+        </div>
       </aside>
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
         {/* (On Windows, room at the right end for the window's buttons.) */}
         <header data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center gap-2 border-b border-line ${!narrow ? "pl-4" : trafficLights ? "pl-[5.5rem]" : "pl-3"} ${ownFrame ? "pr-[146px]" : "pr-4"}`}>
-          {narrow && <div className="mr-1 flex shrink-0 items-center">{lead}</div>}
+          {narrow && <div className="mr-1 flex shrink-0 items-center">{lead(true)}</div>}
           <div className="min-w-0 flex-1">
             {view.kind === "browse" && <Breadcrumb path={view.path} onGo={goFolder} />}
             {cv && course && (

@@ -108,6 +108,12 @@
   100% { opacity: 0; }
 }
 
+/* Something that comes in from the left, by `--slide` (its own width, without it): the sidebar,
+   put away, out over the page. */
+@keyframes slide-in {
+  from { translate: calc(-1 * var(--slide, 100%)) 0; }
+}
+
 /* While something is dragged, the text it passes over isn't selected, and what it passes over
    doesn't take it for the pointer (no hover, no text cursor). Places go by where things are, not
    what's pointed at (lib/dropZones.ts); events reach the window by way of the page itself. */
