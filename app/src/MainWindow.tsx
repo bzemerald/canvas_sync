@@ -45,6 +45,7 @@ import { appCommand, copyName, fileManager, isMac, shortcut, trashName } from ".
 import { VIEWS } from "./lib/kinds";
 import { copyFiles } from "./lib/copyFiles";
 import { clickSearchButton, keysLabel, pressSearchButton, showLauncher, useLauncherKeys } from "./lib/launcherKeys";
+import { dragCursor, edgeCursor } from "./lib/edge";
 import { usePref } from "./lib/prefs";
 import { useSearch } from "./lib/useSearch";
 import { useSync } from "./lib/useSync";
@@ -69,8 +70,6 @@ const RESTORABLE = new Set(["modified", "missing", "ignored"]);
 const SIDEBAR = 256; // px wide the sidebar starts as; dragged, it's up to twice that
 const SPREAD = 4; // px between its top row's buttons at the left and Sync, at its narrowest
 const PUT_AWAY = 56; // px dragged past its narrowest that puts it away
-/** The pointer over the sidebar's edge: which ways it can be dragged, as wide as it is. */
-const edgeCursor = (width: number, least: number) => (width <= least ? "e-resize" : width >= 2 * SIDEBAR ? "w-resize" : "col-resize");
 const PULL_OUT = 24; // px in from the window's left edge that brings it back, dragged from there
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const countLabel = (names: string[]) => (names.length === 1 ? names[0] : tn("1 item", "{n} items", { n: names.length }));
@@ -144,9 +143,8 @@ export function MainWindow() {
     let now = from, away = out;
     // The pointer says which ways it goes from here: both, or only wider (at its narrowest, or
     // put away) or only narrower (at its widest). For everything, while it's dragged.
-    const pointer = document.createElement("style");
-    const point = () => (pointer.textContent = `* { cursor: ${away ? "e-resize" : edgeCursor(now, lo)} !important; }`);
-    document.head.appendChild(pointer);
+    const pointer = dragCursor();
+    const point = () => pointer.set(away ? "e-resize" : edgeCursor(now, lo, 2 * SIDEBAR));
     point();
     const move = (ev: PointerEvent) => {
       const to = out ? ev.clientX : from + ev.clientX - x;
@@ -160,7 +158,7 @@ export function MainWindow() {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
-      pointer.remove();
+      pointer.end();
       if (!away) setSidebarWide(now);
     };
     window.addEventListener("pointermove", move);
@@ -1133,7 +1131,7 @@ export function MainWindow() {
       ) : (
       <aside ref={sidebar} style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
         <div onPointerDown={resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
-          style={{ cursor: edgeCursor(sidebarWidth, least) }} className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 justify-center">
+          style={{ cursor: edgeCursor(sidebarWidth, least, 2 * SIDEBAR) }} className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 justify-center">
           <div className="w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
         </div>
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}

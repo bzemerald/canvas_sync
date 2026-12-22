@@ -11,6 +11,7 @@ import * as api from "../lib/api";
 import type { CatalogEntry, Course, DocKind, Grades, Item, ItemSummary, LaunchTarget, ModuleItem, Overview, Reply, Total } from "../lib/api";
 import { courseUrl, fileUrl } from "../lib/canvas";
 import type { Spare } from "../lib/navigation";
+import { dragEdge, edgeCursor } from "../lib/edge";
 import { usePref } from "../lib/prefs";
 import { useLoaded } from "../lib/useLoaded";
 import { clock, shortDate, untilDue } from "../lib/dates";
@@ -640,6 +641,14 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
     onSeen(); // the counts in the tabs and the sidebar
   };
 
+  // The list's edge is dragged to make it wider or narrower (every list's: it's one width).
+  const [listWide, setListWide] = usePref("list.width", LIST);
+  const listWidth = Math.min(LIST_MOST, Math.max(LIST_LEAST, listWide));
+  const resizeList = (e: React.PointerEvent) => dragEdge(e, {
+    from: listWidth, least: LIST_LEAST, most: Math.min(LIST_MOST, (listEl.current?.parentElement?.clientWidth ?? Infinity) - READER_LEAST),
+    onMove: (w) => listEl.current && (listEl.current.style.width = `${w}px`), onEnd: setListWide,
+  });
+
   // Keys, like a mail client's: ↑ ↓ (Home, End) go through the list; space pages through what's open.
   const listEl = useRef<HTMLUListElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -676,7 +685,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
       <ul ref={listEl} tabIndex={0} data-keys onKeyDown={onKeyDown}
         // A row clicked: the list keeps the keys (a row's own would click it again).
         onFocus={(e) => e.target !== listEl.current && (e.target as HTMLElement).closest("[data-item]") && listEl.current?.focus({ preventScroll: true })}
-        className="focus-quiet w-80 shrink-0 overflow-y-auto border-r border-line p-2" aria-label={t("List")}>
+        style={{ width: listWidth }} className="focus-quiet shrink-0 overflow-y-auto border-r border-line p-2" aria-label={t("List")}>
         {searching && !narrowing.loading && <li><FilterNote n={list?.length ?? 0} box={box} narrowing={narrowing} /></li>}
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{t("Nothing here")}</li>}
@@ -685,6 +694,12 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
           <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
         ))}
       </ul>
+      <div className="relative w-0 shrink-0">
+        <div onPointerDown={resizeList} onDoubleClick={() => setListWide(LIST)} style={{ cursor: edgeCursor(listWidth, LIST_LEAST, LIST_MOST) }}
+          className="group/edge absolute inset-y-0 -left-1 z-20 flex w-2 justify-center">
+          <div className="w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
+        </div>
+      </div>
       <div ref={pane} className="min-w-0 flex-1 overflow-y-auto">
         {current && kind && (
           <ItemView
@@ -699,6 +714,10 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
     </div>
   );
 }
+
+const LIST = 320; // px wide a list starts as; dragged by its edge, from LIST_LEAST to LIST_MOST (twice that)
+const LIST_LEAST = 200, LIST_MOST = 2 * LIST;
+const READER_LEAST = 320; // px the list always leaves what's read beside it
 
 function ListRow({ it, thing, active, onClick }: { it: ItemSummary; thing: Shown; active: boolean; onClick: () => void }) {
   const props = useThing();
