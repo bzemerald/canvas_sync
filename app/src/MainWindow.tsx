@@ -69,6 +69,7 @@ const RESTORABLE = new Set(["modified", "missing", "ignored"]);
 const SIDEBAR = 256; // px wide the sidebar starts as; dragged, it's up to twice that
 const SPREAD = 4; // px between its top row's buttons at the left and Sync, at its narrowest
 const PUT_AWAY = 56; // px dragged past its narrowest that puts it away
+const PULL_OUT = 24; // px in from the window's left edge that brings it back, dragged from there
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const countLabel = (names: string[]) => (names.length === 1 ? names[0] : tn("1 item", "{n} items", { n: names.length }));
 /** The views that count what's new in them. */
@@ -129,17 +130,20 @@ export function MainWindow() {
   const sidebarWidth = Math.min(2 * SIDEBAR, Math.max(least, sidebarWide));
   // Dragging the sidebar's edge: as wide as that, between the narrowest and twice what it starts as;
   // well past the narrowest it's put away (and comes back, as wide as it was, if the drag does).
+  // (Put away, it's dragged out from the window's left edge: there once the pointer is a little in.)
   const resize = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const from = sidebarWidth, x = e.clientX, lo = measured();
+    const out = narrow, from = sidebarWidth, x = e.clientX;
+    let lo = measured();
     // While it's dragged the sidebar's width is set on the element itself, and said to React only
     // at the end: said at every move, the whole window was drawn again each time, which a long
     // list (a course's Ed, hundreds of rows) made slow.
-    let now = from, away = false;
+    let now = from, away = out;
     const move = (ev: PointerEvent) => {
-      const to = from + ev.clientX - x;
-      if (away !== to < lo - PUT_AWAY) setNarrow((away = !away));
+      const to = out ? ev.clientX : from + ev.clientX - x;
+      if (out && titleRow.current) lo = Math.max(lo, measured()); // (it wasn't there to measure)
+      if (away !== to < (out ? PULL_OUT : lo - PUT_AWAY)) setNarrow((away = !away));
       now = away ? from : Math.round(Math.min(2 * SIDEBAR, Math.max(lo, to)));
       if (sidebar.current) sidebar.current.style.width = `${now}px`;
     };
@@ -148,7 +152,7 @@ export function MainWindow() {
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       document.body.style.cursor = "";
-      setSidebarWide(now);
+      if (!away) setSidebarWide(now);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -1113,10 +1117,17 @@ export function MainWindow() {
     <FinderContext.Provider value={finder}>
     <div className="flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
-      {narrow ? null : (
+      {narrow ? (
+        // Near the window's left edge a line shows: dragged from there, the sidebar comes back out.
+        <div onPointerDown={resize} className="group/edge fixed inset-y-0 left-0 z-30 w-2.5 cursor-col-resize">
+          <div className="h-full w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
+        </div>
+      ) : (
       <aside ref={sidebar} style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
         <div onPointerDown={resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
-          className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize" />
+          className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 cursor-col-resize justify-center">
+          <div className="w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
+        </div>
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
         <div ref={titleRow} data-tauri-drag-region="deep" className={`flex h-13 shrink-0 items-center pr-3 ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
           {lead}
