@@ -22,8 +22,9 @@ const EDGE = 12, BAR = 56; // px the small video keeps from the player's edges, 
 
 export type CaptionLine = [number, number, string]; // from, to (seconds in), what's said
 
-/** The line being said at `now` (null: none). */
-function saidAt(lines: CaptionLine[], now: number): string | null {
+/** The line being said at `now` (null: none). `pause`: how long after a line it still counts,
+ * with nothing said since (pointing at the seek bar, a pause between lines is the line before). */
+function saidAt(lines: CaptionLine[], now: number, pause = 0): string | null {
   let lo = 0, hi = lines.length - 1, i = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
@@ -32,7 +33,7 @@ function saidAt(lines: CaptionLine[], now: number): string | null {
   }
   const line = lines[i];
   if (!line) return null;
-  const until = Math.min(Math.max(line[1], line[0] + 1), lines[i + 1]?.[0] ?? Infinity); // (some say no end)
+  const until = Math.min(Math.max(line[1], line[0] + 1) + pause, lines[i + 1]?.[0] ?? Infinity); // (some say no end)
   return now < until ? line[2] : null;
 }
 const within = (n: number) => Math.max(0, Math.min(1, n));
@@ -390,6 +391,17 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     onPointerLeave: () => setHover(null),
   };
 
+  // Over the bar, what's said there is over the pictures, as wide as it is: kept inside the bar's ends.
+  const saidThere = useRef<HTMLSpanElement>(null);
+  const [nudge, setNudge] = useState(0); // px it's moved from over the pictures' middle, to stay inside
+  useLayoutEffect(() => {
+    const el = saidThere.current, bar = el?.closest("[data-bar]")?.getBoundingClientRect();
+    if (!el || !bar) return;
+    const me = el.getBoundingClientRect(), left = me.left - nudge; // (where it would be, not moved)
+    const to = Math.round(Math.max(bar.left, Math.min(left, bar.right - me.width)) - left);
+    if (to !== nudge) setNudge(to);
+  });
+
   // Where each video is: [the first's, the second's].
   const big = "absolute inset-0", gone = "invisible absolute inset-0";
   const small = "[container-type:size] absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
@@ -502,13 +514,15 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
         </div>
       )}
       <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pt-8 pb-1 transition-opacity ${shown ? "*:pointer-events-auto" : "opacity-0"}`}>
-        <div {...bar} className="group relative flex h-3 cursor-pointer items-center px-1">
+        <div {...bar} data-bar className="group relative flex h-3 cursor-pointer items-center px-1">
           <div className="relative h-1 w-full rounded-full bg-white/25 group-hover:h-1.5">
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${length ? (loaded / length) * 100 : 0}%` }} />
             <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${length ? (time / length) * 100 : 0}%` }} />
           </div>
           {hover && length > 0 && (() => {
-            // Over the bar: the time there, under a picture of each video shown, as it is then.
+            // Over the bar: the time there, under a picture of each video shown, as it is then, under
+            // what's said then (captions on or not).
+            const there = saidAt(captions, hover.at, 5);
             const tall = Math.min(full ? 120 : 72, host.clientHeight - 76);
             const of = tall < 40 ? [] : (!two ? [0] : layout === "one" ? [swapped ? 1 : 0] : swapped ? [1, 0] : [0, 1]).filter((i) => previews[i] && drawn.includes(previews[i]!));
             const wide = of.map((i) => Math.round(tall * ratios[i]!));
@@ -517,6 +531,10 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
             return (
               <div className="pointer-events-none absolute bottom-4 flex flex-col items-center gap-1"
                 style={{ width: all, left: Math.max(0, Math.min(hover.x * hover.width - all / 2, hover.width - all)) }}>
+                {there && (
+                  <span ref={saidThere} style={{ maxWidth: Math.min(hover.width, full ? 640 : 360), left: nudge }}
+                    className={`relative line-clamp-3 w-max shrink-0 rounded bg-black/80 px-2 py-0.5 text-center text-white ${full ? "text-base" : "text-xs"}`}>{there}</span>
+                )}
                 {of.length > 0 && (
                   <div className="flex gap-0.5 overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30">
                     {of.map((i, j) => (
