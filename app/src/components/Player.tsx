@@ -42,7 +42,7 @@ const within = (n: number) => Math.max(0, Math.min(1, n));
 // Going from one layout to another, and into and out of full screen, is shown: things grow and
 // shrink to where they'll be, as a window does going full screen.
 const MOVE = { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
-const AWAY = { ...MOVE, duration: 450 }; // a video put away into the layout button, or back out of it: further to go
+const AWAY = { ...MOVE, duration: 450, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }; // a video put away into the layout button, or back out of it: further to go
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 type Box = { left: number; top: number; width: number; height: number };
 const boxOf = (r: Box) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
