@@ -529,6 +529,7 @@ export const zh: Record<string, string> = {
   "Click to swap, drag to move": "点击互换，拖动移动",
   "Captions": "字幕",
   "Layout": "布局",
+  "Quality": "清晰度",
   "Enlarge": "放大",
   "Captions on": "字幕已开",
   "Captions off": "字幕已关",

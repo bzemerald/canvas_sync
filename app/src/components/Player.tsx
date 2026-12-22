@@ -4,7 +4,7 @@
 // one video full screen), with layouts for two and keys.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, LoaderCircle, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX, X } from "lucide-react";
-import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
 import { follow } from "../lib/follow";
@@ -65,12 +65,17 @@ export function Spinning({ large = false }: { large?: boolean }) {
   );
 }
 
-export function Player({ urls, captions, previews, slices, posters, handle, onTime, onReady, onError }: {
-  urls: string[]; // the video's address, then its second's (if it has one)
+export type Rendition = { height: number; url: string };
+/** Of the qualities a video comes in (the smallest first), the one for the quality chosen: the
+ * sharpest no taller, or the smallest there is. */
+const rendition = (of: Rendition[], quality: number) => of.filter((r) => r.height <= quality).at(-1) ?? of[0];
+
+export function Player({ videos, captions, previews, slices, posters, handle, onTime, onReady, onError }: {
+  videos: Rendition[][]; // the video, then its second (if it has one), each in the qualities it comes in
   captions: CaptionLine[]; // none: it has none
-  previews: (string | null)[]; // for each of `urls`: an image of `slices` pictures of it, start to end, side by side
+  previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
-  posters: (string | null)[]; // for each of `urls`: the picture in its place until it's there
+  posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
   handle: RefObject<PlayerHandle | null>;
   onTime: (seconds: number) => void;
   onReady: () => void; // the first can be played from anywhere
@@ -78,6 +83,8 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
 }) {
   const main = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
+  const [quality, setQuality] = usePref("recording.quality", 720); // the height chosen, for both videos
+  const urls = useMemo(() => videos.map((v) => rendition(v, quality)?.url).filter((u) => u !== undefined), [videos, quality]);
   const [lost, setLost] = useState<string | null>(null); // the second's address, if it wouldn't play
   const two = urls.length > 1 && lost !== urls[1];
   const [playing, setPlaying] = useState(false);
@@ -92,7 +99,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
   const [inFull, setInFull] = usePref<Layout>("recording.layout.full", "side");
   const [inset, setInset] = usePref("recording.inset", { x: 1, y: 1 }); // where the small one is in the large: 0 left / top, 1 right / bottom
   const [cc, setCc] = usePref("recording.captions", false);
-  const [menu, setMenu] = useState<"speed" | "layout" | null>(null); // which menu is open
+  const [menu, setMenu] = useState<"speed" | "layout" | "quality" | null>(null); // which menu is open
   const [ratios, setRatios] = useState([16 / 9, 16 / 9]); // each video's picture, width to height
   const [swapped, setSwapped] = useState(false); // the second is the large one (the left one, the only one)
   const [full, setFull] = useState(false);
@@ -186,6 +193,20 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
     const next = RATES[(i + by + RATES.length) % RATES.length]!;
     setRate(next);
     say(`${next}×`);
+  };
+  // Another quality is another address, which starts over: it goes on from where this one was.
+  const carried = useRef<{ at: number; playing: boolean } | null>(null);
+  const sharpen = (height: number) => {
+    const m = main.current;
+    if (m && height !== quality) carried.current = { at: m.currentTime, playing: !m.paused && !m.ended };
+    setQuality(height);
+  };
+  const carry = () => {
+    const was = carried.current, m = main.current;
+    carried.current = null;
+    if (!was || !m) return;
+    m.currentTime = was.at;
+    if (was.playing) void m.play().catch(() => {});
   };
   const caption = () => {
     if (!captions.length) return;
@@ -447,7 +468,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
           title={isSmall(i) ? t("Click to swap, drag to move") : undefined}>
           {i === 0 ? (
             <video ref={main} src={url} poster={posters[0] ?? undefined} preload="metadata" playsInline className="size-full object-contain"
-              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), told(), onReady())} onError={onError}
+              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), carry(), told(), onReady())} onError={onError}
               onLoadedData={told} onCanPlay={told} onStalled={told}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
@@ -527,6 +548,24 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
             <button onClick={caption} aria-pressed={cc} title={`${t("Captions")} (C)`} className={button}>
               {cc ? <Captions className="size-4" /> : <CaptionsOff className="size-4" />}
             </button>
+          )}
+          {(videos[0]?.length ?? 0) > 1 && (
+            <div data-menu className="relative">
+              <button onClick={() => setMenu(menu === "quality" ? null : "quality")} aria-haspopup="menu" aria-expanded={menu === "quality"}
+                title={t("Quality")} className={`${button} text-xs font-medium tabular-nums`}>{rendition(videos[0]!, quality)?.height}p</button>
+              {menu === "quality" && (
+                <div role="menu" style={{ maxHeight: host.clientHeight - 52 }} className={popup}>
+                  {[...videos[0]!].reverse().map((r) => {
+                    const mine = r.height === rendition(videos[0]!, quality)?.height;
+                    return (
+                      <button key={r.height} role="menuitemradio" aria-checked={mine} onClick={() => (sharpen(r.height), setMenu(null))} className={`${choice} tabular-nums`}>
+                        <Check className={`size-3.5 ${mine ? "" : "invisible"}`} />{r.height}p
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
           <div data-menu className="relative">
             <button onClick={() => setMenu(menu === "speed" ? null : "speed")} aria-haspopup="menu" aria-expanded={menu === "speed"}

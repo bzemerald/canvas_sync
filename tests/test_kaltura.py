@@ -147,15 +147,19 @@ def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: Fa
     assert sync(synced, fake, kal) is None
 
 
-def test_a_recording_plays_as_an_mp4_no_taller_than_720(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
-    async def video(e, client, transport):
-        return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["urls"]
+def test_a_recording_plays_in_the_qualities_it_comes_in(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    async def videos(e, client, transport):
+        return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["videos"]
 
-    assert run(synced, fake, kal, video) == ["https://cfvod.kaltura.com/flv-1_bbb-720.mp4"]
+    # MP4s, the smallest first; not the original (a .mov here).
+    mine = [{"height": h, "url": f"https://cfvod.kaltura.com/flv-1_bbb-{h}.mp4"} for h in (360, 720, 1080)]
+    assert run(synced, fake, kal, videos) == [mine]
     assert kal.launches == 1
-    assert run(synced, fake, kal, video)[0].endswith("720.mp4")  # (the player's session is used again for a while)
+    assert run(synced, fake, kal, videos) == [mine]  # (the player's session is used again for a while)
     assert kal.launches == 1
     assert KAF.startswith("https://")
+    two = [{"status": 2, "fileExt": "mp4", "height": 720, "bitrate": b, "id": b} for b in (1523, 1539)]
+    assert [f["id"] for f in kaltura._renditions(two)] == [1539]  # (one of each height)
 
 
 def test_a_recording_with_another_stream_plays_both(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
@@ -163,12 +167,11 @@ def test_a_recording_with_another_stream_plays_both(synced: Path, fake: FakeCanv
     kal.add_stream("1_scr", of="1_bbb")
     kal.add_stream("1_raw", of="1_bbb", mp4=False)  # (one that can't be played is left out)
 
-    async def video(e, client, transport):
-        return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["urls"]
+    async def videos(e, client, transport):
+        return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["videos"]
 
-    both = ["https://cfvod.kaltura.com/flv-1_bbb-720.mp4", "https://cfvod.kaltura.com/flv-1_scr-720.mp4"]
-    assert run(synced, fake, kal, video) == both
-    assert run(synced, fake, kal, video) == both
+    both = [[v["url"] for v in video] for video in run(synced, fake, kal, videos)]
+    assert both == [[f"https://cfvod.kaltura.com/flv-{x}-{h}.mp4" for h in (360, 720, 1080)] for x in ("1_bbb", "1_scr")]
     assert kal.launches == 1
 
 
@@ -191,7 +194,7 @@ def test_a_recording_plays_with_a_preview_of_each_video(synced: Path, fake: Fake
 
     got = run(synced, fake, kal, play)
     assert got["previews"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/160/vid_slices/100" for x in ("1_bbb", "1_scr")]
-    assert got["slices"] == 100 and len(got["urls"]) == 2
+    assert got["slices"] == 100 and len(got["videos"]) == 2
     assert got["posters"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/960" for x in ("1_bbb", "1_scr")]
 
 

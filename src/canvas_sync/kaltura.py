@@ -40,7 +40,6 @@ PARAGRAPH = 30.0  # seconds of captions to a paragraph of the transcript, about
 CAPTIONS_COME = timedelta(days=60)  # how long after a recording its captions may still be made
 KS_LASTS = 600.0  # seconds a player's session is used again without asking for a new one
 READING = 6  # recordings of a course read at a time
-HEIGHT = 720  # the video played: the sharpest no taller
 SLICES, SLICE_WIDTH = 100, 160  # a video's preview: that many pictures of it, side by side in one image, each so wide
 POSTER_WIDTH = 960  # the picture in a video's place until it's there
 
@@ -365,39 +364,43 @@ async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None
     return failed
 
 
-def _video(flavors: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Of a recording's renditions, the one to play: an MP4, the sharpest no taller than HEIGHT
-    (else the smallest), and not the original, which may be anything."""
-    mp4 = [f for f in flavors if f.get("status") == 2 and f.get("fileExt") == "mp4" and not f.get("isOriginal")]
-    fits = [f for f in mp4 if (f.get("height") or 0) <= HEIGHT]
-    return max(fits, key=lambda f: f.get("height") or 0) if fits else min(mp4, key=lambda f: f.get("height") or 0, default=None)
+def _renditions(flavors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Of a recording's renditions, those to choose from: MP4s (not the original, which may be
+    anything), one of each height (the one with most to it), the smallest first."""
+    best: dict[int, dict[str, Any]] = {}
+    for f in flavors:
+        height = f.get("height") or 0
+        if f.get("status") == 2 and f.get("fileExt") == "mp4" and not f.get("isOriginal") and height:
+            if height not in best or (f.get("bitrate") or 0) > (best[height].get("bitrate") or 0):
+                best[height] = f
+    return [best[h] for h in sorted(best)]
 
 
 async def play(client: CanvasClient, course: int, tool: int, entry: str,
                transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
-    """What playing a recording now takes. `urls`: where its videos are (MP4s; the addresses last
-    a while, not for good): its own, then its other streams' (a lecture's screen beside its
-    camera: entries of their own, children of the one the gallery lists), which play along with
-    it. `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs).
-    `previews`: for each of `urls`, an image of SLICES pictures of it from start to end, side by
-    side (None: it has none), for the seek bar; `slices`: how many. `posters`: for each of `urls`,
+    """What playing a recording now takes. `videos`: its own, then its other streams' (a lecture's
+    screen beside its camera: entries of their own, children of the one the gallery lists), which
+    play along with it; each as the qualities it comes in, [{height, url}] from the smallest (MP4s;
+    the addresses last a while, not for good). `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs).
+    `previews`: for each of `videos`, an image of SLICES pictures of it from start to end, side by
+    side (None: it has none), for the seek bar; `slices`: how many. `posters`: for each of `videos`,
     the picture in its place until it's there (`poster`)."""
     key = (client.base_url, course)
 
     def preview(thumbnail: str | None) -> str | None:
         return f"{thumbnail}/width/{SLICE_WIDTH}/vid_slices/{SLICES}" if thumbnail else None
 
-    async def one(s: Session, ks: str, of: str) -> str:
+    async def one(s: Session, ks: str, of: str) -> list[dict[str, Any]]:
         flavors = await s.call(ks, "flavorAsset", "list", **{"filter[entryIdEqual]": of})
-        flavor = _video(flavors.get("objects") or [])
-        if flavor is None:
+        found = _renditions(flavors.get("objects") or [])
+        if not found:
             raise KalturaError("no video")
-        url = await s.call(ks, "flavorAsset", "getUrl", id=flavor["id"])
-        if not isinstance(url, str):
+        urls = await asyncio.gather(*(s.call(ks, "flavorAsset", "getUrl", id=f["id"]) for f in found))
+        if not all(isinstance(u, str) for u in urls):
             raise KalturaError(CHANGED)
-        return url
+        return [{"height": f["height"], "url": u} for f, u in zip(found, urls)]
 
-    async def others(s: Session, ks: str) -> list[tuple[str, str | None]]:
+    async def others(s: Session, ks: str) -> list[tuple[list[dict[str, Any]], str | None]]:
         """The other streams' (and their previews), those that can be played (what goes wrong with
         them isn't the recording's)."""
         try:
@@ -409,7 +412,7 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
         for g in got:
             if isinstance(g, BaseException) and not isinstance(g, KalturaError):
                 raise g
-        return [(g, _thumbnail(x)) for g, x in zip(got, kids) if isinstance(g, str)]
+        return [(g, _thumbnail(x)) for g, x in zip(got, kids) if isinstance(g, list)]
 
     async def own(s: Session, ks: str) -> str | None:
         try:
@@ -429,7 +432,7 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
     async def ask(s: Session, ks: str) -> dict[str, Any]:
         main, rest, said, mine = await asyncio.gather(one(s, ks, entry), others(s, ks), captions(s, ks), own(s, ks))
         pictures = [mine, *(p for _, p in rest)]
-        return {"urls": [main, *(u for u, _ in rest)], "captions": said, "previews": [preview(p) for p in pictures], "slices": SLICES,
+        return {"videos": [main, *(v for v, _ in rest)], "captions": said, "previews": [preview(p) for p in pictures], "slices": SLICES,
                 "posters": [poster(p) for p in pictures]}
 
     kept = _KS.get(key)
