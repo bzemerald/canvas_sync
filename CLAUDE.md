@@ -88,6 +88,9 @@ without the Canvas website or Finder.
     width is set on the element while it's dragged and told to React at the end.
   - `src/lib/peek.ts`: something put away that comes out over the page while the pointer is on its
     button, and goes back when it has left (`usePeek`: the sidebar, put away).
+  - `src/lib/pointing.ts`: the pointer, for how what it lights up looks (index.css: `hover:` comes
+    on at once and fades out, `--fade`): whether it's in use or the keys are (`data-pointing`), and
+    what it went over too fast to have been on, lit as if it had been (`data-hover`).
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).

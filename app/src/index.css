@@ -116,17 +116,20 @@
 
 /* What the pointer lights up (anything with a `hover:` class; a row the pointer chooses: cmdk's,
    `data-fades`) comes on at once, and goes out with a very short fade (`--fade`) once the pointer
-   has left. Only while the pointer is what's in use (`data-pointing`, main.tsx): what the keys move
-   changes at once. In `base`, so what has a transition of its own keeps it. */
+   has left. Only while the pointer is what's in use (`data-pointing`, lib/pointing.ts): what the
+   keys move changes at once. In `base`, so what has a transition of its own keeps it.
+   `hover:` is under the pointer, or `data-hover`: what the pointer went over too fast to have
+   been on is lit so too, to fade like the rest (lib/pointing.ts). */
+@custom-variant hover (&:is(:hover, [data-hover]));
 :root {
-  --fade: 100ms;
+  --fade: 75ms;
 }
 @layer base {
   html[data-pointing] :is([class*="hover:"], [cmdk-item], [data-fades]) {
     transition: background-color var(--fade) ease-out, color var(--fade) ease-out, border-color var(--fade) ease-out, opacity var(--fade) ease-out;
   }
-  html[data-pointing] :is([class*="hover:"], [cmdk-item], [data-fades]):hover,
-  html[data-pointing] [class*="group"]:hover [class*="group-hover"] {
+  html[data-pointing] :is([class*="hover:"], [cmdk-item], [data-fades]):is(:hover, [data-hover]),
+  html[data-pointing] [class*="group"]:is(:hover, [data-hover]) [class*="group-hover"] {
     transition-duration: 0s;
   }
 }
