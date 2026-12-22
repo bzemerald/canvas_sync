@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 const WAIT = 0; // ms the pointer is on the button before it comes out (0: at once)
-const LINGER = 0; // ms after the pointer has left before it goes back (0: at once)
-export const SLIDE = 75; // ms it slides for, either way
+const LINGER = 100; // ms after the pointer has left before it goes back (0: at once)
+export const SLIDE = 100; // ms it slides for, either way
 
 /** `panel`: it. `held`: it stays out wherever the pointer is (a menu of it is open, a name in it
  * is being typed). `button` goes on what brings it out, `over` on it; `shown`: it's drawn (`out`,
