@@ -7,6 +7,7 @@ import {
   Download, Megaphone, Plus, Search, X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
 import type { CatalogEntry, Course, DocKind, Grades, Item, ItemSummary, LaunchTarget, ModuleItem, Overview, Reply, Total } from "../lib/api";
@@ -20,6 +21,7 @@ import {
   type Shown, type Thing, type ThingOf, type ViewName, isView, ofCourse, opensElsewhere, putIn, same, thingKey,
   thingOf, thingOfItem, view as viewOf,
 } from "../lib/things";
+import { Button, Dialog } from "./Dialog";
 import { FileIcon } from "./FileIcon";
 import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
@@ -1028,7 +1030,7 @@ function ItemView({ course, kind, id, onLoaded }: {
         </ul>
       )}
       {kind === "recording" ? (
-        <Recording course={course.id} it={it} />
+        <Recording course={course.id} courseName={course.label} it={it} />
       ) : it.html.trim() ? (
         <RichText html={it.html} files={it.files} />
       ) : (
@@ -1056,7 +1058,7 @@ const FOLLOWS_AGAIN = 5000; // ms after you scroll a transcript that it follows 
  * what's said in it. A paragraph's time plays from there; the one being said is lit. Where the
  * videos are is asked as it opens (and again if that stops working: the addresses don't last);
  * nothing plays until Play. */
-function Recording({ course, it }: { course: number; it: Item }) {
+function Recording({ course, courseName, it }: { course: number; courseName: string; it: Item }) {
   const player = useRef<PlayerHandle>(null);
   const [media, setMedia] = useState<api.RecordingMedia | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1171,24 +1173,49 @@ function Recording({ course, it }: { course: number; it: Item }) {
     }, 500);
     return () => clearTimeout(timer);
   }, [fetching]);
-  const chooseQuality = (e: React.MouseEvent) => {
+  const chooseQuality = (x: number, y: number) => {
     const mine = (media?.videos ?? []).filter((_, i) => watched.includes(i));
     if (!mine[0]) return;
-    const at = e.currentTarget.getBoundingClientRect();
     things.menu([...mine[0]].reverse().map((r) => {
       const size = mine.reduce((all, v) => all + (rendition(v, r.height)?.size ?? 0), 0);
       return { label: [`${r.height}p`, size > 0 && formatSize(size), mine.length > 1 && t("both videos")].filter(Boolean).join(" · "), onSelect: () => void fetchVideo(r.height) };
-    }), at.left, at.bottom + 4);
+    }), x, y);
   };
-  const chooseFormat = (e: React.MouseEvent) => {
-    const at = e.currentTarget.getBoundingClientRect();
+  const chooseFormat = (x: number, y: number) => {
     things.menu([
       { label: t("Plain text (.txt)"), onSelect: () => void download("txt") },
       { label: t("With timestamps (.srt)"), onSelect: () => void download("srt") },
-    ], at.left, at.bottom + 4);
+    ], x, y);
+  };
+  // Before either, in a course: a word that whether it may be downloaded, and what for, is the
+  // course's to say (the app only makes it easy). Till you say not to ask again for that course.
+  const [unasked, setUnasked] = usePref<number[]>("downloads.unasked", []); // the courses not to ask in
+  const [asking, setAsking] = useState<{ what: "video" | "transcript"; x: number; y: number; again: boolean } | null>(null);
+  const choose = (what: "video" | "transcript", x: number, y: number) => (what === "video" ? chooseQuality : chooseFormat)(x, y);
+  const downloading = (what: "video" | "transcript") => (e: React.MouseEvent) => {
+    const at = e.currentTarget.getBoundingClientRect();
+    if (unasked.includes(course)) choose(what, at.left, at.bottom + 4);
+    else setAsking({ what, x: at.left, y: at.bottom + 4, again: true });
+  };
+  const goOn = () => {
+    if (!asking) return;
+    if (!asking.again && !unasked.includes(course)) setUnasked([...unasked, course]);
+    setAsking(null);
+    choose(asking.what, asking.x, asking.y);
   };
   return (
     <div>
+      {asking && createPortal(
+        <Dialog title={t("Before you download")} onClose={() => setAsking(null)} width="max-w-md"
+          footer={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button primary autoFocus onClick={goOn}>{t("Continue")}</Button></>}>
+          <p className="leading-relaxed text-fg-soft">
+            {t("Canvas Sync only makes this convenient. Whether you may download a recording or its transcript, and what you may do with the copy (keep it, share it, use it elsewhere), is for your course's and your school's policies to say. If you're not sure, ask your instructor.")}
+          </p>
+          <label className="mt-3 mb-1 flex items-center gap-2 text-fg-soft">
+            <input type="checkbox" checked={!asking.again} onChange={(e) => setAsking({ ...asking, again: !e.target.checked })} />
+            {t("Don't show this again for {course}", { course: courseName })}
+          </label>
+        </Dialog>, document.body)}
       <div ref={top} data-covers className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-2 pt-1">
         {failed ? (
           <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
@@ -1233,10 +1260,10 @@ function Recording({ course, it }: { course: number; it: Item }) {
               <button onClick={() => void api.stopDownload(fetching.id)} title={t("Stop")} aria-label={t("Stop")} className="rounded p-1 hover:bg-chip"><X className="size-3.5" /></button>
             </span>
           ) : (
-            <button onClick={chooseQuality} disabled={!media} className={`${tool} disabled:opacity-50`}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
+            <button onClick={downloading("video")} disabled={!media} className={`${tool} disabled:opacity-50`}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
           )}
           {cues.length > 0 && (
-            <button onClick={chooseFormat} className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
+            <button onClick={downloading("transcript")} className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
           )}
         </div>
       </div>

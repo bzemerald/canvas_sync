@@ -33,6 +33,8 @@ new version.
 - A recording's transcript can be downloaded, as plain text or as an SRT file with its times.
 - A recording's video can be downloaded, at the quality chosen (each with its size): both videos
   when they're side by side, else the main one.
+- Before downloading a recording or its transcript, a word that whether you may, and what for, is
+  for your course's policy to say; you can ask not to be told again for that course.
 - The changelog is in the app: Settings → Version → Changelog.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in
