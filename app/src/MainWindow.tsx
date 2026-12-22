@@ -1049,7 +1049,7 @@ export function MainWindow() {
       {/* Put away, the sidebar is only its top row, where it was (the window's top stays as it is), over the page's corner. */}
       <aside className={narrow ? "absolute top-0 left-0 z-10 flex w-64 flex-col border-r border-b border-line bg-sidebar" : "flex w-64 shrink-0 flex-col border-r border-line bg-sidebar"}>
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
-        <div data-tauri-drag-region="deep" className={`flex shrink-0 items-center pr-3 ${narrow ? "h-[calc(3.25rem-1px)]" : "h-13"} ${trafficLights ? "pl-20" : "pl-3"}`}>
+        <div data-tauri-drag-region="deep" className={`flex shrink-0 items-center pr-3 ${narrow ? "h-[calc(3.25rem-1px)]" : "h-13"} ${trafficLights ? "pl-[5.5rem]" : "pl-3"}`}>
           <button onClick={() => setNarrow(!narrow)} aria-pressed={!narrow} title={narrow ? t("Show sidebar") : t("Hide sidebar")}
             className="rounded-md p-1.5 text-fg-soft hover:bg-chip">
             <PanelLeft className="size-4" aria-hidden />
