@@ -14,7 +14,8 @@ new version.
   under the pointer a video has buttons to enlarge it and to close it; the videos grow and shrink
   to where they go, and so does the player going into and out of full screen.
 - Recordings have the app's own player: full screen, speed, and keys (Space, ← → for 5 seconds,
-  J L for 10, ↑ ↓ and M for the volume, < > for speed, S for the layout, F for full screen), and
+  J L for 10, ↑ ↓ and M for the volume, < > for speed, S for the layout, F for full screen),
+  menus for the speed and the layout, and
   captions over the video (C). Pointing at the seek bar shows the time there, and a picture of
   each video shown as it is then. A recording shows its picture until its video is there.
 - The changelog is in the app: Settings → Version → Changelog.

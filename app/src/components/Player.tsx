@@ -50,7 +50,8 @@ function fitted(place: Box, ratio: number): Box {
   return { left: place.left + (place.width - width) / 2, top: place.top + (place.height - height) / 2, width, height };
 }
 
-const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
+const layoutIcon = (l: Layout) => (l === "side" ? Columns2 : l === "inset" ? PictureInPicture2 : Square);
+const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("Picture in picture") : t("One video"));
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 /** Over a video's place while it's on its way: a turning circle in the middle. */
@@ -91,7 +92,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
   const [inFull, setInFull] = usePref<Layout>("recording.layout.full", "side");
   const [inset, setInset] = usePref("recording.inset", { x: 1, y: 1 }); // where the small one is in the large: 0 left / top, 1 right / bottom
   const [cc, setCc] = usePref("recording.captions", false);
-  const [rates, setRates] = useState(false); // the speeds' menu is open
+  const [menu, setMenu] = useState<"speed" | "layout" | null>(null); // which menu is open
   const [ratios, setRatios] = useState([16 / 9, 16 / 9]); // each video's picture, width to height
   const [swapped, setSwapped] = useState(false); // the second is the large one (the left one, the only one)
   const [full, setFull] = useState(false);
@@ -310,18 +311,17 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
     sleep.current = window.setTimeout(() => setAwake(false), IDLE);
   };
   useEffect(() => () => clearTimeout(sleep.current), []);
-  const shown = awake || !playing || rates;
+  const shown = awake || !playing || !!menu;
 
-  // The speeds' menu: closed by a press anywhere else, or Esc.
-  const ratesMenu = useRef<HTMLDivElement>(null);
+  // The menus (speed, layout): closed by a press anywhere else, or Esc.
   useEffect(() => {
-    if (!rates) return;
-    const press = (e: Event) => !ratesMenu.current?.contains(e.target as Node) && setRates(false);
-    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), setRates(false));
+    if (!menu) return;
+    const press = (e: Event) => !(e.target as Element).closest?.("[data-menu]") && setMenu(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), setMenu(null));
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", key, true);
     return () => (window.removeEventListener("pointerdown", press, true), window.removeEventListener("keydown", key, true));
-  }, [rates]);
+  }, [menu]);
 
   // The small video: dragged, it goes anywhere in the large one; pressed, they swap.
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
@@ -432,7 +432,9 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
 
   const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
   const shape = two && inPage === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
-  const LayoutIcon = layout === "side" ? Columns2 : layout === "inset" ? PictureInPicture2 : Square;
+  const LayoutIcon = layoutIcon(layout);
+  const popup = "absolute right-0 bottom-full mb-1 overflow-y-auto rounded-lg bg-black/85 py-1 text-xs shadow-lg ring-1 ring-white/15";
+  const choice = "flex w-full items-center gap-2 whitespace-nowrap py-1.5 pr-4 pl-2.5 text-left text-white hover:bg-white/15";
   return (
     <div ref={slot} className={`relative max-h-[45vh] w-full overflow-hidden rounded-lg bg-black ${shape}`}>{createPortal(
     <div data-no-mark data-no-drag onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)}
@@ -523,15 +525,13 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
               {cc ? <Captions className="size-4" /> : <CaptionsOff className="size-4" />}
             </button>
           )}
-          <div ref={ratesMenu} className="relative">
-            <button onClick={() => setRates(!rates)} aria-haspopup="menu" aria-expanded={rates} title={`${t("Speed")} (< >)`}
-              className={`${button} min-w-9 text-xs font-medium tabular-nums`}>{rate}×</button>
-            {rates && (
-              <div role="menu" style={{ maxHeight: host.clientHeight - 52 }}
-                className="absolute right-0 bottom-full mb-1 overflow-y-auto rounded-lg bg-black/85 py-1 text-xs shadow-lg ring-1 ring-white/15">
+          <div data-menu className="relative">
+            <button onClick={() => setMenu(menu === "speed" ? null : "speed")} aria-haspopup="menu" aria-expanded={menu === "speed"}
+              title={`${t("Speed")} (< >)`} className={`${button} min-w-9 text-xs font-medium tabular-nums`}>{rate}×</button>
+            {menu === "speed" && (
+              <div role="menu" style={{ maxHeight: host.clientHeight - 52 }} className={popup}>
                 {[...RATES].reverse().map((r) => (  // (the slowest at the bottom, next to the button)
-                  <button key={r} role="menuitemradio" aria-checked={r === rate} onClick={() => (setRate(r), setRates(false))}
-                    className="flex w-full items-center gap-2 py-1.5 pr-4 pl-2.5 text-left tabular-nums text-white hover:bg-white/15">
+                  <button key={r} role="menuitemradio" aria-checked={r === rate} onClick={() => (setRate(r), setMenu(null))} className={`${choice} tabular-nums`}>
                     <Check className={`size-3.5 ${r === rate ? "" : "invisible"}`} />{r}×
                   </button>
                 ))}
@@ -539,7 +539,22 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
             )}
           </div>
           {two && (
-            <button onClick={nextLayout} title={`${layoutName(layout)} (S)`} className={button}><LayoutIcon className="size-4" /></button>
+            <div data-menu className="relative">
+              <button onClick={() => setMenu(menu === "layout" ? null : "layout")} aria-haspopup="menu" aria-expanded={menu === "layout"}
+                title={`${t("Layout")} (S)`} className={button}><LayoutIcon className="size-4" /></button>
+              {menu === "layout" && (
+                <div role="menu" style={{ maxHeight: host.clientHeight - 52 }} className={popup}>
+                  {LAYOUTS.map((l) => {
+                    const Icon = layoutIcon(l);
+                    return (
+                      <button key={l} role="menuitemradio" aria-checked={l === layout} onClick={() => (setLayout(l), setMenu(null))} className={choice}>
+                        <Check className={`size-3.5 ${l === layout ? "" : "invisible"}`} /><Icon className="size-3.5" />{layoutName(l)}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
           <button onClick={() => (full ? leave() : void enter())} title={`${full ? t("Leave full screen") : t("Full screen")} (F)`} className={button}>
             {full ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
