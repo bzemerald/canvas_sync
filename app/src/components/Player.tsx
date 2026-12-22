@@ -64,6 +64,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
   const [inset, setInset] = usePref("recording.inset", { x: 1, y: 1 }); // where the small one is in the large: 0 left / top, 1 right / bottom
   const [cc, setCc] = usePref("recording.captions", false);
   const [rates, setRates] = useState(false); // the speeds' menu is open
+  const [ratios, setRatios] = useState([16 / 9, 16 / 9]); // each video's picture, width to height
   const [swapped, setSwapped] = useState(false); // the second is the large one (the left one, the only one)
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true); // the pointer moved lately
@@ -301,8 +302,8 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
 
   // Where each video is: [the first's, the second's].
   const big = "absolute inset-0", gone = "invisible absolute inset-0";
-  const small = "group/video absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
-  const left = "group/video absolute inset-y-0 left-0 w-1/2", right = "group/video absolute inset-y-0 left-1/2 w-1/2";
+  const small = "group/video [container-type:size] absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
+  const left = "group/video [container-type:size] absolute inset-y-0 left-0 w-1/2", right = "group/video [container-type:size] absolute inset-y-0 left-1/2 w-1/2";
   const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
   const where = swapped && two ? [b, a] : [a, b];
   const isSmall = (i: number) => two && layout === "inset" && (i === 1) !== swapped;
@@ -326,9 +327,13 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
     onClick: (e: { stopPropagation(): void }) => (e.stopPropagation(), run(i)),
     onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(), // (not a press on the video: no drag, no swap)
     onDoubleClick: (e: { stopPropagation(): void }) => e.stopPropagation(),
-    className: `absolute top-1.5 rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/85 group-hover/video:opacity-100 ${full ? "p-2" : "p-1"}`,
+    className: `pointer-events-auto absolute top-1.5 rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/85 group-hover/video:opacity-100 ${full ? "p-2" : "p-1"}`,
   });
   const cornerIcon = full ? "size-5" : "size-3.5";
+  const shaped = (i: number, v: HTMLVideoElement) =>
+    v.videoWidth && v.videoHeight && setRatios((was) => was.map((r, j) => (j === i ? v.videoWidth / v.videoHeight : r)));
+  // Where a video's picture is in its place (which it needn't fill): its corners are the buttons'.
+  const picture = (i: number): CSSProperties => ({ width: `min(100cqw, 100cqh * ${ratios[i]})`, aspectRatio: ratios[i] });
   const said = cc ? saidAt(captions, time) : null;
 
   const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
@@ -344,12 +349,12 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
           title={isSmall(i) ? t("Click to swap, drag to move") : undefined}>
           {i === 0 ? (
             <video ref={main} src={url} preload="metadata" playsInline className="size-full object-contain"
-              onLoadedMetadata={() => (told(), onReady())} onError={onError}
+              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), told(), onReady())} onError={onError}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
             <video ref={second} src={url} muted preload="metadata" playsInline className="size-full object-contain"
-              onLoadedMetadata={keep} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
+              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
           )}
           {isSmall(i) && (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover/video:opacity-100">
@@ -357,10 +362,10 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
             </span>
           )}
           {two && (isSmall(i) || layout === "side") && (
-            <>
+            <div className="pointer-events-none absolute inset-0 m-auto" style={picture(i)}>
               <button {...corner(i, enlarge)} style={{ left: 6 }} title={isSmall(i) ? t("Side by side") : t("Enlarge")}><Maximize2 className={cornerIcon} /></button>
               <button {...corner(i, close)} style={{ right: 6 }} title={t("Close")}><X className={cornerIcon} /></button>
-            </>
+            </div>
           )}
         </div>
       ))}
