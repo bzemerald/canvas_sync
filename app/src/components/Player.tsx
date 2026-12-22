@@ -187,6 +187,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
     wasFull.current = full;
     host.className = full ? "fixed inset-0 z-[100] overflow-hidden" : "absolute inset-0";
     (full ? document.body : slot.current)?.appendChild(host);
+    if (!full) host.getAnimations().forEach((a) => a.cancel()); // (the one that shrank it there)
     if (from) host.animate([{ ...boxOf(from), borderRadius: "8px" }, { ...WINDOW, borderRadius: "0px" }], MOVE); // (out of its place on the page)
   }, [full, host]);
   useEffect(() => () => host.remove(), [host]);
@@ -203,8 +204,9 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
     if (leaving.current) return;
     if (!full || !to || still()) return quit();
     leaving.current = true;
-    const shrink = host.animate([{ ...WINDOW, borderRadius: "0px" }, { ...boxOf(to), borderRadius: "8px" }], MOVE);
-    shrink.onfinish = shrink.oncancel = () => ((leaving.current = false), quit());
+    // (It stays as it ends until it's back in its place: let go, it would be over the whole window again for a moment.)
+    const shrink = host.animate([{ ...WINDOW, borderRadius: "0px" }, { ...boxOf(to), borderRadius: "8px" }], { ...MOVE, fill: "forwards" });
+    shrink.onfinish = () => ((leaving.current = false), quit());
   };
   const enter = async () => {
     const w = getCurrentWindow();
