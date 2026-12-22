@@ -69,6 +69,8 @@ const RESTORABLE = new Set(["modified", "missing", "ignored"]);
 const SIDEBAR = 256; // px wide the sidebar starts as; dragged, it's up to twice that
 const SPREAD = 4; // px between its top row's buttons at the left and Sync, at its narrowest
 const PUT_AWAY = 56; // px dragged past its narrowest that puts it away
+/** The pointer over the sidebar's edge: which ways it can be dragged, as wide as it is. */
+const edgeCursor = (width: number, least: number) => (width <= least ? "e-resize" : width >= 2 * SIDEBAR ? "w-resize" : "col-resize");
 const PULL_OUT = 24; // px in from the window's left edge that brings it back, dragged from there
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const countLabel = (names: string[]) => (names.length === 1 ? names[0] : tn("1 item", "{n} items", { n: names.length }));
@@ -140,24 +142,30 @@ export function MainWindow() {
     // at the end: said at every move, the whole window was drawn again each time, which a long
     // list (a course's Ed, hundreds of rows) made slow.
     let now = from, away = out;
+    // The pointer says which ways it goes from here: both, or only wider (at its narrowest, or
+    // put away) or only narrower (at its widest). For everything, while it's dragged.
+    const pointer = document.createElement("style");
+    const point = () => (pointer.textContent = `* { cursor: ${away ? "e-resize" : edgeCursor(now, lo)} !important; }`);
+    document.head.appendChild(pointer);
+    point();
     const move = (ev: PointerEvent) => {
       const to = out ? ev.clientX : from + ev.clientX - x;
       if (out && titleRow.current) lo = Math.max(lo, measured()); // (it wasn't there to measure)
       if (away !== to < (out ? PULL_OUT : lo - PUT_AWAY)) setNarrow((away = !away));
       now = away ? from : Math.round(Math.min(2 * SIDEBAR, Math.max(lo, to)));
       if (sidebar.current) sidebar.current.style.width = `${now}px`;
+      point();
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
-      document.body.style.cursor = "";
+      pointer.remove();
       if (!away) setSidebarWide(now);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
-    document.body.style.cursor = "col-resize";
   };
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [signingIn, setSigningIn] = useState(false); // signed out: signing in again (SignInDialog)
@@ -1119,13 +1127,13 @@ export function MainWindow() {
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
       {narrow ? (
         // Near the window's left edge a line shows: dragged from there, the sidebar comes back out.
-        <div onPointerDown={resize} className="group/edge fixed inset-y-0 left-0 z-30 w-2.5 cursor-col-resize">
+        <div onPointerDown={resize} className="group/edge fixed inset-y-0 left-0 z-30 w-2.5 cursor-e-resize">
           <div className="h-full w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
         </div>
       ) : (
       <aside ref={sidebar} style={{ width: sidebarWidth }} className="relative flex shrink-0 flex-col border-r border-line bg-sidebar">
         <div onPointerDown={resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
-          className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 cursor-col-resize justify-center">
+          style={{ cursor: edgeCursor(sidebarWidth, least) }} className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 justify-center">
           <div className="w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
         </div>
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
