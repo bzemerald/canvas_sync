@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "canvas-sync",
+  "version": "0.0.0",
+  "description": "Your Canvas courses, as the Canvas Sync app synced them to this computer: files, announcements, assignments, Ed, lecture recordings, grades. Read-only.",
+  "author": {
+    "name": "Gavin",
+    "url": "https://github.com/bzemerald/canvas_cli"
+  },
+  "homepage": "https://github.com/bzemerald/canvas_cli",
+  "repository": "https://github.com/bzemerald/canvas_cli",
+  "keywords": ["canvas", "courses", "education", "assignments"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Canvas Sync",
+        "shortDescription": "Find course work and materials",
+        "longDescription": "Search and read what the Canvas Sync app keeps on this computer: course files and the text inside them, announcements, assignments, pages, modules, Ed posts, lecture transcripts, grades, what's due and what's new. It needs the Canvas Sync app, installed and signed in. Read-only, and as of the app's last sync.",
+        "developerName": "Gavin",
+        "category": "Education",
+        "capabilities": [],
+        "websiteURL": "https://github.com/bzemerald/canvas_cli",
+        "defaultPrompt": "What's due this week in my courses?",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}

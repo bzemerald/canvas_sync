@@ -6,6 +6,13 @@ new version.
 
 ## Unreleased
 
+- AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
+  extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
+  and no longer writes to their settings files.
+- What's installed in an AI app starts the Canvas Sync you last opened, wherever it is: moving or
+  reinstalling the app doesn't break the link.
+- A link an older version wrote into an AI app's settings file can be removed in Settings.
+- `canvas addon claude` and `canvas addon chatgpt` write those files from the command line.
 - The sidebar can be put away, with the button beside the window's controls: the page takes its
   room, and the toolbar the whole top of the window.
 - Put away, the sidebar comes out over the page while the pointer is on its button, and goes back

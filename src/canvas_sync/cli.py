@@ -396,6 +396,25 @@ def mcp() -> None:
     run()
 
 
+@app.command()
+def addon(
+    app_: Annotated[str, typer.Argument(metavar="APP", help="claude or chatgpt")],
+    to: Annotated[Path, typer.Option(help="The folder to write it in")] = Path("."),
+    platform: Annotated[Optional[str], typer.Option(help="ChatGPT's plugin is a Mac's (darwin) or Windows's (win32): this computer's, unless said")] = None,
+) -> None:
+    """Write the package that's installed in an AI app to use `canvas mcp`: Claude's extension
+    (.mcpb), or ChatGPT's plugin (.zip). It starts the Canvas Sync app's server, wherever that is."""
+    import sys
+
+    from . import assistants
+
+    ids = {"claude": "claude-desktop", "chatgpt": "codex"}
+    if app_ not in ids:
+        raise fail(f"no such app: {app_} (claude or chatgpt)")
+    chosen = next(a for a in assistants.apps() if a.id == ids[app_])
+    print(assistants.package(chosen, to, platform=platform or sys.platform))  # (whole: a path to use)
+
+
 @app.command("open")
 def open_(course: Annotated[Optional[str], typer.Argument(help="Course id, code or name")] = None) -> None:
     """Open the sync folder (or one course's folder) in the file manager."""

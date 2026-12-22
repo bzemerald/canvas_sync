@@ -43,8 +43,11 @@ def create_app(account: Account | None, token: str, prefs_path: Path = PREFS_FIL
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         timer = asyncio.create_task(b.scheduler()) if background else None
-        if background:  # AI apps still pointing at where this app was (moved, reinstalled)
-            b.spawn(asyncio.to_thread(assistants.repair, canvas_command(), mcp_args(), b.home / "backups"))
+        if background:  # what's installed in AI apps starts this app's `canvas mcp`, wherever it is now
+            try:
+                assistants.point(b.home, canvas_command(), mcp_args())
+            except OSError:
+                pass  # (they look where it's usually installed)
         yield
         if timer:
             timer.cancel()

@@ -17,7 +17,7 @@ const SAYINGS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/already exists/, t("The name is already taken by another folder")],
   [/empty or start with a dot/, t("Names can't be empty or start with “.”")],
   [/wait for the sync|already running/, t("Syncing; try again once it's done")],
-  [/add it by hand/, t("Couldn't read this app's settings file, so nothing was changed. You can use “Add to another app by hand” below.")],
+  [/take our entry out by hand/, t("Couldn't read this app's settings file, so nothing was changed. You can delete the “canvas-sync” entry from it yourself.")],
   [/can't be renamed/, t("This folder can't be renamed")],
   // signing in
   [/token rejected/, t("That token isn't valid, or it expired. Make a new one in Canvas.")],

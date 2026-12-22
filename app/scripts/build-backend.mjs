@@ -28,6 +28,7 @@ const args = [
   "--specpath", work,
   "--paths", join(repo, "src"),
   "--collect-submodules", "canvas_sync",
+  "--collect-data", "canvas_sync", // (addons/: what the AI apps' packages are made of)
   "--exclude-module", "pytest",
   "--exclude-module", "_pytest",
   "--exclude-module", "tkinter",

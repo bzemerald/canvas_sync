@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The Canvas Sync extension for Claude Desktop: starts the installed app's own MCP server
-// (`canvas mcp`, agent.py) and hands it this process's stdin and stdout. Nothing of the server
-// is in here, so the extension matches whatever version of the app is installed.
+// The Canvas Sync extension for Claude Desktop: starts the app's own MCP server (`canvas mcp`,
+// agent.py) and passes it what Claude says. Nothing of the server is in here, so the extension
+// matches whatever version of the app is installed. Which app: the one that started last (it
+// writes down where it is: assistants.py, `point`), else where it's usually installed.
 "use strict";
 
 const { spawn, execFileSync } = require("node:child_process");
@@ -37,42 +38,60 @@ function spotlight() {
   }
 }
 
-/** Where to look, in order: lazily, so Spotlight is asked only when the usual places have nothing. */
+/** How the app said to start it, when it last started: the program, then its arguments, a line each. */
+function said() {
+  const home = process.env.CANVAS_SYNC_HOME || path.join(os.homedir(), ".config", "canvas-sync");
+  try {
+    const lines = fs.readFileSync(path.join(home, "mcp-command.txt"), "utf8").split(/\r?\n/).filter(Boolean);
+    return lines.length ? { program: lines[0], args: lines.slice(1) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A Python (a checkout's .venv, on Windows) runs the package; anything else is `canvas` itself. */
+function start(program) {
+  const python = /^python[\d.]*(\.exe)?$/i.test(path.basename(program));
+  return { program, args: python ? ["-m", "canvas_sync", "mcp"] : ["mcp"] };
+}
+
+/** Where to look, in order: lazily, so Spotlight is asked only when nothing else has it. */
 function* places() {
   const given = (process.env.CANVAS_SYNC_PROGRAM || "").trim();
-  if (given && !given.startsWith("${")) yield* chosen(given); // (left empty, it may come unfilled)
+  if (given && !given.startsWith("${")) yield* chosen(given).map(start); // (left empty, it may come unfilled)
+  const last = said();
+  if (last) yield last;
   const home = os.homedir();
   if (WIN) {
     const local = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
-    yield inApp(path.join(local, "Canvas Sync")); // (the installer's: just you)
+    yield start(inApp(path.join(local, "Canvas Sync"))); // (the installer's: just you)
     for (const files of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) {
-      if (files) yield inApp(path.join(files, "Canvas Sync")); // (everyone)
+      if (files) yield start(inApp(path.join(files, "Canvas Sync"))); // (everyone)
     }
   } else {
-    yield inApp("/Applications/Canvas Sync.app");
-    yield inApp(path.join(home, "Applications", "Canvas Sync.app"));
-    for (const app of spotlight()) yield inApp(app);
+    yield start(inApp("/Applications/Canvas Sync.app"));
+    yield start(inApp(path.join(home, "Applications", "Canvas Sync.app")));
+    for (const app of spotlight()) yield start(inApp(app));
   }
 }
 
 function find() {
-  for (const program of places()) {
-    if (fs.statSync(program, { throwIfNoEntry: false })?.isFile()) return program;
+  for (const how of places()) {
+    if (fs.statSync(how.program, { throwIfNoEntry: false })?.isFile()) return how; // (a moved app's is gone)
   }
   return null;
 }
 
-const program = find();
-if (!program) {
+const found = find();
+if (!found) {
   console.error(
-    `Canvas Sync wasn't found on this computer. Install it (${GET_IT}) and sign in, ` +
+    `Canvas Sync wasn't found on this computer. Install it (${GET_IT}) and open it once, ` +
       "or choose where it is in this extension's settings, then turn the extension on again.",
   );
   process.exit(1);
 }
+const { program, args } = found;
 
-// A Python (a checkout's .venv, on Windows) runs the package; anything else is `canvas` itself.
-const args = /^python[\d.]*(\.exe)?$/i.test(path.basename(program)) ? ["-m", "canvas_sync", "mcp"] : ["mcp"];
 // Its stdin and stdout go through this process's streams, not its file descriptors: in Claude's
 // built-in Node (an Electron utility process) the streams are what Claude talks over, and the
 // descriptors lead nowhere (a server given them reads the end at once, and stops).

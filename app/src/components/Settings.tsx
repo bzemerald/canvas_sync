@@ -2,7 +2,7 @@
 // backend); which courses sync is the sync folder's (its config.toml), shared with the CLI.
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, CheckCircle2, CircleAlert, CircleQuestionMark, Copy, FolderOpen, RefreshCw } from "lucide-react";
+import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
@@ -502,62 +502,74 @@ function MoveFolderDialog({ root, onClose }: { root: string; onClose: () => void
   );
 }
 
-/** AI assistants (MCP): adding `canvas mcp` (agent.py) to the AI apps on this computer, or by hand
- * to others. It reads what's synced here, only. */
+/** AI assistants (MCP): what's installed in an AI app to use `canvas mcp` (agent.py), handed over
+ * as a file to install there yourself; by hand, for other apps. Nothing of an AI app's is written
+ * from here, but for taking out what an older version added, when asked. */
 function AssistantSection() {
   const [apps, setApps] = useState<api.Assistant[] | null>(null);
   const [how, setHow] = useState<{ command: string; args: string[] } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ app: api.Assistant; preview: api.AssistantPreview } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [added, setAdded] = useState<Set<string>>(new Set()); // just now: say when it's seen
+  const [given, setGiven] = useState<Record<string, boolean>>({}); // handed over just now: opened in the app, or not
   useEffect(() => {
     void api.assistants().then(setApps, () => setApps([]));
     void api.mcpCommand().then(setHow, () => {});
   }, []);
-  // Says what would change first (a file it can't read: says so on its row, and nothing opens).
-  const ask = async (a: api.Assistant, add: boolean) => {
+  // What it does is said on the app's row (an error too, and then nothing opens).
+  const act = async (a: api.Assistant, what: () => Promise<void>) => {
     setBusy(a.id);
     setErrors(({ [a.id]: _, ...rest }) => rest);
     try {
-      setAsking({ app: a, preview: await api.assistantPreview(a.id, !add) });
+      await what();
     } catch (e) {
       setErrors((x) => ({ ...x, [a.id]: friendly((e as Error).message) }));
     } finally {
       setBusy(null);
     }
   };
-  const installed = (apps ?? []).filter((a) => a.installed || a.added);
+  const give = (a: api.Assistant) => act(a, async () => {
+    const { opened } = await api.assistantPackage(a.id);
+    setGiven((x) => ({ ...x, [a.id]: opened }));
+  });
+  const ask = (a: api.Assistant) => act(a, async () => setAsking({ app: a, preview: await api.assistantPreview(a.id) }));
+  const installed = (apps ?? []).filter((a) => a.installed || a.old);
   const servers = how && { "canvas-sync": { command: how.command, args: how.args } };
   return (
     <>
     <Section title={t("AI assistants")}>
       <div className="px-4 py-3">
         <p className="text-sm">{t("Link an external AI app")}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">{t("Allow external AI apps (such as ChatGPT or Claude) to search and read your synced course content.")}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted">
+          {t("Allow external AI apps (such as ChatGPT or Claude) to search and read your synced course content.")}{" "}
+          {t("You install it in the AI app yourself, from a file Canvas Sync gives you. It reads what's synced here, and can't change anything.")}
+        </p>
       </div>
       {apps && installed.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t("No supported AI app found on this computer.")}</p>}
       {installed.map((a) => {
-        const note = errors[a.id]
-          ?? (added.has(a.id) && a.added
-            ? (a.restart ? t("Ready once you reopen {app}.", { app: a.name }) : t("Ready in new conversations in {app}.", { app: a.name }))
-            : a.added && !a.current ? t("Set up with another copy of Canvas Sync.") : null);
+        const done = !(a.id in given) ? null
+          : given[a.id] ? t("{app} is asking whether to install it. Afterwards, ask it about your courses: “What's due this week?”", { app: a.name })
+          : a.opens ? t("Saved to Downloads as {file}. Open it to install it in {app}.", { file: a.package, app: a.name })
+          : t("Saved to Downloads as {file}. In ChatGPT, open Plugins and add this file. Afterwards, ask about your courses: “What's due this week?”", { file: a.package });
         return (
-          <Row key={a.id}
-            label={
-              <span className="flex items-center gap-1.5">
-                {a.name}
-                {a.added && (a.current
-                  ? <CheckCircle2 className="size-3.5 text-ok" aria-label={t("Linked")} />
-                  : <CircleQuestionMark className="size-3.5 text-warn" aria-label={t("Set up with another copy of Canvas Sync.")} />)}
-              </span>
-            }
-            hint={note && <span className={errors[a.id] ? "text-danger" : ""}>{note}</span>}>
-            {a.added && a.current
-              ? <Button disabled={busy !== null} onClick={() => void ask(a, false)}>{t("Unlink…")}</Button>
-              : <Button disabled={busy !== null} onClick={() => void ask(a, true)}>
-                  {a.added ? t("Use This One…") : t("Link…")}
-                </Button>}
+          <Row key={a.id} label={a.name}
+            hint={(errors[a.id] || done || a.old) && (
+              <>
+                {errors[a.id] && <span className="block text-danger">{errors[a.id]}</span>}
+                {done && <span className="block">{done}</span>}
+                {a.old && (
+                  <span className="block">
+                    {t("An older Canvas Sync added itself to {app}'s settings file. Remove that once this is installed, or every tool is there twice.", { app: a.name })}
+                  </span>
+                )}
+              </>
+            )}>
+            <div className="flex gap-2">
+              {a.old && <Button disabled={busy !== null} onClick={() => void ask(a)}>{t("Remove Old Link…")}</Button>}
+              <Button disabled={busy !== null} onClick={() => void give(a)}>
+                {a.opens ? t("Install in {app}…", { app: a.name }) : t("Get the Plugin")}
+              </Button>
+            </div>
           </Row>
         );
       })}
@@ -574,11 +586,9 @@ function AssistantSection() {
     </Section>
     {/* (Outside the card: its rows are divided by borders.) */}
     {asking && (
-      <AssistantChangeDialog app={asking.app} preview={asking.preview} onClose={() => setAsking(null)}
+      <OldLinkDialog app={asking.app} preview={asking.preview} onClose={() => setAsking(null)}
         onDone={(now) => {
-          const id = asking.app.id;
           setApps(now);
-          setAdded((s) => (asking.preview.action !== "remove" ? new Set(s).add(id) : new Set([...s].filter((x) => x !== id))));
           setAsking(null);
         }} />
     )}
@@ -588,8 +598,9 @@ function AssistantSection() {
 
 const stay = () => {};
 
-/** Before another app's config file is changed: which file, and what in it. */
-function AssistantChangeDialog({ app, preview, onClose, onDone }: {
+/** Before another app's config file is changed (what an older version added to it, taken out):
+ * which file, and what in it. */
+function OldLinkDialog({ app, preview, onClose, onDone }: {
   app: api.Assistant;
   preview: api.AssistantPreview;
   onClose: () => void;
@@ -597,68 +608,47 @@ function AssistantChangeDialog({ app, preview, onClose, onDone }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { action, key } = preview;
   const go = async () => {
     setBusy(true);
     setError(null);
     try {
-      onDone(await (action === "remove" ? api.removeAssistant(app.id) : api.addAssistant(app.id)));
+      onDone(await api.removeAssistant(app.id));
     } catch (e) {
       setError(friendly((e as Error).message));
       setBusy(false);
     }
   };
-  const lines = (text: string | null, mark: string, color: string) => text?.split("\n").map((line, i) => (
-    <div key={`${mark}${i}`} className={color}>{mark} {line}</div>
-  ));
   return (
     <Dialog
-      title={action === "add" ? t("Let {app} read your courses?", { app: app.name })
-        : action === "replace" ? t("Switch {app} to this copy of Canvas Sync?", { app: app.name })
-        : t("Stop {app} from reading your courses?", { app: app.name })}
+      title={t("Remove the old link from {app}?", { app: app.name })}
       onClose={busy ? stay : onClose}
       footer={
         <>
           <Button disabled={busy} onClick={onClose}>{t("Cancel")}</Button>
-          <Button primary autoFocus disabled={busy} onClick={() => void go()}>
-            {action === "add" ? t("Link") : action === "replace" ? t("Use This One") : t("Unlink")}
-          </Button>
+          <Button primary autoFocus disabled={busy} onClick={() => void go()}>{t("Remove@@link")}</Button>
         </>
       }
     >
       <div className="mb-3 space-y-2 text-fg-soft">
-        <p>
-          {action === "add" ? t("{app} will be able to search and read your synced courses, but not change anything.", { app: app.name })
-            : action === "replace" ? t("{app} is connected to another copy of Canvas Sync (an older version, for example). It will disconnect from the other Canvas Sync and connect to the one you're using now.", { app: app.name })
-            : t("{app} won't be able to read your courses anymore. Your courses and files aren't affected.", { app: app.name })}
-        </p>
-        <p>
-          {action === "remove" ? t("Canvas Sync will delete the connection details from {app}'s settings file. Your other settings stay the same, and the file is backed up first.", { app: app.name })
-            : !preview.exists ? t("To do this, Canvas Sync will create a settings file for {app}, with only the connection details in it.", { app: app.name })
-            : action === "replace" ? t("To do this, Canvas Sync will change {app}'s settings file, updating only the connection details. Your other settings stay the same, and the file is backed up first.", { app: app.name })
-            : t("To do this, Canvas Sync will change {app}'s settings file, adding the connection details. Your other settings stay the same, and the file is backed up first.", { app: app.name })}
-        </p>
+        <p>{t("An older version of Canvas Sync linked {app} by adding itself to its settings file. What you install in {app} now does that instead, so this isn't needed. Your courses and files aren't affected.", { app: app.name })}</p>
+        <p>{t("Canvas Sync will delete the connection details from {app}'s settings file. Your other settings stay the same, and the file is backed up first.", { app: app.name })}</p>
       </div>
       <details className="mb-3">
         <summary className="cursor-default text-xs text-muted select-none hover:text-fg">{t("See the exact changes")}</summary>
         <div className="mt-3">
-          <p className="mb-1.5 text-xs font-medium">{preview.exists ? t("Config file to change:") : t("Config file to create:")}</p>
+          <p className="mb-1.5 text-xs font-medium">{t("Config file to change:")}</p>
           <pre className="mb-3 rounded-md border border-line bg-chip px-3 py-2 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap select-text">
             {preview.path}
           </pre>
-          <p className="mb-1.5 text-xs font-medium">
-            {action === "add" ? t("Adds this entry to {key}:", { key })
-              : action === "replace" ? t("Replaces this entry in {key}:", { key })
-              : t("Deletes this entry from {key}:", { key })}
-          </p>
+          <p className="mb-1.5 text-xs font-medium">{t("Deletes this entry from {key}:", { key: preview.key })}</p>
           <pre className="mb-3 rounded-md border border-line bg-chip px-3 py-2 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap select-text">
-            {lines(preview.removed, "-", "text-danger")}
-            {lines(preview.added, "+", "text-ok")}
+            {preview.removed?.split("\n").map((line, i) => <div key={i} className="text-danger">- {line}</div>)}
           </pre>
-          <div className="space-y-1 text-xs text-muted [overflow-wrap:anywhere] select-text">
-            {preview.backup && <p>{t("The file is first backed up to {path} (only the latest backup is kept).", { path: preview.backup })}</p>}
-            {action !== "remove" && <p>{t("If Canvas Sync moves later, it updates this entry on its own.")}</p>}
-          </div>
+          {preview.backup && (
+            <p className="text-xs text-muted [overflow-wrap:anywhere] select-text">
+              {t("The file is first backed up to {path} (only the latest backup is kept).", { path: preview.backup })}
+            </p>
+          )}
         </div>
       </details>
       {error && <p className="mb-2 text-xs text-danger">{error}</p>}

@@ -19,7 +19,7 @@ from ..backend import Backend, canvas_command, mcp_args
 from ..config import Account, ConfigError, set_course_select, set_ed_courses
 from ..courses import course_label
 from ..engine import Engine
-from ..local import MoveError, move_sync_folder
+from ..local import MoveError, move_sync_folder, open_path
 from ..paths import config_file
 
 DEFAULT_ROOT = Path("~/Canvas")
@@ -317,29 +317,35 @@ def routes(b: Backend) -> APIRouter:
 
     @r.get("/assistants")
     def assistants_state() -> list[dict[str, Any]]:
-        """The AI apps `canvas mcp` can be added to: installed or not, added or not."""
-        return assistants.state(canvas_command())
+        """The AI apps `canvas mcp` can be used from: installed or not, what's installed in each."""
+        return assistants.state()
 
     def assistant(app_id: str) -> assistants.App:
         if (app := next((a for a in assistants.apps() if a.id == app_id), None)) is None:
             raise HTTPException(404, "no such app")
         return app
 
-    @r.get("/assistants/{app_id}/preview")
-    def preview_assistant(app_id: str, remove: bool = False) -> dict[str, Any]:
-        """What adding or removing would change in the app's config file. Nothing is written."""
+    @r.post("/assistants/{app_id}/package")
+    def assistant_package(app_id: str) -> dict[str, Any]:
+        """The package to install in the app, put in Downloads: opened, where that's the app
+        asking whether to install it; else shown there, to add in the app."""
+        app = assistant(app_id)
         try:
-            return assistants.preview(assistant(app_id), canvas_command(), mcp_args(), b.home / "backups", remove)
-        except (assistants.AssistantError, OSError) as err:
+            path = assistants.package(app, assistants.downloads())
+        except OSError as err:
             raise HTTPException(400, str(err))
+        opened = app.opens and app.found.exists()
+        open_path(path, reveal=not opened)
+        return {"path": str(path), "opened": opened}
 
-    @r.post("/assistants/{app_id}")
-    def add_assistant(app_id: str) -> list[dict[str, Any]]:
+    @r.get("/assistants/{app_id}/preview")
+    def preview_assistant(app_id: str) -> dict[str, Any]:
+        """What taking an older version's entry out of the app's config file would change.
+        Nothing is written."""
         try:
-            assistants.add(assistant(app_id), canvas_command(), mcp_args(), b.home / "backups")
+            return assistants.preview(assistant(app_id), b.home / "backups")
         except (assistants.AssistantError, OSError) as err:
             raise HTTPException(400, str(err))
-        return assistants.state(canvas_command())
 
     @r.delete("/assistants/{app_id}")
     def remove_assistant(app_id: str) -> list[dict[str, Any]]:
@@ -347,7 +353,7 @@ def routes(b: Backend) -> APIRouter:
             assistants.remove(assistant(app_id), b.home / "backups")
         except (assistants.AssistantError, OSError) as err:
             raise HTTPException(400, str(err))
-        return assistants.state(canvas_command())
+        return assistants.state()
 
     return r
 

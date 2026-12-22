@@ -579,30 +579,30 @@ export interface MeaningState {
 }
 /** How an AI assistant starts `canvas mcp` (src/canvas_sync/agent.py): this app's backend. */
 export const mcpCommand = () => api<{ command: string; args: string[] }>("/mcp");
-/** An AI app `canvas mcp` can be added to (src/canvas_sync/assistants.py). `current`: added, and
- * it starts this app's backend (not another copy's); `restart`: it sees it once reopened. */
+/** An AI app that can use `canvas mcp` (src/canvas_sync/assistants.py), by what's installed in it:
+ * `package`, a file Canvas Sync hands over. `opens`: opening the file is the app asking whether to
+ * install it; otherwise it's added in the app. `old`: an older version added itself to the app's
+ * config file, and that entry is still there. */
 export interface Assistant {
   id: string;
   name: string;
   installed: boolean;
-  added: boolean;
-  current: boolean;
-  restart: boolean;
+  package: string;
+  opens: boolean;
+  old: boolean;
 }
-/** What adding or removing would change in the app's config file: our entry, as the file has it. */
+/** What taking the old entry out would change in the app's config file: our entry, as the file has it. */
 export interface AssistantPreview {
   path: string;
-  exists: boolean;
   key: string; // where servers are in the file
-  action: "add" | "replace" | "remove";
   removed: string | null;
-  added: string | null;
   backup: string | null; // where the file is kept first
 }
 export const assistants = () => api<Assistant[]>("/assistants");
-export const assistantPreview = (id: string, remove: boolean) =>
-  api<AssistantPreview>(`/assistants/${id}/preview?remove=${remove}`);
-export const addAssistant = (id: string) => api<Assistant[]>(`/assistants/${id}`, { method: "POST" });
+/** Puts the app's package in Downloads. `opened`: in the app, which asks; else it's shown there. */
+export const assistantPackage = (id: string) =>
+  api<{ path: string; opened: boolean }>(`/assistants/${id}/package`, { method: "POST" });
+export const assistantPreview = (id: string) => api<AssistantPreview>(`/assistants/${id}/preview`);
 export const removeAssistant = (id: string) => api<Assistant[]>(`/assistants/${id}`, { method: "DELETE" });
 export const meaning = () => api<MeaningState>("/meaning");
 export const setMeaning = (on: boolean) => post<MeaningState>("/meaning", { on });

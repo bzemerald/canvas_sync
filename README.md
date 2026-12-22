@@ -51,7 +51,7 @@
 4. If your Mac asks whether Canvas Sync may use your keychain, click **Always Allow**. That's
    where it keeps the token.
 5. *(Optional)* EdStem: In Settings, connect to EdStem with a token made on Ed's *Settings → API Tokens* page.
-6. *(Optional)* AI assistants: Settings → AI assistants → Link To… Allows your courses to be seen by Claude Desktop or ChatGPT Desktop(Work/Codex).
+6. *(Optional)* AI assistants: Settings → AI assistants gives you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
 
 The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app opens and every hour (both can be changed in Settings).
 
@@ -77,6 +77,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 | `open [COURSE]` | open in Finder |
 | `serve [--port N]` | the local API the desktop app uses |
 | `mcp` | your courses for an AI assistant, over MCP (see below) |
+| `addon APP [--to FOLDER] [--platform P]` | the file to install in an AI app to use `mcp`: `claude` (an extension, .mcpb) or `chatgpt` (a plugin, .zip) |
 
 ## Search
 
@@ -104,18 +105,25 @@ It's read-only and offline: nothing is fetched from Canvas or Ed, nothing is mar
 setting changes; what's newer than the last sync isn't there (`whats_new` says when that was).
 Paths stay inside the sync folder, and `.canvas/` and the tokens are never handed over.
 
-In the app, Settings → AI assistants → Add To… adds it to the AI apps found on this computer
-(Claude, Codex), and takes it away again. Their config files keep everything else in them (the
-old one is kept in `~/.config/canvas-sync/backups/`). Other apps are added by hand, as below.
-When Canvas Sync moves or is reinstalled, entries pointing at
-the old place are pointed at the new one when it starts. ChatGPT only connects to servers on the
-web, so it can't use this yet.
+An AI app gets it by what you install in that app, a file Canvas Sync makes: Settings → AI
+assistants in the app, or `canvas addon`.
 
-Claude Desktop can also take it as an extension: `npm run build:mcpb` (in `app/`) makes
-`canvas-sync.mcpb`, which double-clicking (or Claude's Settings → Extensions) installs. It holds
-no server of its own: it starts the installed app's `canvas mcp` (Applications on a Mac, where the
-installer put it on Windows; anywhere else is chosen in the extension's settings), so it never
-falls behind the app. Use it or Add To…, not both: Claude would have every tool twice.
+- **Claude Desktop**: an extension, `Canvas Sync.mcpb`. Opening it is Claude asking whether to
+  install it (or Claude's Settings → Extensions).
+- **ChatGPT Desktop** (Work / Codex): a plugin, `Canvas Sync for ChatGPT.zip`
+  ([Agent Plugins](https://agent-plugins.org)): a skill, and the server. One made on a Mac is a
+  Mac's, and Windows's is Windows's (`--platform`): a plugin has one command to start its server.
+
+Neither holds a server, or a path of this computer's: its launcher starts the app's own `canvas
+mcp`. The app writes down where it is each time it starts (`~/.config/canvas-sync/mcp-command.txt`:
+the program, then its arguments, a line each), so what's installed starts the Canvas Sync you last
+opened, is never behind it, and finds it again when it moves. Where nothing was written, it looks
+where the app is usually installed.
+
+Canvas Sync writes nothing of an AI app's. (Older versions added themselves to Claude's and
+Codex's config files; Settings offers to take such an entry out, the old file kept in
+`~/.config/canvas-sync/backups/` first. Beside the extension or plugin, every tool would be there
+twice.) Other apps are added by hand, as below.
 
 By hand, `canvas-sync` being the server's name:
 

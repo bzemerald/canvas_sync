@@ -70,12 +70,17 @@ without the Canvas website or Finder.
     `agent.py` get the same answers. Tests patch Canvas at `backend.CanvasClient`.
   - `agent.py`: `canvas mcp`, the courses for an AI assistant over MCP (the `mcp` SDK, 2.x:
     `MCPServer`). Read-only: nothing marked seen or recorded, no Canvas or Ed calls.
-    `assistants.py`: adding it to AI apps (Claude's and Codex's config files).
+    `assistants.py`: what's installed in AI apps to use it, a package of each app's own kind that
+    the app hands over (Settings; `canvas addon`) and the user installs there: Claude's extension
+    (.mcpb), ChatGPT's plugin (.zip, agent-plugins.org). Nothing of an AI app's is written, but for
+    taking out what older versions added to their config files, when asked.
+    `addons/`: what the packages are made of. They hold no server and no path: a launcher (Node,
+    which Claude brings; sh or cmd for ChatGPT) starts the app's `canvas mcp`, where the app said it
+    is when it last started (`point`: `mcp-command.txt` in `~/.config/canvas-sync`), else where
+    it's usually installed. Claude runs its launcher where stdin and stdout aren't file
+    descriptors (`tests/claude_host.js` is that).
     Tests point `assistants.HOME` at a temporary home (conftest.py): never the real apps.
   - `config.py`: config.toml and app.toml, written with tomlkit so comments survive.
-- `mcpb/`: the extension for Claude Desktop (`npm run build:mcpb` in `app/` packs it as
-  `canvas-sync.mcpb`): a manifest, and a launcher (Node, which Claude brings) that finds the
-  installed app and starts its `canvas mcp`. The manifest lists the tools: a test keeps them agent.py's.
 - `app/`: Tauri v2, React 19, TypeScript, Vite, Tailwind v4.
   - `src/lib/navigation.ts`: where the window is (`View`), its history, and the rules of a
     course's tabs (which tab shows a thing, the tab at the end); `navigation.test.ts`.

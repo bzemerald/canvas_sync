@@ -1,0 +1,22 @@
+#!/bin/sh
+# The Canvas Sync plugin for ChatGPT (macOS): starts the app's own MCP server (`canvas mcp`) in
+# this process's place. Which app: the one that started last (it writes down where it is:
+# assistants.py, `point`), else where it's usually installed.
+home="${CANVAS_SYNC_HOME:-$HOME/.config/canvas-sync}"
+if [ -f "$home/mcp-command.txt" ]; then
+  set --
+  while IFS= read -r line || [ -n "$line" ]; do  # (the program, then its arguments, a line each)
+    [ -n "$line" ] && set -- "$@" "$line"
+  done < "$home/mcp-command.txt"
+  if [ $# -gt 0 ] && [ -x "$1" ]; then  # (a moved app's is gone)
+    exec "$@"
+  fi
+fi
+for app in "/Applications/Canvas Sync.app" "$HOME/Applications/Canvas Sync.app"; do
+  program="$app/Contents/Resources/backend/canvas"
+  if [ -x "$program" ]; then
+    exec "$program" mcp
+  fi
+done
+echo "Canvas Sync wasn't found on this computer. Install it (https://github.com/bzemerald/canvas_cli/releases) and open it once, then start a new conversation." >&2
+exit 1
