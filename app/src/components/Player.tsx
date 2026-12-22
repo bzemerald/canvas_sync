@@ -417,11 +417,13 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
     setSwapped(i === 0);
     setLayout("one");
   };
+  // What a video shows under the pointer: not once the pointer has gone (it's still there, unseen).
+  const over = shown ? "group-hover/video:opacity-100" : "";
   const corner = (i: number, run: (i: number) => void) => ({
     onClick: (e: { stopPropagation(): void }) => (e.stopPropagation(), run(i)),
     onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(), // (not a press on the video: no drag, no swap)
     onDoubleClick: (e: { stopPropagation(): void }) => e.stopPropagation(),
-    className: `pointer-events-auto absolute top-1.5 rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/85 group-hover/video:opacity-100 ${full ? "p-2" : "p-1"}`,
+    className: `pointer-events-auto absolute top-1.5 rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/85 ${over} ${full ? "p-2" : "p-1"}`,
   });
   const cornerIcon = full ? "size-5" : "size-3.5";
   const shaped = (i: number, v: HTMLVideoElement) =>
@@ -454,7 +456,7 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
               onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
           )}
           {isSmall(i) && (
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover/video:opacity-100">
+            <span className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity ${over}`}>
               <span className="rounded-full bg-black/60 p-2 text-white"><ArrowLeftRight className={full ? "size-6" : "size-4"} /></span>
             </span>
           )}
