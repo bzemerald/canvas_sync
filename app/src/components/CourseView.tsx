@@ -1214,6 +1214,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
               <label className="flex h-6 w-56 items-center gap-1.5 rounded-md border border-line bg-bg px-2 text-xs focus-within:border-accent">
                 <Search className="size-3.5 shrink-0 text-muted" aria-hidden />
                 <input autoFocus value={seeking} onChange={(e) => setSeeking(e.target.value)} placeholder={t("Search transcript")}
+                  onBlur={() => !typed && setSeeking(null)} // (left with nothing in it: the button again)
                   onKeyDown={(e) => {
                     if (e.key === "Escape") (e.stopPropagation(), setSeeking(null));
                     else if (e.key === "Enter") (e.preventDefault(), nextFound.current?.(e.shiftKey ? -1 : 1));
