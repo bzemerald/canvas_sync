@@ -22,18 +22,21 @@ const EDGE = 12, BAR = 56; // px the small video keeps from the player's edges, 
 
 export type CaptionLine = [number, number, string]; // from, to (seconds in), what's said
 
-/** The line being said at `now` (null: none). `pause`: how long after a line it still counts,
- * with nothing said since (pointing at the seek bar, a pause between lines is the line before). */
-function saidAt(lines: CaptionLine[], now: number, pause = 0): string | null {
+/** Which line was last begun by `now` (-1: none yet). */
+function lineAt(lines: CaptionLine[], now: number): number {
   let lo = 0, hi = lines.length - 1, i = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
     if (lines[mid]![0] <= now) (i = mid, lo = mid + 1);
     else hi = mid - 1;
   }
-  const line = lines[i];
+  return i;
+}
+/** The line being said at `now` (null: none). */
+function saidAt(lines: CaptionLine[], now: number): string | null {
+  const i = lineAt(lines, now), line = lines[i];
   if (!line) return null;
-  const until = Math.min(Math.max(line[1], line[0] + 1) + pause, lines[i + 1]?.[0] ?? Infinity); // (some say no end)
+  const until = Math.min(Math.max(line[1], line[0] + 1), lines[i + 1]?.[0] ?? Infinity); // (some say no end)
   return now < until ? line[2] : null;
 }
 const within = (n: number) => Math.max(0, Math.min(1, n));
@@ -391,8 +394,8 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     onPointerLeave: () => setHover(null),
   };
 
-  // Over the bar, what's said there is over the pictures, as wide as it is: kept inside the bar's ends.
-  const saidThere = useRef<HTMLSpanElement>(null);
+  // Over the bar, what's said there is over the pictures, wider than they are: kept inside the bar's ends.
+  const saidThere = useRef<HTMLDivElement>(null);
   const [nudge, setNudge] = useState(0); // px it's moved from over the pictures' middle, to stay inside
   useLayoutEffect(() => {
     const el = saidThere.current, bar = el?.closest("[data-bar]")?.getBoundingClientRect();
@@ -521,8 +524,9 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           </div>
           {hover && length > 0 && (() => {
             // Over the bar: the time there, under a picture of each video shown, as it is then, under
-            // what's said then (captions on or not).
-            const there = saidAt(captions, hover.at, 5);
+            // what's said then (captions on or not): the line before, that one and the next, each on
+            // a line of its own, so it's the same size wherever the pointer is and only moves on.
+            const at = lineAt(captions, hover.at);
             const tall = Math.min(full ? 120 : 72, host.clientHeight - 76);
             const of = tall < 40 ? [] : (!two ? [0] : layout === "one" ? [swapped ? 1 : 0] : swapped ? [1, 0] : [0, 1]).filter((i) => previews[i] && drawn.includes(previews[i]!));
             const wide = of.map((i) => Math.round(tall * ratios[i]!));
@@ -531,9 +535,13 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
             return (
               <div className="pointer-events-none absolute bottom-4 flex flex-col items-center gap-1"
                 style={{ width: all, left: Math.max(0, Math.min(hover.x * hover.width - all / 2, hover.width - all)) }}>
-                {there && (
-                  <span ref={saidThere} style={{ maxWidth: Math.min(hover.width, full ? 640 : 360), left: nudge }}
-                    className={`relative line-clamp-3 w-max shrink-0 rounded bg-black/80 px-2 py-0.5 text-center text-white ${full ? "text-base" : "text-xs"}`}>{there}</span>
+                {captions.length > 0 && (
+                  <div ref={saidThere} style={{ width: Math.min(hover.width, full ? 640 : 360), left: nudge }}
+                    className={`relative shrink-0 rounded bg-black/80 px-2 py-0.5 text-center ${full ? "text-base" : "text-xs"}`}>
+                    {[at - 1, at, at + 1].map((i) => (
+                      <p key={i} className={`truncate ${i === at ? "text-white" : "text-white/45"}`}>{captions[i]?.[2] ?? "\u00a0"}</p>
+                    ))}
+                  </div>
                 )}
                 {of.length > 0 && (
                   <div className="flex gap-0.5 overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30">
