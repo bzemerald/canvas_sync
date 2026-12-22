@@ -97,7 +97,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const [volume, setVolume] = usePref("recording.volume", 1);
   const [muted, setMuted] = usePref("recording.muted", false);
   const [rate, setRate] = usePref("recording.rate", 1);
-  const [layout, setLayout] = usePref<Layout>("recording.layout", "inset"); // (the same full screen and not)
+  const [layout, setLayout] = useState<Layout>("inset"); // (the same full screen and not; not remembered: a recording opens with one inside the other)
   const [inset, setInset] = usePref("recording.inset", { x: 1, y: 1 }); // where the small one is in the large: 0 left / top, 1 right / bottom
   const [cc, setCc] = usePref("recording.captions", false);
   const [menu, setMenu] = useState<"speed" | "layout" | "quality" | null>(null); // which menu is open
