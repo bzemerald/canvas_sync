@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import shutil
+import subprocess
 import sys
 import time
 import zipfile
@@ -256,11 +257,27 @@ def test_a_folder_moved_by_the_app_is_found(root, course, tmp_path, monkeypatch)
     asyncio.run(go())
 
 
-def test_the_extension_lists_the_tools_there_are():
-    """mcpb/manifest.json (the extension for Claude Desktop) names each tool, for its page there."""
-    manifest = json.loads((Path(__file__).parent.parent / "mcpb" / "manifest.json").read_text(encoding="utf-8"))
+MCPB = Path(__file__).parent.parent / "mcpb"  # (the extension for Claude Desktop)
 
+
+def tools() -> list[str]:
     async def go() -> list[str]:
         async with Client(create_server(None)) as c:
             return [t.name for t in (await c.list_tools()).tools]
-    assert [t["name"] for t in manifest["tools"]] == asyncio.run(go())
+    return asyncio.run(go())
+
+
+def test_the_extension_lists_the_tools_there_are():
+    """Its manifest names each tool, for its page in Claude."""
+    manifest = json.loads((MCPB / "manifest.json").read_text(encoding="utf-8"))
+    assert [t["name"] for t in manifest["tools"]] == tools()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_the_extension_answers_in_claudes_own_node(monkeypatch):
+    """Claude runs it in its built-in Node, where stdin and stdout aren't the process's file
+    descriptors (claude_host.js): the launcher has to pass what it's told through its streams."""
+    monkeypatch.setenv("CANVAS_SYNC_PROGRAM", sys.executable)  # (this Python, for the app)
+    host = Path(__file__).parent / "claude_host.js"
+    got = subprocess.run(["node", str(host), str(MCPB / "server" / "index.js")], capture_output=True, text=True, timeout=60)
+    assert got.returncode == 0 and json.loads(got.stdout or "null") == tools(), got.stderr

@@ -73,12 +73,21 @@ if (!program) {
 
 // A Python (a checkout's .venv, on Windows) runs the package; anything else is `canvas` itself.
 const args = /^python[\d.]*(\.exe)?$/i.test(path.basename(program)) ? ["-m", "canvas_sync", "mcp"] : ["mcp"];
-const child = spawn(program, args, { stdio: "inherit", windowsHide: true });
+// Its stdin and stdout go through this process's streams, not its file descriptors: in Claude's
+// built-in Node (an Electron utility process) the streams are what Claude talks over, and the
+// descriptors lead nowhere (a server given them reads the end at once, and stops).
+const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 child.on("error", (err) => {
   console.error(`Canvas Sync couldn't be started (${program}): ${err.message}`);
   process.exit(1);
 });
-child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+process.stdin.on("data", (chunk) => child.stdin.write(chunk));
+process.stdin.on("end", () => child.stdin.end());
+child.stdin.on("error", () => {}); // (it ended first: its exit says so)
+child.stdout.on("data", (chunk) => process.stdout.write(chunk));
+child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+child.on("close", (code, signal) => process.exit(code ?? (signal ? 1 : 0))); // (after its last words)
+process.on("exit", () => child.kill()); // (however this ends, it doesn't outlive it)
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-  process.on(signal, () => child.kill(signal)); // (it ends, then so does this)
+  process.on(signal, () => process.exit(0));
 }
