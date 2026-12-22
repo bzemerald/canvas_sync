@@ -1130,7 +1130,8 @@ export function MainWindow() {
           peek.close();
           setNarrow(!narrow);
         }}
-        className="rounded-md p-1.5 text-fg-soft hover:bg-chip">
+        // (The sidebar out over the page: the pointer came to this one from the toolbar's, no wait.)
+        className={`rounded-md p-1.5 text-fg-soft hover:bg-chip ${narrow && !peeks ? "delay-0" : ""}`}>
         <PanelLeft className="size-4" aria-hidden />
       </button>
       <div className="ml-1 flex shrink-0">

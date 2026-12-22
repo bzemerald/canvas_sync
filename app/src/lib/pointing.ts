@@ -27,26 +27,32 @@ function sweep(from: [number, number], to: [number, number]) {
   passed.forEach((el) => el.removeAttribute("data-hover"));
 }
 
-/** Follows the pointer in this window. `data-pointing` on the page: the pointer is what's in use
- * (it moved, or pressed), not the keys. (Moved, by where it is: the web view says so too when
- * what's under a still pointer changed, as a list scrolled by the keys.) */
+/** Follows the pointer in this window. `data-pointing` on the page: the pointer is what's in use,
+ * not the keys: it `moved`, or `pressed` (and hasn't moved since it let go). (Moved, by where it
+ * is: the web view says so too when what's under a still pointer changed, as a list scrolled by
+ * the keys.) */
 export function followPointer() {
-  let pointing = false;
+  let pointing: "" | "moved" | "pressed" = "";
   let screen = [NaN, NaN];
   let at: [number, number] = [0, 0];
   let when = -Infinity;
-  const point = (on: boolean) => on !== pointing && document.documentElement.toggleAttribute("data-pointing", (pointing = on));
+  const point = (how: typeof pointing) => {
+    if (how === pointing) return;
+    pointing = how;
+    if (how) document.documentElement.setAttribute("data-pointing", how);
+    else document.documentElement.removeAttribute("data-pointing");
+  };
   window.addEventListener("pointermove", (e) => {
     if (e.screenX === screen[0] && e.screenY === screen[1]) return;
     screen = [e.screenX, e.screenY];
     const from = at, since = e.timeStamp - when;
     at = [e.clientX, e.clientY];
     when = e.timeStamp;
+    if (e.buttons) return; // (pressed, or dragged: still `pressed`, and nothing is lit)
     const was = pointing;
-    point(true);
-    // (Not while something is pressed, or dragged: nothing is lit then.)
-    if (was && since < TOGETHER && e.pointerType === "mouse" && !e.buttons) sweep(from, at);
+    point("moved");
+    if (was && since < TOGETHER && e.pointerType === "mouse") sweep(from, at);
   }, true);
-  window.addEventListener("pointerdown", () => point(true), true);
-  window.addEventListener("keydown", () => point(false), true);
+  window.addEventListener("pointerdown", () => point("pressed"), true);
+  window.addEventListener("keydown", () => point(""), true);
 }

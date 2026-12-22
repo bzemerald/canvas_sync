@@ -115,22 +115,29 @@
 }
 
 /* What the pointer lights up (anything with a `hover:` class; a row the pointer chooses: cmdk's,
-   `data-fades`) comes on at once, and goes out with a very short fade (`--fade`) once the pointer
-   has left. Only while the pointer is what's in use (`data-pointing`, lib/pointing.ts): what the
-   keys move changes at once. In `base`, so what has a transition of its own keeps it.
+   `data-fades`) comes on once the pointer has been on it a moment (`--hover-wait`: not what it
+   only passes over), and goes out with a very short fade (`--fade`) once the pointer has left.
+   Only while the pointer is what's in use (`data-pointing`, lib/pointing.ts): what the keys move
+   changes at once, and so does what a press changes (`pressed`: what's clicked is chosen with no
+   wait). In `base`, so what has a transition of its own keeps it.
    `hover:` is under the pointer, or `data-hover`: what the pointer went over too fast to have
    been on is lit so too, to fade like the rest (lib/pointing.ts). */
 @custom-variant hover (&:is(:hover, [data-hover]));
 :root {
-  --fade: 75ms;
+  --fade: 40ms;
+  --hover-wait: 0ms;
 }
 @layer base {
   html[data-pointing] :is([class*="hover:"], [cmdk-item], [data-fades]) {
-    transition: background-color var(--fade) ease-out, color var(--fade) ease-out, border-color var(--fade) ease-out, opacity var(--fade) ease-out;
+    transition: background-color var(--fade) ease-out, color var(--fade) ease-out, border-color var(--fade) ease-out, opacity var(--fade) ease-out, visibility 0s;
   }
   html[data-pointing] :is([class*="hover:"], [cmdk-item], [data-fades]):is(:hover, [data-hover]),
   html[data-pointing] [class*="group"]:is(:hover, [data-hover]) [class*="group-hover"] {
     transition-duration: 0s;
+  }
+  html[data-pointing="moved"] :is([class*="hover:"], [cmdk-item], [data-fades]):is(:hover, [data-hover]),
+  html[data-pointing="moved"] [class*="group"]:is(:hover, [data-hover]) [class*="group-hover"] {
+    transition-delay: var(--hover-wait);
   }
 }
 

@@ -189,7 +189,7 @@ export function NavItem({ icon, title, editor, subtitle, keys, active, count, mu
           {subtitle && <span className="block truncate text-xs text-muted">{subtitle}</span>}
         </span>
         {keys && <span className="shrink-0 text-xs text-muted">{keys}</span>}
-        {!!count && <span className="group-hover:hidden"><Count n={count} label={tn("1 new", "{n} new", { n: count })} /></span>}
+        {!!count && <span className="group-hover:invisible"><Count n={count} label={tn("1 new", "{n} new", { n: count })} /></span>}
       </button>
       {onMenu && (
         <button
@@ -198,7 +198,7 @@ export function NavItem({ icon, title, editor, subtitle, keys, active, count, mu
             const r = e.currentTarget.getBoundingClientRect();
             onMenu(r.left, r.bottom + 2);
           }}
-          className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-1 text-muted group-hover:block hover:bg-line hover:text-fg"
+          className="invisible absolute top-1/2 right-1 -translate-y-1/2 rounded p-1 text-muted group-hover:visible hover:bg-line hover:text-fg"
         >
           <MoreHorizontal className="size-3.5" />
         </button>
