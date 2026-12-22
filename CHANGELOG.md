@@ -29,6 +29,7 @@ new version.
   captions over the video (C). Pointing at the seek bar shows the time there, a picture of
   each video shown as it is then, and (with captions on) what's said then. A recording shows its picture until its video is there.
 - While a recording plays, its transcript follows: the paragraph being said comes up under the video.
+- Closing the window pauses a recording that's playing.
 - A recording's transcript can be searched: what's typed is marked in it, with a way through what's found.
 - Searching a course's tab in its search box marks what's found in what's open, with the way through
   them at the window's bottom right (↩ in the box: the next; its ×: clear the search).

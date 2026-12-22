@@ -2,6 +2,7 @@
 // keeps as two videos), played together. The first is the one heard and followed; the second is
 // silent and keeps up with it (lib/follow.ts). The controls are its own (the system's would take
 // one video full screen), with layouts for two and keys.
+import { TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, LoaderCircle, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX, X } from "lucide-react";
 import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -330,6 +331,13 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     return () => void off.then((f) => f());
   }, [full]);
   useEffect(() => () => leaveRef.current(), []); // (gone elsewhere while full screen)
+  // The window closed: the app goes on without it (lib.rs hides it), and so would what's
+  // playing, heard with nothing to show where from. It stops. (Not for a window only behind
+  // others: a lecture can be listened to.) Listened to as it is: `onCloseRequested` would close the window.
+  useEffect(() => {
+    const off = getCurrentWindow().listen(TauriEvent.WINDOW_CLOSE_REQUESTED, () => main.current?.pause());
+    return () => void off.then((f) => f());
+  }, []);
 
   // Keys, while a recording is open and nothing is being typed.
   const onKey = useRef((_: KeyboardEvent) => {});
