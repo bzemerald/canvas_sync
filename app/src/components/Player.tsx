@@ -3,8 +3,8 @@
 // silent and keeps up with it (lib/follow.ts). The controls are its own (the system's would take
 // one video full screen), with layouts for two and keys.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Columns2, Maximize, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX } from "lucide-react";
-import { type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Captions, Check, Columns2, Maximize, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX } from "lucide-react";
+import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
 import { follow } from "../lib/follow";
@@ -18,12 +18,31 @@ const LAYOUTS: Layout[] = ["side", "inset", "one"];
 const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const STEP = 5; // seconds an arrow key goes; J and L go twice that
 const IDLE = 2500; // ms without the pointer moving until the controls hide, while it plays
+const EDGE = 12, BAR = 56; // px the small video keeps from the player's edges, and from its bottom (the controls)
+
+export type CaptionLine = [number, number, string]; // from, to (seconds in), what's said
+
+/** The line being said at `now` (null: none). */
+function saidAt(lines: CaptionLine[], now: number): string | null {
+  let lo = 0, hi = lines.length - 1, i = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid]![0] <= now) (i = mid, lo = mid + 1);
+    else hi = mid - 1;
+  }
+  const line = lines[i];
+  if (!line) return null;
+  const until = Math.min(Math.max(line[1], line[0] + 1), lines[i + 1]?.[0] ?? Infinity); // (some say no end)
+  return now < until ? line[2] : null;
+}
+const within = (n: number) => Math.max(0, Math.min(1, n));
 
 const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-export function Player({ urls, handle, onTime, onReady, onError }: {
+export function Player({ urls, captions, handle, onTime, onReady, onError }: {
   urls: string[]; // the video's address, then its second's (if it has one)
+  captions: CaptionLine[]; // none: it has none
   handle: RefObject<PlayerHandle | null>;
   onTime: (seconds: number) => void;
   onReady: () => void; // the first can be played from anywhere
@@ -42,6 +61,9 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
   const [rate, setRate] = usePref("recording.rate", 1);
   const [inPage, setInPage] = usePref<Layout>("recording.layout", "inset");
   const [inFull, setInFull] = usePref<Layout>("recording.layout.full", "side");
+  const [inset, setInset] = usePref("recording.inset", { x: 1, y: 1 }); // where the small one is in the large: 0 left / top, 1 right / bottom
+  const [cc, setCc] = usePref("recording.captions", false);
+  const [rates, setRates] = useState(false); // the speeds' menu is open
   const [swapped, setSwapped] = useState(false); // the second is the large one (the left one, the only one)
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true); // the pointer moved lately
@@ -118,6 +140,11 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
     setRate(next);
     say(`${next}×`);
   };
+  const caption = () => {
+    if (!captions.length) return;
+    setCc(!cc);
+    say(cc ? t("Captions off") : t("Captions on"));
+  };
   const nextLayout = () => {
     if (!two) return;
     const next = LAYOUTS[(LAYOUTS.indexOf(layout) + 1) % LAYOUTS.length]!;
@@ -190,6 +217,7 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
       Comma: () => faster(-1), Period: () => faster(1),
       KeyF: () => (full ? leave() : void enter()),
       KeyS: nextLayout,
+      KeyC: caption,
       ...(full ? { Escape: leave } : {}),
     };
     const run = does[e.code];
@@ -212,7 +240,47 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
     sleep.current = window.setTimeout(() => setAwake(false), IDLE);
   };
   useEffect(() => () => clearTimeout(sleep.current), []);
-  const shown = awake || !playing;
+  const shown = awake || !playing || rates;
+
+  // The speeds' menu: closed by a press anywhere else, or Esc.
+  const ratesMenu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!rates) return;
+    const press = (e: Event) => !ratesMenu.current?.contains(e.target as Node) && setRates(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), setRates(false));
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("keydown", key, true);
+    return () => (window.removeEventListener("pointerdown", press, true), window.removeEventListener("keydown", key, true));
+  }, [rates]);
+
+  // The small video: dragged, it goes anywhere in the large one; pressed, they swap.
+  const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
+  const dragged = useRef(false);
+  const smallOne = {
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragged.current = false;
+      drag.current = { x: e.clientX, y: e.clientY, from: inset };
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      const d = drag.current;
+      if (!d || !(e.buttons & 1)) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!dragged.current && Math.hypot(dx, dy) < 4) return;
+      dragged.current = true;
+      const all = host.getBoundingClientRect(), me = e.currentTarget.getBoundingClientRect();
+      const roomX = all.width - 2 * EDGE - me.width, roomY = all.height - EDGE - BAR - me.height;
+      setInset({ x: within(d.from.x + dx / Math.max(1, roomX)), y: within(d.from.y + dy / Math.max(1, roomY)) });
+    },
+    onPointerUp: () => void (drag.current = null),
+    onPointerCancel: () => void (drag.current = null),
+  };
+  const smallAt: CSSProperties = {
+    left: `calc(${EDGE}px + (100% - ${2 * EDGE}px) * ${inset.x})`,
+    top: `calc(${EDGE}px + (100% - ${EDGE + BAR}px) * ${inset.y})`,
+    transform: `translate(${-inset.x * 100}%, ${-inset.y * 100}%)`,
+  };
 
   // The seek bar: press or drag to go there.
   const fraction = (e: PointerEvent<HTMLDivElement>) => {
@@ -233,11 +301,17 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
 
   // Where each video is: [the first's, the second's].
   const big = "absolute inset-0", gone = "invisible absolute inset-0";
-  const small = "absolute right-3 bottom-14 z-10 aspect-video w-[26%] min-w-28 cursor-pointer overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
+  const small = "group/small absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
   const left = "absolute inset-y-0 left-0 w-1/2", right = "absolute inset-y-0 left-1/2 w-1/2";
   const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
   const where = swapped && two ? [b, a] : [a, b];
-  const press = (i: number) => (two && layout === "inset" && (i === 1) !== swapped ? setSwapped(!swapped) : toggle());
+  const isSmall = (i: number) => two && layout === "inset" && (i === 1) !== swapped;
+  const press = (i: number) => {
+    if (!isSmall(i)) return toggle();
+    if (!dragged.current) setSwapped(!swapped); // (dragged: it was moved, not pressed)
+    dragged.current = false;
+  };
+  const said = cc ? saidAt(captions, time) : null;
 
   const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
   const shape = two && inPage === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
@@ -247,8 +321,9 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
     <div data-no-mark data-no-drag onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)}
       className={`relative size-full select-none overflow-hidden bg-black ${shown ? "" : "cursor-none"}`}>
       {urls.slice(0, 2).map((url, i) => (
-        <div key={i} className={where[i]} onClick={() => press(i)} onDoubleClick={() => (full ? leave() : void enter())}
-          title={two && layout === "inset" && (i === 1) !== swapped ? t("Make this the large one") : undefined}>
+        <div key={i} className={where[i]} style={isSmall(i) ? smallAt : undefined} {...(isSmall(i) ? smallOne : {})}
+          onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
+          title={isSmall(i) ? t("Click to swap, drag to move") : undefined}>
           {i === 0 ? (
             <video ref={main} src={url} preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={() => (told(), onReady())} onError={onError}
@@ -258,8 +333,18 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
             <video ref={second} src={url} muted preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={keep} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
           )}
+          {isSmall(i) && (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover/small:opacity-100">
+              <span className="rounded-full bg-black/60 p-2 text-white"><ArrowLeftRight className={full ? "size-6" : "size-4"} /></span>
+            </span>
+          )}
         </div>
       ))}
+      {said && (
+        <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-[8%] transition-[bottom] ${shown ? (full ? "bottom-16" : "bottom-14") : full ? "bottom-8" : "bottom-3"}`}>
+          <span className={`rounded bg-black/75 px-2 py-0.5 text-center text-white ${full ? "text-2xl leading-snug" : "text-sm"}`}>{said}</span>
+        </div>
+      )}
       {flash && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
           <span className="rounded-lg bg-black/60 px-3 py-1.5 text-sm font-medium tabular-nums text-white">{flash}</span>
@@ -288,7 +373,26 @@ export function Player({ urls, handle, onTime, onReady, onError }: {
             onPointerUp={(e) => e.currentTarget.blur()} className="h-1 w-16 accent-white" />
           <span className="ml-2 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
           <span className="flex-1" />
-          <button onClick={() => faster(1)} title={`${t("Speed")} (< >)`} className={`${button} min-w-9 text-xs font-medium tabular-nums`}>{rate}×</button>
+          {captions.length > 0 && (
+            <button onClick={caption} aria-pressed={cc} title={`${t("Captions")} (C)`} className={`${button} ${cc ? "bg-white/20 text-white" : ""}`}>
+              <Captions className="size-4" />
+            </button>
+          )}
+          <div ref={ratesMenu} className="relative">
+            <button onClick={() => setRates(!rates)} aria-haspopup="menu" aria-expanded={rates} title={`${t("Speed")} (< >)`}
+              className={`${button} min-w-9 text-xs font-medium tabular-nums`}>{rate}×</button>
+            {rates && (
+              <div role="menu" style={{ maxHeight: host.clientHeight - 52 }}
+                className="absolute right-0 bottom-full mb-1 overflow-y-auto rounded-lg bg-black/85 py-1 text-xs shadow-lg ring-1 ring-white/15">
+                {RATES.map((r) => (
+                  <button key={r} role="menuitemradio" aria-checked={r === rate} onClick={() => (setRate(r), setRates(false))}
+                    className="flex w-full items-center gap-2 py-1.5 pr-4 pl-2.5 text-left tabular-nums text-white hover:bg-white/15">
+                    <Check className={`size-3.5 ${r === rate ? "" : "invisible"}`} />{r}×
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           {two && (
             <button onClick={nextLayout} title={`${layoutName(layout)} (S)`} className={button}><LayoutIcon className="size-4" /></button>
           )}

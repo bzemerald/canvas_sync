@@ -147,9 +147,9 @@ def routes(b: Backend) -> APIRouter:
         return found
 
     @r.get("/courses/{course_id}/recordings/{entry}/video")
-    async def course_recording_video(course_id: int, entry: str) -> dict[str, list[str]]:
-        """Where a recording's videos are to play now (on Kaltura: asked each time it's opened): its
-        own, then its other streams' (the screen beside the camera)."""
+    async def course_recording_video(course_id: int, entry: str) -> dict[str, Any]:
+        """What playing a recording takes (on Kaltura: asked each time it's opened). `urls`: its
+        video, then its other streams' (the screen beside the camera); `captions`: line by line."""
         account = b.account
         assert account is not None
         with b.engine() as e:
@@ -159,7 +159,7 @@ def routes(b: Backend) -> APIRouter:
             raise HTTPException(404, "not found")
         try:
             async with b.canvas(auth) as client:
-                return {"urls": await kaltura.videos(client, course_id, d.raw["kaltura"]["tool"], entry)}
+                return await kaltura.play(client, course_id, d.raw["kaltura"]["tool"], entry)
         except kaltura.KalturaError as err:
             raise HTTPException(502, err.reason)
 

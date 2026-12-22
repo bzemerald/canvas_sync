@@ -10,9 +10,10 @@ new version.
   a Recordings tab, where a recording plays beside its transcript (a paragraph's time plays from
   there), and what's said in lectures is found by search.
 - A lecture recorded as two videos (the room and the screen) plays both together: side by side,
-  one inside the other (click the small one to swap them), or only one.
+  one inside the other (click the small one to swap them, drag it to move it), or only one.
 - Recordings have the app's own player: full screen, speed, and keys (Space, ← → for 5 seconds,
-  J L for 10, ↑ ↓ and M for the volume, < > for speed, S for the layout, F for full screen).
+  J L for 10, ↑ ↓ and M for the volume, < > for speed, S for the layout, F for full screen), and
+  captions over the video (C).
 - The changelog is in the app: Settings → Version → Changelog.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in

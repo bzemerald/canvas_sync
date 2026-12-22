@@ -149,7 +149,7 @@ def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: Fa
 
 def test_a_recording_plays_as_an_mp4_no_taller_than_720(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     async def video(e, client, transport):
-        return await kaltura.videos(client, 1, TOOL, "1_bbb", transport)
+        return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["urls"]
 
     assert run(synced, fake, kal, video) == ["https://cfvod.kaltura.com/flv-1_bbb-720.mp4"]
     assert kal.launches == 1
@@ -164,9 +164,20 @@ def test_a_recording_with_another_stream_plays_both(synced: Path, fake: FakeCanv
     kal.add_stream("1_raw", of="1_bbb", mp4=False)  # (one that can't be played is left out)
 
     async def video(e, client, transport):
-        return await kaltura.videos(client, 1, TOOL, "1_bbb", transport)
+        return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["urls"]
 
     both = ["https://cfvod.kaltura.com/flv-1_bbb-720.mp4", "https://cfvod.kaltura.com/flv-1_scr-720.mp4"]
     assert run(synced, fake, kal, video) == both
     assert run(synced, fake, kal, video) == both
     assert kal.launches == 1
+
+
+def test_a_recording_plays_with_its_captions_line_by_line(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    async def captions(e, client, transport):
+        return [(await kaltura.play(client, 1, TOOL, x, transport))["captions"] for x in ("1_bbb", "1_ccc")]
+
+    said, none = run(synced, fake, kal, captions)
+    assert said[:2] == [[5.0, 5.0, "Instructor: Today, eigenvalues."], [20.5, 20.5, "They tell you how a matrix stretches."]]
+    assert said[2][2] == "Take a diagonal matrix"  # (their markup is left out)
+    assert none == []  # (no captions yet: it plays without)
+    assert kaltura.lines("1\n00:00:01.000 --> 00:00:03.500\nHello\nthere\n") == [[1.0, 3.5, "Hello there"]]

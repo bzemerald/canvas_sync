@@ -404,10 +404,12 @@ export const edItems = (course: number) => api<ItemSummary[]>(`/courses/${course
 /** One in full. Opening it marks it seen. */
 export const item = (course: number, kind: DocKind, id: string) =>
   api<Item>(`/courses/${course}/items/${kind}/${encodeURIComponent(id)}`);
-/** Where a recording's videos are to play now (asked each time: the addresses don't last): its
- * own, then its second's, if it has one (the screen beside the camera). */
+/** What playing a recording takes (asked each time: the addresses don't last). `urls`: its video,
+ * then its second's, if it has one (the screen beside the camera); `captions`: line by line
+ * ([from, to (seconds in), what's said]; none: it has none). */
+export type RecordingMedia = { urls: string[]; captions: [number, number, string][] };
 export const recordingVideo = (course: number, id: string) =>
-  api<{ urls: string[] }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
+  api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
 export const grades = (course: number) => api<Grades>(`/courses/${course}/grades`);
 /** Mark new files seen: these, and those in these folders ("": all of them). */
 export const markPathsSeen = (files: string[], folders: string[] = []) => post("/seen/paths", { files, folders });

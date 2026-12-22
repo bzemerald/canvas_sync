@@ -972,7 +972,7 @@ function ItemView({ course, kind, id, onLoaded }: {
  * nothing plays until Play. */
 function Recording({ course, it }: { course: number; it: Item }) {
   const player = useRef<PlayerHandle>(null);
-  const [urls, setUrls] = useState<string[] | null>(null);
+  const [media, setMedia] = useState<api.RecordingMedia | null>(null);
   const [failed, setFailed] = useState(false);
   const [saying, setSaying] = useState(-1); // which paragraph, as it plays
   const resume = useRef<number | null>(null); // where it was, when asked for again
@@ -982,7 +982,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
   const ask = () => {
     const mine = ++asked.current;
     api.recordingVideo(course, it.id).then(
-      (v) => mine === asked.current && (setFailed(false), setUrls(v.urls)),
+      (v) => mine === asked.current && (setFailed(false), setMedia(v)),
       () => mine === asked.current && setFailed(true),
     );
   };
@@ -1015,8 +1015,8 @@ function Recording({ course, it }: { course: number; it: Item }) {
             <span>{t("The video can't be played right now.")}</span>
             <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
           </div>
-        ) : urls ? (
-          <Player urls={urls} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
+        ) : media ? (
+          <Player urls={media.urls} captions={media.captions} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
         ) : (
           <div className="aspect-video max-h-[45vh] w-full rounded-lg bg-black" />
         )}

@@ -194,25 +194,31 @@ async def player_ks(s: Session, entry: str) -> str:
     return m[1]
 
 
-def cues(captions: str) -> list[list[Any]]:
-    """Captions (SRT or WebVTT) as a transcript: [seconds in, what's said], a paragraph every half
-    minute or so, where a sentence ends (or a minute in, if none does)."""
-    said: list[tuple[float, str]] = []
-    lines = iter(captions.replace("\r", "").split("\n"))
-    for line in lines:
-        m = re.match(r"\s*((?:\d+:)?\d+:\d+[.,]\d+)\s*-->", line)
+def lines(captions: str) -> list[list[Any]]:
+    """Captions (SRT or WebVTT) as they're shown over the video: [from, to (seconds in), what's said]."""
+    out: list[list[Any]] = []
+    rows = iter(captions.replace("\r", "").split("\n"))
+    for row in rows:
+        m = re.match(r"\s*((?:\d+:)?\d+:\d+[.,]\d+)\s*-->\s*((?:\d+:)?\d+:\d+[.,]\d+)?", row)
         if not m:
             continue
         words = []
-        for text in lines:
+        for text in rows:
             if not text.strip():
                 break
             words.append(text)
         text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", " ".join(words))).split())
         if text:
-            said.append((_seconds(m[1]), text))
+            start = _seconds(m[1])
+            out.append([round(start, 2), round(_seconds(m[2]), 2) if m[2] else round(start, 2), text])
+    return out
+
+
+def cues(captions: str) -> list[list[Any]]:
+    """Captions as a transcript: [seconds in, what's said], a paragraph every half minute or so,
+    where a sentence ends (or a minute in, if none does)."""
     out: list[list[Any]] = []
-    for at, text in said:
+    for at, _, text in lines(captions):
         last = out[-1] if out else None
         if last and (at - last[0] < PARAGRAPH or (at - last[0] < 2 * PARAGRAPH and not re.search(r"[.?!]$", last[1]))):
             last[1] += " " + text
@@ -350,11 +356,12 @@ def _video(flavors: list[dict[str, Any]]) -> dict[str, Any] | None:
     return max(fits, key=lambda f: f.get("height") or 0) if fits else min(mp4, key=lambda f: f.get("height") or 0, default=None)
 
 
-async def videos(client: CanvasClient, course: int, tool: int, entry: str,
-                 transport: httpx.AsyncBaseTransport | None = None) -> list[str]:
-    """Where a recording's videos are to play now (MP4s; the addresses last a while, not for good):
-    its own, then its other streams' (a lecture's screen beside its camera: entries of their own,
-    children of the one the gallery lists), which play along with it."""
+async def play(client: CanvasClient, course: int, tool: int, entry: str,
+               transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
+    """What playing a recording now takes. `urls`: where its videos are (MP4s; the addresses last
+    a while, not for good): its own, then its other streams' (a lecture's screen beside its
+    camera: entries of their own, children of the one the gallery lists), which play along with
+    it. `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs)."""
     key = (client.base_url, course)
 
     async def one(s: Session, ks: str, of: str) -> str:
@@ -380,9 +387,18 @@ async def videos(client: CanvasClient, course: int, tool: int, entry: str,
                 raise g
         return [g for g in got if isinstance(g, str)]
 
-    async def ask(s: Session, ks: str) -> list[str]:
-        main, rest = await asyncio.gather(one(s, ks, entry), others(s, ks))
-        return [main, *rest]
+    async def captions(s: Session, ks: str) -> list[list[Any]]:
+        try:
+            assets = await s.call(ks, "caption_captionAsset", "list", **{"filter[entryIdEqual]": entry})
+            caption = _caption(assets.get("objects") or [])
+            url = caption and await s.call(ks, "caption_captionAsset", "getUrl", id=caption["id"])
+            return lines(await s.page(url)) if isinstance(url, str) else []
+        except (KalturaError, AttributeError, TypeError):
+            return []  # (it plays without them)
+
+    async def ask(s: Session, ks: str) -> dict[str, Any]:
+        main, rest, said = await asyncio.gather(one(s, ks, entry), others(s, ks), captions(s, ks))
+        return {"urls": [main, *rest], "captions": said}
 
     kept = _KS.get(key)
     if kept and time.monotonic() - kept[1] < KS_LASTS:  # (the API needs only the session, not the launch)
