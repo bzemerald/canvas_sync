@@ -28,6 +28,8 @@ new version.
   each video shown as it is then, and (with captions on) what's said then. A recording shows its picture until its video is there.
 - While a recording plays, its transcript follows: the paragraph being said comes up under the video.
 - A recording's transcript can be downloaded, as plain text or as an SRT file with its times.
+- A recording's video can be downloaded, at the quality chosen (each with its size): both videos
+  when they're side by side, else the main one.
 - The changelog is in the app: Settings → Version → Changelog.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in

@@ -66,12 +66,12 @@ export function Spinning({ large = false }: { large?: boolean }) {
   );
 }
 
-export type Rendition = { height: number; url: string };
+export type Rendition = { height: number; url: string; size: number };
 /** Of the qualities a video comes in (the smallest first), the one for the quality chosen: the
  * sharpest no taller, or the smallest there is. */
-const rendition = (of: Rendition[], quality: number) => of.filter((r) => r.height <= quality).at(-1) ?? of[0];
+export const rendition = (of: Rendition[], quality: number) => of.filter((r) => r.height <= quality).at(-1) ?? of[0];
 
-export function Player({ videos, captions, previews, slices, posters, handle, onTime, onReady, onError }: {
+export function Player({ videos, captions, previews, slices, posters, handle, onTime, onReady, onError, onShown }: {
   videos: Rendition[][]; // the video, then its second (if it has one), each in the qualities it comes in
   captions: CaptionLine[]; // none: it has none
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
@@ -80,6 +80,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   handle: RefObject<PlayerHandle | null>;
   onTime: (seconds: number, playing: boolean) => void;
   onReady: () => void; // the first can be played from anywhere
+  onShown?: (videos: number[]) => void; // which are what's watched: both side by side (the left first), else the main one
   onError: () => void; // the first can't be played (its address didn't last)
 }) {
   const main = useRef<HTMLVideoElement>(null);
@@ -114,6 +115,9 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     v.muted = muted;
     v.defaultPlaybackRate = v.playbackRate = rate; // (a new address would go back to the default)
   }, [volume, muted, rate, urls]);
+
+  const watched = !two ? "0" : layout === "side" ? (swapped ? "1,0" : "0,1") : swapped ? "1" : "0";
+  useEffect(() => onShown?.(watched.split(",").map(Number)), [watched]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The previews are loaded ahead, so they're there when the bar is pointed at. Kaltura makes one
   // the first time it's asked for, which can take longer than it waits: asked again, a few times.

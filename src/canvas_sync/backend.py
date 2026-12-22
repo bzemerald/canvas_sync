@@ -99,6 +99,7 @@ class Backend:
         self.busy = 0  # requests being answered that use the sync folder: a move waits for them
         self.counting = threading.Lock()
         self.tasks: set[asyncio.Task[Any]] = set()
+        self.downloads: dict[str, Any] = {}  # recordings' videos on their way to files (kaltura.Download), by id
 
     # -- every request ------------------------------------------------------------------------
 

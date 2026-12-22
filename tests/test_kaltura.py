@@ -152,7 +152,7 @@ def test_a_recording_plays_in_the_qualities_it_comes_in(synced: Path, fake: Fake
         return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["videos"]
 
     # MP4s, the smallest first; not the original (a .mov here).
-    mine = [{"height": h, "url": f"https://cfvod.kaltura.com/flv-1_bbb-{h}.mp4"} for h in (360, 720, 1080)]
+    mine = [{"height": h, "url": f"https://cfvod.kaltura.com/flv-1_bbb-{h}.mp4", "size": 0} for h in (360, 720, 1080)]
     assert run(synced, fake, kal, videos) == [mine]
     assert kal.launches == 1
     assert run(synced, fake, kal, videos) == [mine]  # (the player's session is used again for a while)
@@ -239,3 +239,32 @@ def test_the_app_writes_a_transcript_where_its_told(synced: Path, fake: FakeCanv
         assert api.post("/api/courses/1/recordings/1_bbb/transcript", json={"path": str(tmp_path / "x.sh"), "format": "txt"}).status_code == 400
         assert api.post("/api/courses/1/recordings/1_bbb/transcript", json={"path": str(tmp_path / "no" / "x.txt"), "format": "txt"}).status_code == 400
         assert api.post("/api/courses/1/recordings/1_ccc/transcript", json={"path": str(tmp_path / "x.txt"), "format": "txt"}).status_code == 404
+
+
+def test_a_recording_downloads_to_files_or_leaves_nothing(synced: Path, fake: FakeCanvas, kal: FakeKaltura, tmp_path: Path):
+    kal.add_stream("1_scr", of="1_bbb")
+    paths = [tmp_path / "Lecture 2.mp4", tmp_path / "Lecture 2 (2).mp4"]
+
+    def fetch(job: kaltura.Download, height: int = 540):
+        async def work(e, client, transport):
+            await kaltura.download(client, 1, TOOL, "1_bbb", height, [0, 1], job, transport)
+        run(synced, fake, kal, work)
+
+    # Both videos, each the sharpest no taller than asked for.
+    job = kaltura.Download([str(p) for p in paths])
+    fetch(job)
+    assert job.state == "done" and job.done == sum(p.stat().st_size for p in paths) > 0
+    assert paths[0].read_bytes().startswith(b"video /flv-1_bbb-360.mp4") and paths[1].read_bytes().startswith(b"video /flv-1_scr-360.mp4")
+    assert not list(tmp_path.glob("*.part"))
+
+    # Given up: nothing is left of it.
+    for p in paths:
+        p.unlink()
+    job = kaltura.Download([str(p) for p in paths], stop=True)
+    fetch(job)
+    assert job.state == "stopped" and not list(tmp_path.glob("Lecture 2*"))
+
+    # Gone wrong (nowhere to write): it says so.
+    job = kaltura.Download([str(tmp_path / "no" / "x.mp4")])
+    fetch(job)
+    assert job.state == "failed" and job.error

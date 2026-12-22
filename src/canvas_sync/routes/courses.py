@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,12 @@ class ChoiceRequest(BaseModel):
 class TranscriptRequest(BaseModel):
     path: str  # where to write it: a file, anywhere you chose
     format: str  # txt (its paragraphs) or srt (its captions, with their times)
+
+
+class DownloadRequest(BaseModel):
+    path: str  # where to put it: an .mp4, anywhere you chose (the other stream's goes beside it, " (2)")
+    height: int  # the quality
+    videos: list[int] = [0]  # which: 0 the recording's own, 1 its other stream
 
 
 class SeenRequest(BaseModel):
@@ -200,6 +207,47 @@ def routes(b: Backend) -> APIRouter:
         except OSError as err:
             raise HTTPException(400, str(err))
         return {"path": str(to)}
+
+    @r.post("/courses/{course_id}/recordings/{entry}/download")
+    async def course_recording_download(course_id: int, entry: str, req: DownloadRequest) -> dict[str, Any]:
+        """Start fetching a recording's videos to files; `GET /downloads/<id>` says how far it is."""
+        account = b.account
+        assert account is not None
+        with b.engine() as e:
+            d = e.state.document(course_id, "recording", entry)
+        auth = account.auth()
+        to = Path(req.path)
+        if d is None or auth is None:
+            raise HTTPException(404, "not found")
+        if not to.is_absolute() or to.suffix.lower() != ".mp4" or not to.parent.is_dir() or not req.videos or set(req.videos) - {0, 1}:
+            raise HTTPException(400, "can't write there")
+        paths = [to, *(to.with_name(f"{to.stem} ({i + 2}){to.suffix}") for i in range(len(req.videos) - 1))]
+        job = kaltura.Download([str(p) for p in paths])
+        key = uuid.uuid4().hex
+        b.downloads[key] = job
+
+        async def run() -> None:
+            async with b.canvas(auth) as client:
+                await kaltura.download(client, course_id, d.raw["kaltura"]["tool"], entry, req.height, req.videos, job)
+
+        b.spawn(run())
+        return {"id": key, "paths": job.paths}
+
+    @r.get("/downloads/{key}")
+    def download_state(key: str) -> dict[str, Any]:
+        job = b.downloads.get(key)
+        if job is None:
+            raise HTTPException(404, "not found")
+        if job.state != "running":
+            b.downloads.pop(key, None)  # (told once it's over, it's forgotten)
+        return {"state": job.state, "done": job.done, "total": job.total, "error": job.error, "paths": job.paths}
+
+    @r.delete("/downloads/{key}")
+    def download_stop(key: str) -> dict[str, bool]:
+        job = b.downloads.get(key)
+        if job is not None:
+            job.stop = True
+        return {"ok": True}
 
     @r.get("/courses/{course_id}/grades")
     def course_grades(course_id: int) -> dict[str, Any]:

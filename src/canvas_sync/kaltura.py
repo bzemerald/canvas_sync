@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -409,8 +410,8 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
                transport: httpx.AsyncBaseTransport | None = None) -> dict[str, Any]:
     """What playing a recording now takes. `videos`: its own, then its other streams' (a lecture's
     screen beside its camera: entries of their own, children of the one the gallery lists), which
-    play along with it; each as the qualities it comes in, [{height, url}] from the smallest (MP4s;
-    the addresses last a while, not for good). `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs).
+    play along with it; each as the qualities it comes in, [{height, url, size (bytes; 0: not
+    said)}] from the smallest (MP4s; the addresses last a while, not for good). `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs).
     `previews`: for each of `videos`, an image of SLICES pictures of it from start to end, side by
     side (None: it has none), for the seek bar; `slices`: how many. `posters`: for each of `videos`,
     the picture in its place until it's there (`poster`)."""
@@ -427,7 +428,7 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
         urls = await asyncio.gather(*(s.call(ks, "flavorAsset", "getUrl", id=f["id"]) for f in found))
         if not all(isinstance(u, str) for u in urls):
             raise KalturaError(CHANGED)
-        return [{"height": f["height"], "url": u} for f, u in zip(found, urls)]
+        return [{"height": f["height"], "url": u, "size": int(f.get("sizeInBytes") or (f.get("size") or 0) * 1024)} for f, u in zip(found, urls)]
 
     async def others(s: Session, ks: str) -> list[tuple[list[dict[str, Any]], str | None]]:
         """The other streams' (and their previews), those that can be played (what goes wrong with
@@ -480,3 +481,55 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
         return await ask(s, ks)
     finally:
         await s.http.aclose()
+
+
+@dataclass
+class Download:
+    """A recording's videos on their way to files. `stop`: set to give it up."""
+
+    paths: list[str]  # where they're going, one for each video
+    total: int = 0  # bytes in all (0: not known yet)
+    done: int = 0
+    state: str = "running"  # then done, failed or stopped
+    error: str | None = None
+    stop: bool = False
+
+
+def rendition(video: list[dict[str, Any]], height: int) -> dict[str, Any]:
+    """Of the qualities a video comes in (the smallest first), the one for the height asked for:
+    the sharpest no taller, or the smallest there is. (As the player chooses.)"""
+    return next((r for r in reversed(video) if r["height"] <= height), video[0])
+
+
+async def download(client: CanvasClient, course: int, tool: int, entry: str, height: int, which: list[int], job: Download,
+                   transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """Fetch a recording's videos (`which` of them: 0 its own, 1 its other stream) at a quality
+    to `job.paths`, saying in `job` how far it is. Each is written beside where it's going and
+    put there when it's whole; given up or gone wrong, nothing of it is left."""
+    made: list[Path] = []
+    part: Path | None = None
+    try:
+        videos = (await play(client, course, tool, entry, transport))["videos"]
+        picked = [rendition(videos[i], height) for i in which]
+        job.total = sum(r["size"] for r in picked)
+        async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(60, connect=15),
+                                     follow_redirects=True, transport=transport) as http:
+            for r, to in zip(picked, map(Path, job.paths)):
+                part = to.with_name(to.name + ".part")
+                async with http.stream("GET", r["url"]) as resp:
+                    resp.raise_for_status()
+                    with part.open("wb") as f:
+                        async for chunk in resp.aiter_bytes(1 << 16):
+                            if job.stop:
+                                raise asyncio.CancelledError
+                            f.write(chunk)
+                            job.done += len(chunk)
+                part.replace(to)
+                made.append(to)
+                part = None
+        job.state = "done"
+    except (KalturaError, httpx.HTTPError, OSError, IndexError, KeyError, asyncio.CancelledError) as err:
+        job.state = "stopped" if job.stop else "failed"
+        job.error = None if job.stop else (err.reason if isinstance(err, KalturaError) else str(err) or type(err).__name__)
+        for p in [*made, *([part] if part else [])]:
+            p.unlink(missing_ok=True)

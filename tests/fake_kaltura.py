@@ -57,6 +57,8 @@ class FakeKaltura:
         form = {k: v[0] for k, v in parse_qs(req.content.decode()).items()}
         if host == "cdn.kaltura.test":
             return httpx.Response(200, text=next(e["captions"] for e in self.entries if e["id"] == path.rsplit("/", 1)[-1]))
+        if host == "cfvod.kaltura.com" and path.endswith(".mp4"):
+            return httpx.Response(200, content=f"video {path}".encode() * 1000)
         if host == "www.kaltura.com":
             return httpx.Response(200, json=self.api(path, form))
         if path == "/hosted/index/oidc-init":

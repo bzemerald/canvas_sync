@@ -409,7 +409,7 @@ export const item = (course: number, kind: DocKind, id: string) =>
  * then its second's, if it has one (the screen beside the camera); `captions`: line by line
  * ([from, to (seconds in), what's said]; none: it has none); `previews`: for the seek bar. */
 export type RecordingMedia = {
-  videos: { height: number; url: string }[][]; // each in the qualities it comes in, the smallest first
+  videos: { height: number; url: string; size: number }[][]; // each in the qualities it comes in, the smallest first (size: bytes; 0: not said)
   captions: [number, number, string][];
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
@@ -417,6 +417,14 @@ export type RecordingMedia = {
 };
 export const recordingVideo = (course: number, id: string) =>
   api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
+/** A recording's videos on their way to files. */
+export type DownloadState = { state: "running" | "done" | "failed" | "stopped"; done: number; total: number; error: string | null; paths: string[] };
+/** Start fetching a recording's videos (`videos`: 0 its own, 1 its other stream) at a quality to
+ * the file you chose (the second goes beside it, " (2)"). */
+export const downloadRecording = (course: number, id: string, path: string, height: number, videos: number[]) =>
+  post<{ id: string; paths: string[] }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/download`, { path, height, videos });
+export const downloadState = (id: string) => api<DownloadState>(`/downloads/${id}`);
+export const stopDownload = (id: string) => api<{ ok: boolean }>(`/downloads/${id}`, { method: "DELETE" });
 /** Write a recording's transcript to a file you chose: as text, or as SRT (with its times). */
 export const saveTranscript = (course: number, id: string, path: string, format: "txt" | "srt") =>
   post<{ path: string }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/transcript`, { path, format });

@@ -24,7 +24,8 @@ import { FileIcon } from "./FileIcon";
 import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
 import { usePlace, usePlaceDrag } from "./Place";
-import { Player, type PlayerHandle, Spinning } from "./Player";
+import { Player, type PlayerHandle, Spinning, rendition } from "./Player";
+import { formatSize } from "./FileBrowser";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
@@ -1114,13 +1115,49 @@ function Recording({ course, it }: { course: number; it: Item }) {
     const id = setTimeout(() => setNote(""), 4000);
     return () => clearTimeout(id);
   }, [note]);
-  const download = async (format: "txt" | "srt") => {
-    // "[Dec 1] ELENG 64, LEC 001 (Fall 2026)": when it was, then what it's called (without what a file's name can't have).
+  // "[Dec 1] ELENG 64, LEC 001 (Fall 2026)": when it was, then what it's called (without what a file's name can't have).
+  const fileName = () => {
     const when = it.date ? `[${new Date(it.date).toLocaleDateString(locale, { month: "short", day: "numeric" })}] ` : "";
-    const name = `${when}${it.title}`.replace(/[/\\:]/g, "-");
-    const path = await save({ defaultPath: `${name}.${format}`, filters: [{ name: format === "txt" ? t("Plain text") : t("Captions (SRT)"), extensions: [format] }] }).catch(() => null);
+    return `${when}${it.title}`.replace(/[/\\:]/g, "-");
+  };
+  const download = async (format: "txt" | "srt") => {
+    const path = await save({ defaultPath: `${fileName()}.${format}`, filters: [{ name: format === "txt" ? t("Plain text") : t("Captions (SRT)"), extensions: [format] }] }).catch(() => null);
     if (!path) return;
     api.saveTranscript(course, it.id, path, format).then(() => setNote(t("Saved")), () => setNote(t("Couldn't save the transcript")));
+  };
+  // Download video: a menu of the qualities, each with how big it is, then where to keep it.
+  // What's watched is what's fetched: both videos when they're side by side, else the main one.
+  const [watched, setWatched] = useState<number[]>([0]);
+  const [fetching, setFetching] = useState<{ id: string; done: number; total: number } | null>(null);
+  const fetchVideo = async (height: number) => {
+    const path = await save({ defaultPath: `${fileName()}.mp4`, filters: [{ name: t("Video"), extensions: ["mp4"] }] }).catch(() => null);
+    if (!path) return;
+    try {
+      const { id } = await api.downloadRecording(course, it.id, path, height, watched);
+      setFetching({ id, done: 0, total: 0 });
+    } catch {
+      setNote(t("Couldn't download the video"));
+    }
+  };
+  useEffect(() => {
+    if (!fetching) return;
+    const timer = setTimeout(() => {
+      api.downloadState(fetching.id).then((s) => {
+        if (s.state === "running") return setFetching({ id: fetching.id, done: s.done, total: s.total });
+        setFetching(null);
+        setNote(s.state === "done" ? t("Saved") : s.state === "stopped" ? "" : t("Couldn't download the video"));
+      }, () => (setFetching(null), setNote(t("Couldn't download the video"))));
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [fetching]);
+  const chooseQuality = (e: React.MouseEvent) => {
+    const mine = (media?.videos ?? []).filter((_, i) => watched.includes(i));
+    if (!mine[0]) return;
+    const at = e.currentTarget.getBoundingClientRect();
+    things.menu([...mine[0]].reverse().map((r) => {
+      const size = mine.reduce((all, v) => all + (rendition(v, r.height)?.size ?? 0), 0);
+      return { label: [`${r.height}p`, size > 0 && formatSize(size), mine.length > 1 && t("both videos")].filter(Boolean).join(" · "), onSelect: () => void fetchVideo(r.height) };
+    }), at.left, at.bottom + 4);
   };
   const chooseFormat = (e: React.MouseEvent) => {
     const at = e.currentTarget.getBoundingClientRect();
@@ -1139,7 +1176,8 @@ function Recording({ course, it }: { course: number; it: Item }) {
           </div>
         ) : media ? (
           <Player videos={media.videos} captions={media.captions} previews={media.previews} slices={media.slices}
-            posters={media.posters.map((p, i) => p ?? (i === 0 ? it.poster : null) ?? null)} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
+            posters={media.posters.map((p, i) => p ?? (i === 0 ? it.poster : null) ?? null)} handle={player} onTime={onTime} onReady={onReady} onError={onError}
+            onShown={setWatched} />
         ) : (
           <div className="relative aspect-video max-h-[45vh] w-full overflow-hidden rounded-lg bg-black">
             {it.poster && <img src={it.poster} alt="" draggable={false} className="size-full object-contain" />}
@@ -1153,7 +1191,14 @@ function Recording({ course, it }: { course: number; it: Item }) {
           )}
           <span className="flex-1" />
           {note && <span className="px-2 text-xs text-muted">{note}</span>}
-          <button className={tool}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
+          {fetching ? (
+            <span className="flex items-center gap-1 pl-2 text-xs text-fg-soft">
+              <span className="tabular-nums">{t("Downloading")} {fetching.total ? `${Math.floor((fetching.done / fetching.total) * 100)}%` : "…"}</span>
+              <button onClick={() => void api.stopDownload(fetching.id)} title={t("Stop")} aria-label={t("Stop")} className="rounded p-1 hover:bg-chip"><X className="size-3.5" /></button>
+            </span>
+          ) : (
+            <button onClick={chooseQuality} disabled={!media} className={`${tool} disabled:opacity-50`}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
+          )}
           {cues.length > 0 && (
             <button onClick={chooseFormat} className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
           )}
