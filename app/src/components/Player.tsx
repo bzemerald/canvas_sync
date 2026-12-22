@@ -37,6 +37,19 @@ function saidAt(lines: CaptionLine[], now: number): string | null {
 }
 const within = (n: number) => Math.max(0, Math.min(1, n));
 
+// Going from one layout to another, and into and out of full screen, is shown: things grow and
+// shrink to where they'll be, as a window does going full screen.
+const MOVE = { duration: 320, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+type Box = { left: number; top: number; width: number; height: number };
+const boxOf = (r: Box) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+const WINDOW = { left: "0px", top: "0px", width: "100vw", height: "100vh" };
+/** Where a picture of that shape (width to height) is, in the place it's fitted into. */
+function fitted(place: Box, ratio: number): Box {
+  const width = Math.min(place.width, place.height * ratio), height = width / ratio;
+  return { left: place.left + (place.width - width) / 2, top: place.top + (place.height - height) / 2, width, height };
+}
+
 const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
@@ -168,29 +181,51 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
   // moved, so the videos stay the ones playing.
   const slot = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement("div"));
+  const wasFull = useRef(false);
   useLayoutEffect(() => {
-    host.className = full ? "fixed inset-0 z-[100]" : "absolute inset-0";
+    const from = full && !wasFull.current && !still() ? slot.current?.getBoundingClientRect() : null;
+    wasFull.current = full;
+    host.className = full ? "fixed inset-0 z-[100] overflow-hidden" : "absolute inset-0";
     (full ? document.body : slot.current)?.appendChild(host);
+    if (from) host.animate([{ ...boxOf(from), borderRadius: "8px" }, { ...WINDOW, borderRadius: "0px" }], MOVE); // (out of its place on the page)
   }, [full, host]);
   useEffect(() => () => host.remove(), [host]);
   const ours = useRef(false); // the window went full screen for this
-  const leave = () => {
+  const quit = () => {
     setFull(false);
     if (ours.current) void getCurrentWindow().setFullscreen(false).catch(() => {});
     ours.current = false;
+  };
+  const leaving = useRef(false);
+  const leave = () => {
+    // Back into its place on the page first, then the window out of full screen.
+    const to = slot.current?.getBoundingClientRect();
+    if (leaving.current) return;
+    if (!full || !to || still()) return quit();
+    leaving.current = true;
+    const shrink = host.animate([{ ...WINDOW, borderRadius: "0px" }, { ...boxOf(to), borderRadius: "8px" }], MOVE);
+    shrink.onfinish = shrink.oncancel = () => ((leaving.current = false), quit());
   };
   const enter = async () => {
     const w = getCurrentWindow();
     try {
       if (!(await w.isFullscreen())) {
+        const resized = new Promise<void>((done) => {
+          window.addEventListener("resize", () => done(), { once: true });
+          setTimeout(done, 400);
+        });
         await w.setFullscreen(true);
         ours.current = true;
+        await resized; // (so the player grows from where the page has it in the larger window)
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        await frame(); // (and once the window is drawing again: it isn't while it's on its way)
+        await frame();
       }
     } catch { /* over the window as it is, then */ }
     setFull(true);
   };
-  const leaveRef = useRef(leave);
-  leaveRef.current = leave;
+  const leaveRef = useRef(quit);
+  leaveRef.current = quit;
   useEffect(() => {
     if (!full) return;
     // The window left full screen by itself (its green button, the menu): so does the player.
@@ -307,6 +342,31 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
   const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
   const where = swapped && two ? [b, a] : [a, b];
   const isSmall = (i: number) => two && layout === "inset" && (i === 1) !== swapped;
+  // A change of layout: each video goes from where its picture was to where it is now.
+  const places = useRef<(HTMLDivElement | null)[]>([]);
+  const before = useRef<{ key: string; boxes: (Box | null)[]; roles: (string | undefined)[] } | null>(null);
+  useLayoutEffect(() => {
+    const key = `${layout} ${swapped} ${two}`, was = before.current;
+    const changed = !!was && was.key !== key.concat(` ${full}`) && was.key.endsWith(` ${full}`) && !still();
+    if (changed) for (const el of places.current) el?.getAnimations().forEach((a) => a.cancel());
+    const boxes = places.current.map((el) => el?.getBoundingClientRect() ?? null);
+    if (changed) places.current.forEach((el, i) => {
+      const from = was.boxes[i], to = boxes[i];
+      if (!el || !from || !to || where[i] === gone) return;
+      if (was.roles[i] === gone) return void el.animate([{ opacity: 0 }, { opacity: 1 }], MOVE); // (it wasn't shown)
+      const a = fitted(from, ratios[i]!), b = fitted(to, ratios[i]!);
+      const own = new DOMMatrix(getComputedStyle(el).transform); // (the small one's, which puts it where it was dragged)
+      const scale = a.width / b.width;
+      const dx = a.left - (to.left - own.m41) - scale * (b.left - to.left + own.m41);
+      const dy = a.top - (to.top - own.m42) - scale * (b.top - to.top + own.m42);
+      const rest = `translate(${own.m41}px, ${own.m42}px)`;
+      el.animate([
+        { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${scale}) ${rest}` },
+        { transformOrigin: "0 0", transform: rest },
+      ], MOVE);
+    });
+    before.current = { key: `${key} ${full}`, boxes, roles: [...where] };
+  });
   const press = (i: number) => {
     if (!isSmall(i)) return toggle();
     if (!dragged.current) setSwapped(!swapped); // (dragged: it was moved, not pressed)
@@ -344,7 +404,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
     <div data-no-mark data-no-drag onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)}
       className={`relative size-full select-none overflow-hidden bg-black ${shown ? "" : "cursor-none"}`}>
       {urls.slice(0, 2).map((url, i) => (
-        <div key={i} className={where[i]} style={isSmall(i) ? smallAt : undefined} {...(isSmall(i) ? smallOne : {})}
+        <div key={i} ref={(el) => void (places.current[i] = el)} className={where[i]} style={isSmall(i) ? smallAt : undefined} {...(isSmall(i) ? smallOne : {})}
           onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
           title={isSmall(i) ? t("Click to swap, drag to move") : undefined}>
           {i === 0 ? (
