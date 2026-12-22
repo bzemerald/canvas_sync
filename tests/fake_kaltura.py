@@ -26,6 +26,7 @@ def srt(*lines: tuple[str, str]) -> str:
 class FakeKaltura:
     def __init__(self) -> None:
         self.entries: list[dict] = []  # newest first, as the gallery lists them
+        self.streams: list[dict] = []  # recordings' other streams: {id, of (the recording), mp4}
         self.calls: list[str] = []  # the API's, as service.action:entry
         self.cookies: list[str] = []  # every Cookie header sent to Kaltura
         self.launches = 0
@@ -33,6 +34,10 @@ class FakeKaltura:
 
     def add(self, entry: str, title: str, duration: str = "50:00", captions: str | None = None, made: int = 1_790_000_000) -> None:
         self.entries.insert(0, {"id": entry, "title": title, "duration": duration, "captions": captions, "made": made})
+
+    def add_stream(self, entry: str, of: str, mp4: bool = True) -> None:
+        """Another stream of a recording (its screen, say): an entry of its own, which no gallery lists."""
+        self.streams.append({"id": entry, "of": of, "mp4": mp4})
 
     def canvas(self, req: httpx.Request) -> httpx.Response | None:
         """The pages of Canvas a launch goes through, for a browser signed in (None: not one of them)."""
@@ -77,11 +82,16 @@ class FakeKaltura:
 
     def api(self, path: str, form: dict[str, str]) -> object:
         _, service, _, action = path.removeprefix("/api_v3/").split("/")
-        entry = form.get("entryId") or form.get("filter[entryIdEqual]") or (form.get("id") or "").removeprefix("cap-").removeprefix("flv-").split("-")[0]
+        entry = form.get("entryId") or form.get("filter[entryIdEqual]") or form.get("filter[parentEntryIdEqual]") or (form.get("id") or "").removeprefix("cap-").removeprefix("flv-").split("-")[0]
         self.calls.append(f"{service}.{action}:{entry}")
         if form.get("ks") != KS:
             return {"objectType": "KalturaAPIException", "code": "INVALID_KS", "message": "Invalid KS"}
-        e = next(x for x in self.entries if x["id"] == entry)
+        if f"{service}.{action}" == "baseEntry.list":
+            return {"objects": [{"id": x["id"], "parentEntryId": entry} for x in self.streams if x["of"] == entry]}
+        stream = next((x for x in self.streams if x["id"] == entry), None)
+        if stream and f"{service}.{action}" == "flavorAsset.list" and not stream["mp4"]:
+            return {"objects": [{"id": f"flv-{entry}-0", "status": 2, "fileExt": "mov", "height": 1080, "isOriginal": True}]}
+        e = stream or next(x for x in self.entries if x["id"] == entry)
         match f"{service}.{action}":
             case "baseEntry.get":
                 return {"id": entry, "name": e["title"], "createdAt": e["made"], "duration": 3000}

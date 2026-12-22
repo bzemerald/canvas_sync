@@ -350,13 +350,15 @@ def _video(flavors: list[dict[str, Any]]) -> dict[str, Any] | None:
     return max(fits, key=lambda f: f.get("height") or 0) if fits else min(mp4, key=lambda f: f.get("height") or 0, default=None)
 
 
-async def video_url(client: CanvasClient, course: int, tool: int, entry: str,
-                    transport: httpx.AsyncBaseTransport | None = None) -> str:
-    """Where a recording's video is to play now (an MP4; the address lasts a while, not for good)."""
+async def videos(client: CanvasClient, course: int, tool: int, entry: str,
+                 transport: httpx.AsyncBaseTransport | None = None) -> list[str]:
+    """Where a recording's videos are to play now (MP4s; the addresses last a while, not for good):
+    its own, then its other streams' (a lecture's screen beside its camera: entries of their own,
+    children of the one the gallery lists), which play along with it."""
     key = (client.base_url, course)
 
-    async def ask(s: Session, ks: str) -> str:
-        flavors = await s.call(ks, "flavorAsset", "list", **{"filter[entryIdEqual]": entry})
+    async def one(s: Session, ks: str, of: str) -> str:
+        flavors = await s.call(ks, "flavorAsset", "list", **{"filter[entryIdEqual]": of})
         flavor = _video(flavors.get("objects") or [])
         if flavor is None:
             raise KalturaError("no video")
@@ -364,6 +366,23 @@ async def video_url(client: CanvasClient, course: int, tool: int, entry: str,
         if not isinstance(url, str):
             raise KalturaError(CHANGED)
         return url
+
+    async def others(s: Session, ks: str) -> list[str]:
+        """The other streams', those that can be played (what goes wrong with them isn't the recording's)."""
+        try:
+            found = await s.call(ks, "baseEntry", "list", **{"filter[parentEntryIdEqual]": entry})
+            ids = [x["id"] for x in (found.get("objects") or []) if x.get("id") and x["id"] != entry]
+        except (KalturaError, AttributeError, TypeError):
+            return []
+        got = await asyncio.gather(*(one(s, ks, i) for i in ids), return_exceptions=True)
+        for g in got:
+            if isinstance(g, BaseException) and not isinstance(g, KalturaError):
+                raise g
+        return [g for g in got if isinstance(g, str)]
+
+    async def ask(s: Session, ks: str) -> list[str]:
+        main, rest = await asyncio.gather(one(s, ks, entry), others(s, ks))
+        return [main, *rest]
 
     kept = _KS.get(key)
     if kept and time.monotonic() - kept[1] < KS_LASTS:  # (the API needs only the session, not the launch)

@@ -82,6 +82,8 @@ without the Canvas website or Finder.
     drawn with: `src/components/Sidebar.tsx` (Pinned's list, terms, rows, the sync status),
     `Toolbar.tsx` (breadcrumb, search box), `Notice.tsx`, `Results.tsx` (a smart folder's).
   - `src/components/CourseView.tsx`: tabs, readers, modules, grades.
+  - `src/components/Player.tsx`: a recording's player: its video, or its two (camera and screen)
+    played together, the second kept with the first (`src/lib/follow.ts`); its own controls, keys.
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).

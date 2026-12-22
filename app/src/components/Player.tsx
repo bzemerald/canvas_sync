@@ -1,0 +1,302 @@
+// A recording's player: its video, or its two (a lecture's camera and its screen, which Kaltura
+// keeps as two videos), played together. The first is the one heard and followed; the second is
+// silent and keeps up with it (lib/follow.ts). The controls are its own (the system's would take
+// one video full screen), with layouts for two and keys.
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Columns2, Maximize, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX } from "lucide-react";
+import { type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { clock } from "../lib/dates";
+import { follow } from "../lib/follow";
+import { t } from "../lib/i18n";
+import { usePref } from "../lib/prefs";
+
+export type PlayerHandle = { playFrom(seconds: number): void; time(): number };
+
+type Layout = "side" | "inset" | "one"; // two videos: side by side, one in a corner of the other, only one
+const LAYOUTS: Layout[] = ["side", "inset", "one"];
+const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
+const STEP = 5; // seconds an arrow key goes; J and L go twice that
+const IDLE = 2500; // ms without the pointer moving until the controls hide, while it plays
+
+const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
+const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
+export function Player({ urls, handle, onTime, onReady, onError }: {
+  urls: string[]; // the video's address, then its second's (if it has one)
+  handle: RefObject<PlayerHandle | null>;
+  onTime: (seconds: number) => void;
+  onReady: () => void; // the first can be played from anywhere
+  onError: () => void; // the first can't be played (its address didn't last)
+}) {
+  const main = useRef<HTMLVideoElement>(null);
+  const second = useRef<HTMLVideoElement>(null);
+  const [lost, setLost] = useState<string | null>(null); // the second's address, if it wouldn't play
+  const two = urls.length > 1 && lost !== urls[1];
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [length, setLength] = useState(0);
+  const [loaded, setLoaded] = useState(0); // how far it's buffered, from where it is
+  const [volume, setVolume] = usePref("recording.volume", 1);
+  const [muted, setMuted] = usePref("recording.muted", false);
+  const [rate, setRate] = usePref("recording.rate", 1);
+  const [inPage, setInPage] = usePref<Layout>("recording.layout", "inset");
+  const [inFull, setInFull] = usePref<Layout>("recording.layout.full", "side");
+  const [swapped, setSwapped] = useState(false); // the second is the large one (the left one, the only one)
+  const [full, setFull] = useState(false);
+  const [awake, setAwake] = useState(true); // the pointer moved lately
+  const [flash, setFlash] = useState(""); // what a key just did
+  const [hover, setHover] = useState<{ x: number; at: number } | null>(null); // over the seek bar
+  const layout = full ? inFull : inPage;
+  const setLayout = full ? setInFull : setInPage;
+
+  useEffect(() => {
+    const v = main.current;
+    if (!v) return;
+    v.volume = volume;
+    v.muted = muted;
+    v.defaultPlaybackRate = v.playbackRate = rate; // (a new address would go back to the default)
+  }, [volume, muted, rate, urls]);
+
+  // The second, kept with the first: whenever the first says anything of itself.
+  const keep = () => {
+    const m = main.current, s = second.current;
+    if (!m || !s || !two || s.seeking || s.readyState < 1) return;
+    const at = Math.min(m.currentTime, (s.duration || Infinity) - 0.25); // (it may be a moment shorter)
+    const going = !m.paused && !m.ended && m.readyState >= 3 && at === m.currentTime;
+    const to = follow(at, s.currentTime, m.playbackRate, going);
+    if (to.seek !== null) s.currentTime = to.seek;
+    if (s.playbackRate !== to.rate) s.playbackRate = to.rate;
+    if (going && s.paused) void s.play().catch(() => {});
+    else if (!going && !s.paused) s.pause();
+  };
+  const told = () => {
+    const m = main.current;
+    if (!m) return;
+    setPlaying(!m.paused && !m.ended);
+    setTime(m.currentTime);
+    setLength(Number.isFinite(m.duration) ? m.duration : 0);
+    let end = m.currentTime;
+    for (let i = 0; i < m.buffered.length; i++) if (m.buffered.start(i) <= m.currentTime + 0.5 && m.buffered.end(i) > end) end = m.buffered.end(i);
+    setLoaded(end);
+    onTime(m.currentTime);
+    keep();
+  };
+
+  const say = (text: string) => setFlash(text);
+  useEffect(() => {
+    if (!flash) return;
+    const id = setTimeout(() => setFlash(""), 700);
+    return () => clearTimeout(id);
+  }, [flash]);
+
+  const toggle = () => {
+    const m = main.current;
+    if (!m) return;
+    if (m.paused) void m.play().catch(() => {});
+    else m.pause();
+  };
+  const seek = (to: number) => {
+    const m = main.current;
+    if (!m) return;
+    m.currentTime = Math.max(0, Math.min(to, (Number.isFinite(m.duration) ? m.duration : to) - 0.1));
+    setTime(m.currentTime);
+  };
+  const skip = (by: number) => {
+    seek((main.current?.currentTime ?? 0) + by);
+    say(`${by > 0 ? "+" : "−"}${Math.abs(by)}s`);
+  };
+  const louder = (by: number) => {
+    const v = Math.round(Math.max(0, Math.min(1, (muted ? 0 : volume) + by)) * 20) / 20;
+    setVolume(v);
+    setMuted(v === 0);
+    say(`${Math.round(v * 100)}%`);
+  };
+  const faster = (by: number) => {
+    const i = RATES.reduce((best, r, j) => (Math.abs(r - rate) < Math.abs(RATES[best]! - rate) ? j : best), 0);
+    const next = RATES[(i + by + RATES.length) % RATES.length]!;
+    setRate(next);
+    say(`${next}×`);
+  };
+  const nextLayout = () => {
+    if (!two) return;
+    const next = LAYOUTS[(LAYOUTS.indexOf(layout) + 1) % LAYOUTS.length]!;
+    setLayout(next);
+    say(layoutName(next));
+  };
+
+  useImperativeHandle(handle, () => ({
+    playFrom(seconds) {
+      seek(seconds);
+      void main.current?.play().catch(() => {});
+    },
+    time: () => main.current?.currentTime ?? 0,
+  }));
+
+  // Full screen: the window's, with the player over all of it. (Not the web view's own, which a
+  // window's web view may not have.) The window stays full screen after, if it was before.
+  // The player is drawn in an element of its own, which is in its place on the page or, full
+  // screen, in the body (inside the page, what scrolls the page would clip it): the element is
+  // moved, so the videos stay the ones playing.
+  const slot = useRef<HTMLDivElement>(null);
+  const [host] = useState(() => document.createElement("div"));
+  useLayoutEffect(() => {
+    host.className = full ? "fixed inset-0 z-[100]" : "absolute inset-0";
+    (full ? document.body : slot.current)?.appendChild(host);
+  }, [full, host]);
+  useEffect(() => () => host.remove(), [host]);
+  const ours = useRef(false); // the window went full screen for this
+  const leave = () => {
+    setFull(false);
+    if (ours.current) void getCurrentWindow().setFullscreen(false).catch(() => {});
+    ours.current = false;
+  };
+  const enter = async () => {
+    const w = getCurrentWindow();
+    try {
+      if (!(await w.isFullscreen())) {
+        await w.setFullscreen(true);
+        ours.current = true;
+      }
+    } catch { /* over the window as it is, then */ }
+    setFull(true);
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => {
+    if (!full) return;
+    // The window left full screen by itself (its green button, the menu): so does the player.
+    const w = getCurrentWindow();
+    let seen = false; // (it isn't full screen yet while it's on its way there)
+    const off = w.onResized(() => void w.isFullscreen().then((is) => {
+      if (is) seen = true;
+      else if (seen && ours.current) (ours.current = false, setFull(false));
+    }, () => {}));
+    return () => void off.then((f) => f());
+  }, [full]);
+  useEffect(() => () => leaveRef.current(), []); // (gone elsewhere while full screen)
+
+  // Keys, while a recording is open and nothing is being typed.
+  const onKey = useRef((_: KeyboardEvent) => {});
+  onKey.current = (e) => {
+    if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
+    if (document.querySelector("[role=menu], [role=dialog]")) return;
+    const does: Record<string, () => void> = {
+      Space: toggle, KeyK: toggle,
+      ArrowLeft: () => skip(-STEP), ArrowRight: () => skip(STEP),
+      KeyJ: () => skip(-2 * STEP), KeyL: () => skip(2 * STEP),
+      ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1),
+      KeyM: () => setMuted(!muted),
+      Comma: () => faster(-1), Period: () => faster(1),
+      KeyF: () => (full ? leave() : void enter()),
+      KeyS: nextLayout,
+      ...(full ? { Escape: leave } : {}),
+    };
+    const run = does[e.code];
+    if (!run) return;
+    e.preventDefault();
+    if (e.target instanceof HTMLElement && e.target.tagName === "BUTTON") e.target.blur(); // (or Space presses it too)
+    run();
+    wake();
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => onKey.current(e);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const sleep = useRef(0);
+  const wake = () => {
+    setAwake(true);
+    clearTimeout(sleep.current);
+    sleep.current = window.setTimeout(() => setAwake(false), IDLE);
+  };
+  useEffect(() => () => clearTimeout(sleep.current), []);
+  const shown = awake || !playing;
+
+  // The seek bar: press or drag to go there.
+  const fraction = (e: PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+  };
+  const bar = {
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      seek(fraction(e) * length);
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      setHover({ x: fraction(e), at: fraction(e) * length });
+      if (e.buttons & 1 && e.currentTarget.hasPointerCapture(e.pointerId)) seek(fraction(e) * length);
+    },
+    onPointerLeave: () => setHover(null),
+  };
+
+  // Where each video is: [the first's, the second's].
+  const big = "absolute inset-0", gone = "invisible absolute inset-0";
+  const small = "absolute right-3 bottom-14 z-10 aspect-video w-[26%] min-w-28 cursor-pointer overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
+  const left = "absolute inset-y-0 left-0 w-1/2", right = "absolute inset-y-0 left-1/2 w-1/2";
+  const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
+  const where = swapped && two ? [b, a] : [a, b];
+  const press = (i: number) => (two && layout === "inset" && (i === 1) !== swapped ? setSwapped(!swapped) : toggle());
+
+  const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
+  const shape = two && inPage === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
+  const LayoutIcon = layout === "side" ? Columns2 : layout === "inset" ? PictureInPicture2 : Square;
+  return (
+    <div ref={slot} className={`relative max-h-[45vh] w-full overflow-hidden rounded-lg bg-black ${shape}`}>{createPortal(
+    <div data-no-mark data-no-drag onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)}
+      className={`relative size-full select-none overflow-hidden bg-black ${shown ? "" : "cursor-none"}`}>
+      {urls.slice(0, 2).map((url, i) => (
+        <div key={i} className={where[i]} onClick={() => press(i)} onDoubleClick={() => (full ? leave() : void enter())}
+          title={two && layout === "inset" && (i === 1) !== swapped ? t("Make this the large one") : undefined}>
+          {i === 0 ? (
+            <video ref={main} src={url} preload="metadata" playsInline className="size-full object-contain"
+              onLoadedMetadata={() => (told(), onReady())} onError={onError}
+              onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
+              onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
+          ) : (
+            <video ref={second} src={url} muted preload="metadata" playsInline className="size-full object-contain"
+              onLoadedMetadata={keep} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
+          )}
+        </div>
+      ))}
+      {flash && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <span className="rounded-lg bg-black/60 px-3 py-1.5 text-sm font-medium tabular-nums text-white">{flash}</span>
+        </div>
+      )}
+      <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pt-8 pb-1 transition-opacity ${shown ? "" : "pointer-events-none opacity-0"}`}>
+        <div {...bar} className="group relative flex h-3 cursor-pointer items-center px-1">
+          <div className="relative h-1 w-full rounded-full bg-white/25 group-hover:h-1.5">
+            <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${length ? (loaded / length) * 100 : 0}%` }} />
+            <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${length ? (time / length) * 100 : 0}%` }} />
+          </div>
+          {hover && length > 0 && (
+            <span className="pointer-events-none absolute bottom-4 -translate-x-1/2 rounded bg-black/80 px-1.5 py-0.5 text-xs tabular-nums text-white"
+              style={{ left: `${hover.x * 100}%` }}>{clock(hover.at)}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5 text-white">
+          <button onClick={toggle} title={`${playing ? t("Pause") : t("Play")} (Space)`} className={button}>
+            {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+          </button>
+          <button onClick={() => setMuted(!muted)} title={`${muted ? t("Unmute") : t("Mute")} (M)`} className={button}>
+            {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+          </button>
+          <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} tabIndex={-1} aria-label={t("Volume")}
+            onChange={(e) => (setVolume(Number(e.target.value)), setMuted(Number(e.target.value) === 0))}
+            onPointerUp={(e) => e.currentTarget.blur()} className="h-1 w-16 accent-white" />
+          <span className="ml-2 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
+          <span className="flex-1" />
+          <button onClick={() => faster(1)} title={`${t("Speed")} (< >)`} className={`${button} min-w-9 text-xs font-medium tabular-nums`}>{rate}×</button>
+          {two && (
+            <button onClick={nextLayout} title={`${layoutName(layout)} (S)`} className={button}><LayoutIcon className="size-4" /></button>
+          )}
+          <button onClick={() => (full ? leave() : void enter())} title={`${full ? t("Leave full screen") : t("Full screen")} (F)`} className={button}>
+            {full ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+          </button>
+        </div>
+      </div>
+    </div>, host)}</div>
+  );
+}

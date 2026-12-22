@@ -149,10 +149,24 @@ def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: Fa
 
 def test_a_recording_plays_as_an_mp4_no_taller_than_720(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     async def video(e, client, transport):
-        return await kaltura.video_url(client, 1, TOOL, "1_bbb", transport)
+        return await kaltura.videos(client, 1, TOOL, "1_bbb", transport)
 
-    assert run(synced, fake, kal, video) == "https://cfvod.kaltura.com/flv-1_bbb-720.mp4"
+    assert run(synced, fake, kal, video) == ["https://cfvod.kaltura.com/flv-1_bbb-720.mp4"]
     assert kal.launches == 1
-    assert run(synced, fake, kal, video).endswith("720.mp4")  # (the player's session is used again for a while)
+    assert run(synced, fake, kal, video)[0].endswith("720.mp4")  # (the player's session is used again for a while)
     assert kal.launches == 1
     assert KAF.startswith("https://")
+
+
+def test_a_recording_with_another_stream_plays_both(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    # The screen beside the camera: an entry of its own, the recording's child. The recording's comes first.
+    kal.add_stream("1_scr", of="1_bbb")
+    kal.add_stream("1_raw", of="1_bbb", mp4=False)  # (one that can't be played is left out)
+
+    async def video(e, client, transport):
+        return await kaltura.videos(client, 1, TOOL, "1_bbb", transport)
+
+    both = ["https://cfvod.kaltura.com/flv-1_bbb-720.mp4", "https://cfvod.kaltura.com/flv-1_scr-720.mp4"]
+    assert run(synced, fake, kal, video) == both
+    assert run(synced, fake, kal, video) == both
+    assert kal.launches == 1

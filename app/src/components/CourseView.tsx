@@ -22,6 +22,7 @@ import { FileIcon } from "./FileIcon";
 import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
 import { usePlace, usePlaceDrag } from "./Place";
+import { Player, type PlayerHandle } from "./Player";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
@@ -965,12 +966,13 @@ function ItemView({ course, kind, id, onLoaded }: {
 
 // -- Recordings ----------------------------------------------------------------------------
 
-/** A lecture recording: its video, which stays in view, over what's said in it. A paragraph's time
- * plays from there; the one being said is lit. Where the video is, is asked as it opens (and again
- * if that stops working: the address doesn't last); nothing plays until Play. */
+/** A lecture recording: its video (or its two: components/Player.tsx), which stays in view, over
+ * what's said in it. A paragraph's time plays from there; the one being said is lit. Where the
+ * videos are is asked as it opens (and again if that stops working: the addresses don't last);
+ * nothing plays until Play. */
 function Recording({ course, it }: { course: number; it: Item }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [src, setSrc] = useState<string | null>(null);
+  const player = useRef<PlayerHandle>(null);
+  const [urls, setUrls] = useState<string[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [saying, setSaying] = useState(-1); // which paragraph, as it plays
   const resume = useRef<number | null>(null); // where it was, when asked for again
@@ -980,7 +982,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
   const ask = () => {
     const mine = ++asked.current;
     api.recordingVideo(course, it.id).then(
-      (v) => mine === asked.current && (setFailed(false), setSrc(v.url)),
+      (v) => mine === asked.current && (setFailed(false), setUrls(v.urls)),
       () => mine === asked.current && setFailed(true),
     );
   };
@@ -990,31 +992,19 @@ function Recording({ course, it }: { course: number; it: Item }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course, it.id]);
 
-  const onTime = () => {
-    const now = video.current?.currentTime ?? 0;
+  const onTime = (now: number) => {
     let i = -1;
     while (i + 1 < cues.length && cues[i + 1]![0] <= now) i++;
     setSaying(i);
   };
   const onError = () => {
-    const v = video.current;
-    if (!v || resume.current !== null) return setFailed(true); // (asked again already)
-    resume.current = v.currentTime;
+    if (!player.current || resume.current !== null) return setFailed(true); // (asked again already)
+    resume.current = player.current.time();
     ask();
   };
   const onReady = () => {
-    const v = video.current;
-    if (v && resume.current) {
-      v.currentTime = resume.current;
-      void v.play().catch(() => {});
-    }
+    if (resume.current) player.current?.playFrom(resume.current);
     resume.current = null;
-  };
-  const playFrom = (seconds: number) => {
-    const v = video.current;
-    if (!v) return;
-    v.currentTime = seconds;
-    void v.play().catch(() => {});
   };
 
   return (
@@ -1025,16 +1015,17 @@ function Recording({ course, it }: { course: number; it: Item }) {
             <span>{t("The video can't be played right now.")}</span>
             <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
           </div>
+        ) : urls ? (
+          <Player urls={urls} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
         ) : (
-          <video ref={video} src={src ?? undefined} controls preload="metadata" onTimeUpdate={onTime} onError={onError} onLoadedMetadata={onReady}
-            className="aspect-video max-h-[45vh] w-full rounded-lg bg-black" />
+          <div className="aspect-video max-h-[45vh] w-full rounded-lg bg-black" />
         )}
       </div>
       {cues.length ? (
         <ol className="space-y-0.5">
           {cues.map(([at, text], i) => (
             <li key={at} className={`flex items-start gap-3 rounded-md px-2 py-1.5 ${i === saying ? "bg-selected" : ""}`}>
-              <button data-no-mark onClick={() => playFrom(at)} title={t("Play from here")}
+              <button data-no-mark onClick={() => player.current?.playFrom(at)} title={t("Play from here")}
                 className="w-12 shrink-0 text-right text-xs leading-[1.625rem] tabular-nums text-accent hover:underline">{clock(at)}</button>
               <p className="selectable min-w-0 text-sm leading-relaxed">{text}</p>
             </li>
