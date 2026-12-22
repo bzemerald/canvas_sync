@@ -1207,9 +1207,9 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
     <div>
       {asking && createPortal(
         <Dialog title={t("Before you download")} onClose={() => setAsking(null)} width="max-w-md"
-          footer={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button primary autoFocus onClick={goOn}>{t("Continue")}</Button></>}>
+          footer={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button danger autoFocus onClick={goOn}>{t("Continue")}</Button></>}>
           <p className="leading-relaxed text-fg-soft">
-            {t("Canvas Sync only makes this convenient. Whether you may download a recording or its transcript, and what you may do with the copy (keep it, share it, use it elsewhere), is for your course's and your school's policies to say. If you're not sure, ask your instructor.")}
+            {t("Canvas Sync only makes this convenient. Whether you may download a recording or its transcript, and what you may do with the copy, is for your course's and your school's policies to say. If you're not sure, ask your instructor.")}
           </p>
           <label className="mt-3 mb-1 flex items-center gap-2 text-fg-soft">
             <input type="checkbox" checked={!asking.again} onChange={(e) => setAsking({ ...asking, again: !e.target.checked })} />
