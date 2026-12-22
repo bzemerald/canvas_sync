@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { follow, learn } from "./follow";
+import { follow, learn, stuck } from "./follow";
 
 describe("follow", () => {
   it("leaves the second alone when it's with the first", () => {
@@ -33,5 +33,20 @@ describe("learn", () => {
   });
   it("learns nothing from a video that stopped to load", () => {
     expect(learn(0.4, 12, 1)).toBe(0.4);
+  });
+});
+
+describe("stuck", () => {
+  it("gives a seek its time", () => {
+    expect(stuck(0.4, 4)).toBe(false);
+    expect(stuck(1.9, 4)).toBe(false);
+  });
+  it("is a seek that goes on though everything it needs is there", () => {
+    expect(stuck(2, 4)).toBe(true);
+    expect(stuck(5, 3)).toBe(true);
+  });
+  it("waits longer for one that's loading", () => {
+    expect(stuck(5, 1)).toBe(false);
+    expect(stuck(20, 1)).toBe(true);
   });
 });

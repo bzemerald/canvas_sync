@@ -7,7 +7,7 @@ import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, LoaderCircle, M
 import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
-import { FIRST, SETTLE, follow, learn } from "../lib/follow";
+import { FIRST, SETTLE, STUCK, follow, learn, stuck } from "../lib/follow";
 import { t } from "../lib/i18n";
 import { usePref } from "../lib/prefs";
 
@@ -143,9 +143,12 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const jumped = useRef(false); // it jumped while playing, and where it landed hasn't been seen
   const moving = useRef(0); // when the second last started moving (a jump over, playing again, another speed)
   const moves = () => void (moving.current = performance.now());
+  const sought = useRef(0); // when the second began the seek it's in
   const keep = () => {
     const m = main.current, s = second.current;
-    if (!m || !s || !two || document.hidden || s.seeking || s.readyState < 1) return;
+    if (!m || !s || !two || document.hidden || s.readyState < 1) return;
+    // (A seek that won't end: loaded again, it's put where the first is as anything just loaded is.)
+    if (s.seeking) return void (stuck((performance.now() - sought.current) / 1000, s.readyState) && s.load());
     const now = m.currentTime; // (read once: while it plays, no two readings are the same)
     const at = Math.min(now, (s.duration || Infinity) - 0.25); // (it may be a moment shorter)
     const going = !m.paused && !m.ended && m.readyState >= 3 && at === now;
@@ -159,10 +162,20 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     const to = follow(at, s.currentTime, rate, going, lead.current, settled);
     if (to === null) return;
     jumped.current = going;
+    sought.current = performance.now();
     s.currentTime = Math.min(to, (s.duration || Infinity) - 0.25);
   };
   const kept = useRef(keep);
   kept.current = keep;
+  // A seek of the second's is looked at again while it lasts: the first, not playing, says nothing.
+  const watch = useRef(0);
+  const seeks = () => {
+    sought.current = performance.now();
+    const look = () => (kept.current(), second.current?.seeking && (watch.current = window.setTimeout(look, STUCK * 1000)));
+    clearTimeout(watch.current);
+    watch.current = window.setTimeout(look, STUCK * 1000 + 50);
+  };
+  useEffect(() => () => clearTimeout(watch.current), []);
   useEffect(() => {
     const back = () => void (!document.hidden && kept.current());
     document.addEventListener("visibilitychange", back);
@@ -524,7 +537,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
             <video ref={second} src={url} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
-              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves} onCanPlay={keep}
+              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeking={seeks} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves} onCanPlay={keep}
               onError={() => setLost(url)} />
           )}
           {two && (isSmall(i) || layout === "side") && (
