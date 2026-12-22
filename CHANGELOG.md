@@ -10,6 +10,8 @@ new version.
   room, and the toolbar the whole top of the window.
 - Put away, the sidebar comes out over the page while the pointer is on its button, and goes back
   when the pointer leaves it (a click on the button still keeps it out).
+- What the pointer lights up goes out with a very short fade when the pointer leaves (and comes
+  on at once, as before).
 - A course's lists (announcements, Ed, recordings...) can be made wider or narrower by dragging
   their edge (double-click: as they were).
 - A course's Ed opens faster and its edges drag smoothly however many threads it has.

@@ -91,6 +91,7 @@ export function CoursePicker({ courses, picked, onChange, placeholder }: {
           {matches.map((c, i) => (
             <li key={c.id} role="option" aria-selected={i === active}>
               <button
+                data-fades
                 onMouseDown={(e) => e.preventDefault()} // (keep the focus in the box)
                 onMouseEnter={() => setActive(i)}
                 onClick={() => add(c)}

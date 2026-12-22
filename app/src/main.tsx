@@ -18,6 +18,20 @@ window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
 });
 
+// Whether the pointer is what's in use (it moved, or pressed) or the keys are: `data-pointing` on
+// the page, for what fades only after the pointer (index.css). (Moved, by where it is: the web
+// view says so too when what's under a still pointer changed, as a list scrolled by the keys.)
+let pointing = false;
+let was = [NaN, NaN];
+const point = (on: boolean) => on !== pointing && document.documentElement.toggleAttribute("data-pointing", (pointing = on));
+window.addEventListener("pointermove", (e) => {
+  if (e.screenX === was[0] && e.screenY === was[1]) return;
+  was = [e.screenX, e.screenY];
+  point(true);
+}, true);
+window.addEventListener("pointerdown", () => point(true), true);
+window.addEventListener("keydown", () => point(false), true);
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   ghost ? <DragGhost /> : (
     <React.StrictMode>

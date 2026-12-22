@@ -173,6 +173,7 @@ function Chooser({ groups }: { groups: { label: string; items: Choice[] }[] }) {
                     <li key={c.key}>
                       <button
                         data-current={c === current ? "" : undefined}
+                        data-fades
                         onMouseEnter={() => setAt(i)}
                         onClick={() => pick(c)}
                         className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm ${c === current ? "bg-selected" : ""} ${c.disabled ? "text-muted" : ""}`}
