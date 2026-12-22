@@ -53,9 +53,11 @@ function fitted(place: Box, ratio: number): Box {
 const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("One inside the other") : t("One video"));
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-export function Player({ urls, captions, handle, onTime, onReady, onError }: {
+export function Player({ urls, captions, previews, slices, handle, onTime, onReady, onError }: {
   urls: string[]; // the video's address, then its second's (if it has one)
   captions: CaptionLine[]; // none: it has none
+  previews: (string | null)[]; // for each of `urls`: an image of `slices` pictures of it, start to end, side by side
+  slices: number;
   handle: RefObject<PlayerHandle | null>;
   onTime: (seconds: number) => void;
   onReady: () => void; // the first can be played from anywhere
@@ -82,7 +84,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true); // the pointer moved lately
   const [flash, setFlash] = useState(""); // what a key just did
-  const [hover, setHover] = useState<{ x: number; at: number } | null>(null); // over the seek bar
+  const [hover, setHover] = useState<{ x: number; at: number; width: number } | null>(null); // over the seek bar (`width`: the bar's)
   const layout = full ? inFull : inPage;
   const setLayout = full ? setInFull : setInPage;
 
@@ -93,6 +95,22 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
     v.muted = muted;
     v.defaultPlaybackRate = v.playbackRate = rate; // (a new address would go back to the default)
   }, [volume, muted, rate, urls]);
+
+  // The previews are loaded ahead, so they're there when the bar is pointed at. Kaltura makes one
+  // the first time it's asked for, which can take longer than it waits: asked again, a few times.
+  const [drawn, setDrawn] = useState<string[]>([]); // the previews that have loaded
+  useEffect(() => {
+    let over = false;
+    const timers: number[] = [];
+    const load = (url: string, tries: number) => {
+      const image = new Image();
+      image.onload = () => !over && setDrawn((was) => (was.includes(url) ? was : [...was, url]));
+      image.onerror = () => !over && tries > 0 && timers.push(window.setTimeout(() => load(url, tries - 1), 8000));
+      image.src = url;
+    };
+    for (const url of previews) if (url) load(url, 6);
+    return () => ((over = true), timers.forEach(clearTimeout));
+  }, [previews]);
 
   // The second, kept with the first: whenever the first says anything of itself.
   const keep = () => {
@@ -331,7 +349,7 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
       seek(fraction(e) * length);
     },
     onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      setHover({ x: fraction(e), at: fraction(e) * length });
+      setHover({ x: fraction(e), at: fraction(e) * length, width: e.currentTarget.getBoundingClientRect().width });
       if (e.buttons & 1 && e.currentTarget.hasPointerCapture(e.pointerId)) seek(fraction(e) * length);
     },
     onPointerLeave: () => setHover(null),
@@ -447,10 +465,30 @@ export function Player({ urls, captions, handle, onTime, onReady, onError }: {
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${length ? (loaded / length) * 100 : 0}%` }} />
             <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${length ? (time / length) * 100 : 0}%` }} />
           </div>
-          {hover && length > 0 && (
-            <span className="pointer-events-none absolute bottom-4 -translate-x-1/2 rounded bg-black/80 px-1.5 py-0.5 text-xs tabular-nums text-white"
-              style={{ left: `${hover.x * 100}%` }}>{clock(hover.at)}</span>
-          )}
+          {hover && length > 0 && (() => {
+            // Over the bar: the time there, under a picture of each video shown, as it is then.
+            const tall = Math.min(full ? 120 : 72, host.clientHeight - 76);
+            const of = tall < 40 ? [] : (!two ? [0] : layout === "one" ? [swapped ? 1 : 0] : swapped ? [1, 0] : [0, 1]).filter((i) => previews[i] && drawn.includes(previews[i]!));
+            const wide = of.map((i) => Math.round(tall * ratios[i]!));
+            const all = Math.max(48, wide.reduce((a, b) => a + b, 0) + 2 * Math.max(0, of.length - 1));
+            const slice = Math.min(slices - 1, Math.floor((hover.at / length) * slices));
+            return (
+              <div className="pointer-events-none absolute bottom-4 flex flex-col items-center gap-1"
+                style={{ width: all, left: Math.max(0, Math.min(hover.x * hover.width - all / 2, hover.width - all)) }}>
+                {of.length > 0 && (
+                  <div className="flex gap-0.5 overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30">
+                    {of.map((i, j) => (
+                      <div key={i} style={{
+                        width: wide[j], height: tall, backgroundImage: `url("${previews[i]}")`,
+                        backgroundSize: `${slices * wide[j]!}px ${tall}px`, backgroundPosition: `${-slice * wide[j]!}px 0`,
+                      }} />
+                    ))}
+                  </div>
+                )}
+                <span className="rounded bg-black/80 px-1.5 py-0.5 text-xs tabular-nums text-white">{clock(hover.at)}</span>
+              </div>
+            );
+          })()}
         </div>
         <div className="flex items-center gap-0.5 text-white">
           <button onClick={toggle} title={`${playing ? t("Pause") : t("Play")} (Space)`} className={button}>

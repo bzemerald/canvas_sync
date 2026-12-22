@@ -181,3 +181,14 @@ def test_a_recording_plays_with_its_captions_line_by_line(synced: Path, fake: Fa
     assert said[2][2] == "Take a diagonal matrix"  # (their markup is left out)
     assert none == []  # (no captions yet: it plays without)
     assert kaltura.lines("1\n00:00:01.000 --> 00:00:03.500\nHello\nthere\n") == [[1.0, 3.5, "Hello there"]]
+
+
+def test_a_recording_plays_with_a_preview_of_each_video(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    kal.add_stream("1_scr", of="1_bbb")
+
+    async def play(e, client, transport):
+        return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
+
+    got = run(synced, fake, kal, play)
+    assert got["previews"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/160/vid_slices/100" for x in ("1_bbb", "1_scr")]
+    assert got["slices"] == 100 and len(got["urls"]) == 2

@@ -87,14 +87,15 @@ class FakeKaltura:
         if form.get("ks") != KS:
             return {"objectType": "KalturaAPIException", "code": "INVALID_KS", "message": "Invalid KS"}
         if f"{service}.{action}" == "baseEntry.list":
-            return {"objects": [{"id": x["id"], "parentEntryId": entry} for x in self.streams if x["of"] == entry]}
+            return {"objects": [{"id": x["id"], "parentEntryId": entry, "thumbnailUrl": f"https://cfvod.kaltura.com/thumbnail/{x['id']}"}
+                                for x in self.streams if x["of"] == entry]}
         stream = next((x for x in self.streams if x["id"] == entry), None)
         if stream and f"{service}.{action}" == "flavorAsset.list" and not stream["mp4"]:
             return {"objects": [{"id": f"flv-{entry}-0", "status": 2, "fileExt": "mov", "height": 1080, "isOriginal": True}]}
         e = stream or next(x for x in self.entries if x["id"] == entry)
         match f"{service}.{action}":
             case "baseEntry.get":
-                return {"id": entry, "name": e["title"], "createdAt": e["made"], "duration": 3000}
+                return {"id": entry, "name": e["title"], "createdAt": e["made"], "duration": 3000, "thumbnailUrl": f"https://cfvod.kaltura.com/thumbnail/{entry}"}
             case "caption_captionAsset.list":
                 return {"objects": [{"id": f"cap-{entry}", "status": 2, "format": "1", "label": "English"}] if e["captions"] else []}
             case "caption_captionAsset.getUrl":

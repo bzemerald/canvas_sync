@@ -1016,7 +1016,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
             <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
           </div>
         ) : media ? (
-          <Player urls={media.urls} captions={media.captions} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
+          <Player urls={media.urls} captions={media.captions} previews={media.previews} slices={media.slices} handle={player} onTime={onTime} onReady={onReady} onError={onError} />
         ) : (
           <div className="aspect-video max-h-[45vh] w-full rounded-lg bg-black" />
         )}

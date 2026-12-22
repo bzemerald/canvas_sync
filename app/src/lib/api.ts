@@ -406,8 +406,13 @@ export const item = (course: number, kind: DocKind, id: string) =>
   api<Item>(`/courses/${course}/items/${kind}/${encodeURIComponent(id)}`);
 /** What playing a recording takes (asked each time: the addresses don't last). `urls`: its video,
  * then its second's, if it has one (the screen beside the camera); `captions`: line by line
- * ([from, to (seconds in), what's said]; none: it has none). */
-export type RecordingMedia = { urls: string[]; captions: [number, number, string][] };
+ * ([from, to (seconds in), what's said]; none: it has none); `previews`: for the seek bar. */
+export type RecordingMedia = {
+  urls: string[];
+  captions: [number, number, string][];
+  previews: (string | null)[]; // for each of `urls`: an image of `slices` pictures of it, start to end, side by side
+  slices: number;
+};
 export const recordingVideo = (course: number, id: string) =>
   api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`);
 export const grades = (course: number) => api<Grades>(`/courses/${course}/grades`);

@@ -41,6 +41,7 @@ CAPTIONS_COME = timedelta(days=60)  # how long after a recording its captions ma
 KS_LASTS = 600.0  # seconds a player's session is used again without asking for a new one
 READING = 6  # recordings of a course read at a time
 HEIGHT = 720  # the video played: the sharpest no taller
+SLICES, SLICE_WIDTH = 100, 160  # a video's preview: that many pictures of it, side by side in one image, each so wide
 
 # What went wrong, as the app tells it.
 SIGNED_OUT, UNREACHABLE, CHANGED = "signed out of Canvas", "can't reach Kaltura", "Kaltura changed"
@@ -361,8 +362,14 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
     """What playing a recording now takes. `urls`: where its videos are (MP4s; the addresses last
     a while, not for good): its own, then its other streams' (a lecture's screen beside its
     camera: entries of their own, children of the one the gallery lists), which play along with
-    it. `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs)."""
+    it. `captions`: its captions, line by line (`lines`; the transcript has them in paragraphs).
+    `previews`: for each of `urls`, an image of SLICES pictures of it from start to end, side by
+    side (None: it has none), for the seek bar; `slices`: how many."""
     key = (client.base_url, course)
+
+    def preview(about: Any) -> str | None:
+        base = about.get("thumbnailUrl") if isinstance(about, dict) else None
+        return f"{base}/width/{SLICE_WIDTH}/vid_slices/{SLICES}" if isinstance(base, str) and base.startswith("https://") else None
 
     async def one(s: Session, ks: str, of: str) -> str:
         flavors = await s.call(ks, "flavorAsset", "list", **{"filter[entryIdEqual]": of})
@@ -374,18 +381,25 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
             raise KalturaError(CHANGED)
         return url
 
-    async def others(s: Session, ks: str) -> list[str]:
-        """The other streams', those that can be played (what goes wrong with them isn't the recording's)."""
+    async def others(s: Session, ks: str) -> list[tuple[str, str | None]]:
+        """The other streams' (and their previews), those that can be played (what goes wrong with
+        them isn't the recording's)."""
         try:
             found = await s.call(ks, "baseEntry", "list", **{"filter[parentEntryIdEqual]": entry})
-            ids = [x["id"] for x in (found.get("objects") or []) if x.get("id") and x["id"] != entry]
+            kids = [x for x in (found.get("objects") or []) if x.get("id") and x["id"] != entry]
         except (KalturaError, AttributeError, TypeError):
             return []
-        got = await asyncio.gather(*(one(s, ks, i) for i in ids), return_exceptions=True)
+        got = await asyncio.gather(*(one(s, ks, x["id"]) for x in kids), return_exceptions=True)
         for g in got:
             if isinstance(g, BaseException) and not isinstance(g, KalturaError):
                 raise g
-        return [g for g in got if isinstance(g, str)]
+        return [(g, preview(x)) for g, x in zip(got, kids) if isinstance(g, str)]
+
+    async def own_preview(s: Session, ks: str) -> str | None:
+        try:
+            return preview(await s.call(ks, "baseEntry", "get", entryId=entry))
+        except KalturaError:
+            return None
 
     async def captions(s: Session, ks: str) -> list[list[Any]]:
         try:
@@ -397,8 +411,8 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
             return []  # (it plays without them)
 
     async def ask(s: Session, ks: str) -> dict[str, Any]:
-        main, rest, said = await asyncio.gather(one(s, ks, entry), others(s, ks), captions(s, ks))
-        return {"urls": [main, *rest], "captions": said}
+        main, rest, said, shown = await asyncio.gather(one(s, ks, entry), others(s, ks), captions(s, ks), own_preview(s, ks))
+        return {"urls": [main, *(u for u, _ in rest)], "captions": said, "previews": [shown, *(p for _, p in rest)], "slices": SLICES}
 
     kept = _KS.get(key)
     if kept and time.monotonic() - kept[1] < KS_LASTS:  # (the API needs only the session, not the launch)
