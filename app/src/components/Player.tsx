@@ -371,8 +371,8 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
 
   // Where each video is: [the first's, the second's].
   const big = "absolute inset-0", gone = "invisible absolute inset-0";
-  const small = "group/video [container-type:size] absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
-  const left = "group/video [container-type:size] absolute inset-y-0 left-0 w-1/2", right = "group/video [container-type:size] absolute inset-y-0 left-1/2 w-1/2";
+  const small = "[container-type:size] absolute z-10 aspect-video w-[26%] cursor-pointer touch-none overflow-hidden rounded-md bg-black shadow-lg ring-1 ring-white/30";
+  const left = "[container-type:size] absolute inset-y-0 left-0 w-1/2", right = "[container-type:size] absolute inset-y-0 left-1/2 w-1/2";
   const [a, b] = !two ? [big, gone] : layout === "side" ? [left, right] : layout === "inset" ? [big, small] : [big, gone];
   const where = swapped && two ? [b, a] : [a, b];
   const isSmall = (i: number) => two && layout === "inset" && (i === 1) !== swapped;
@@ -455,13 +455,14 @@ export function Player({ urls, captions, previews, slices, posters, handle, onTi
             <video ref={second} src={url} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeked={keep} onCanPlay={keep} onError={() => setLost(url)} />
           )}
-          {isSmall(i) && (
-            <span className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity ${over}`}>
-              <span className="rounded-full bg-black/60 p-2 text-white"><ArrowLeftRight className={full ? "size-6" : "size-4"} /></span>
-            </span>
-          )}
           {two && (isSmall(i) || layout === "side") && (
-            <div className="pointer-events-none absolute inset-0 m-auto" style={picture(i)}>
+            // (Over the picture itself, not the black beside it: that's where pointing shows these.)
+            <div className="group/video absolute inset-0 m-auto" style={picture(i)}>
+              {isSmall(i) && (
+                <span className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity ${over}`}>
+                  <span className="rounded-full bg-black/60 p-2 text-white"><ArrowLeftRight className={full ? "size-6" : "size-4"} /></span>
+                </span>
+              )}
               <button {...corner(i, enlarge)} style={{ left: 6 }} title={isSmall(i) ? t("Side by side") : t("Enlarge")}><Maximize2 className={cornerIcon} /></button>
               <button {...corner(i, close)} style={{ right: 6 }} title={t("Close")}><X className={cornerIcon} /></button>
             </div>
