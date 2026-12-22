@@ -92,24 +92,30 @@ function scrollerOf(el: Element): Element | null {
   return null;
 }
 
+/** What stays at the top of what scrolls, over the page (`data-covers`: a recording's video). */
+const coverOf = (scroller: Element) => scroller.querySelector<HTMLElement>("[data-covers]");
+
 function inView(el: Element): boolean {
-  const box = scrollerOf(el)?.getBoundingClientRect();
+  const scroller = scrollerOf(el), box = scroller?.getBoundingClientRect();
   const rect = el.getBoundingClientRect();
-  return !box || (rect.top >= box.top && rect.bottom <= box.bottom);
+  const under = box && scroller ? Math.max(box.top, coverOf(scroller)?.getBoundingClientRect().bottom ?? 0) : 0;
+  return !box || (rect.top >= under && rect.bottom <= box.bottom);
 }
 
 function bringIntoView(el: Element, behavior: ScrollBehavior) {
   const scroller = scrollerOf(el);
   if (!scroller || inView(el)) return;
   const box = scroller.getBoundingClientRect();
-  scroller.scrollBy({ top: el.getBoundingClientRect().top - box.top - box.height / 3, behavior });
+  const covered = coverOf(scroller)?.offsetHeight ?? 0; // (as it will be: at the top, once the page is scrolled)
+  scroller.scrollBy({ top: el.getBoundingClientRect().top - box.top - covered - (box.height - covered) / 3, behavior });
 }
 
-export function Marked({ pattern, place, tools, onClear, children }: {
+export function Marked({ pattern, place, tools, onClear, stepper, children }: {
   pattern: string | null; // what to mark (lib/marks.ts)
   place: string; // where we are: somewhere else, it starts over
   tools: boolean;
   onClear: () => void;
+  stepper?: React.RefObject<((by: number) => void) | null>; // set to going to the next (1) or the one before (-1)
   children: React.ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -196,10 +202,12 @@ export function Marked({ pattern, place, tools, onClear, children }: {
   }, [pattern, place, tools]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const step = (d: number) => {
+    if (!count) return;
     const i = (at + d + count) % count;
     show(i);
     bringIntoView(found.current[i]![0]!, "smooth");
   };
+  if (stepper) stepper.current = step;
 
   // Esc stops it, unless it's for something else: a menu, a dialog, a box being typed in.
   const on = tools && !!pattern && count > 0;
