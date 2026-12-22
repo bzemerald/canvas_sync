@@ -78,7 +78,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
   handle: RefObject<PlayerHandle | null>;
-  onTime: (seconds: number) => void;
+  onTime: (seconds: number, playing: boolean) => void;
   onReady: () => void; // the first can be played from anywhere
   onError: () => void; // the first can't be played (its address didn't last)
 }) {
@@ -96,8 +96,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const [volume, setVolume] = usePref("recording.volume", 1);
   const [muted, setMuted] = usePref("recording.muted", false);
   const [rate, setRate] = usePref("recording.rate", 1);
-  const [inPage, setInPage] = usePref<Layout>("recording.layout", "inset");
-  const [inFull, setInFull] = usePref<Layout>("recording.layout.full", "side");
+  const [layout, setLayout] = usePref<Layout>("recording.layout", "inset"); // (the same full screen and not)
   const [inset, setInset] = usePref("recording.inset", { x: 1, y: 1 }); // where the small one is in the large: 0 left / top, 1 right / bottom
   const [cc, setCc] = usePref("recording.captions", false);
   const [menu, setMenu] = useState<"speed" | "layout" | "quality" | null>(null); // which menu is open
@@ -107,8 +106,6 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const [awake, setAwake] = useState(true); // the pointer moved lately
   const [flash, setFlash] = useState(""); // what a key just did
   const [hover, setHover] = useState<{ x: number; at: number; width: number } | null>(null); // over the seek bar (`width`: the bar's)
-  const layout = full ? inFull : inPage;
-  const setLayout = full ? setInFull : setInPage;
 
   useEffect(() => {
     const v = main.current;
@@ -156,7 +153,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     let end = m.currentTime;
     for (let i = 0; i < m.buffered.length; i++) if (m.buffered.start(i) <= m.currentTime + 0.5 && m.buffered.end(i) > end) end = m.buffered.end(i);
     setLoaded(end);
-    onTime(m.currentTime);
+    onTime(m.currentTime, !m.paused && !m.ended);
     keep();
   };
 
@@ -466,7 +463,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const said = cc ? saidAt(captions, time) : null;
 
   const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
-  const shape = two && inPage === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
+  const shape = two && layout === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
   const LayoutIcon = layoutIcon(layout);
   const popup = "absolute right-0 bottom-full mb-1 overflow-y-auto rounded-lg bg-black/85 py-1 text-xs shadow-lg ring-1 ring-white/15";
   const choice = "flex w-full items-center gap-2 whitespace-nowrap py-1.5 pr-4 pl-2.5 text-left text-white hover:bg-white/15";

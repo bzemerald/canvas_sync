@@ -26,6 +26,7 @@ new version.
   menus for the speed, the layout and the quality (360p to 1080p, for both videos), and
   captions over the video (C). Pointing at the seek bar shows the time there, a picture of
   each video shown as it is then, and (with captions on) what's said then. A recording shows its picture until its video is there.
+- While a recording plays, its transcript follows: the paragraph being said comes up under the video.
 - The changelog is in the app: Settings → Version → Changelog.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in

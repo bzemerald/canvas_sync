@@ -1040,6 +1040,8 @@ function ItemView({ course, kind, id, onLoaded }: {
 
 // -- Recordings ----------------------------------------------------------------------------
 
+const FOLLOWS_AGAIN = 5000; // ms after you scroll a transcript that it follows the video again
+
 /** A lecture recording: its video (or its two: components/Player.tsx), which stays in view, over
  * what's said in it. A paragraph's time plays from there; the one being said is lit. Where the
  * videos are is asked as it opens (and again if that stops working: the addresses don't last);
@@ -1066,11 +1068,32 @@ function Recording({ course, it }: { course: number; it: Item }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course, it.id]);
 
-  const onTime = (now: number) => {
+  const playing = useRef(false);
+  const onTime = (now: number, going: boolean) => {
     let i = -1;
     while (i + 1 < cues.length && cues[i + 1]![0] <= now) i++;
+    playing.current = going;
     setSaying(i);
   };
+  // While it plays, the transcript follows: the paragraph being said comes up under the video.
+  // Not for a while after you scroll it yourself (you're reading elsewhere).
+  const top = useRef<HTMLDivElement>(null), said = useRef<HTMLOListElement>(null);
+  const yours = useRef(0); // when you last scrolled
+  useEffect(() => {
+    const scroller = top.current?.closest(".overflow-y-auto");
+    if (!scroller) return;
+    const scrolled = () => void (yours.current = Date.now());
+    scroller.addEventListener("wheel", scrolled, { passive: true });
+    scroller.addEventListener("touchmove", scrolled, { passive: true });
+    return () => (scroller.removeEventListener("wheel", scrolled), scroller.removeEventListener("touchmove", scrolled));
+  }, []);
+  useEffect(() => {
+    const row = said.current?.children[saying], scroller = top.current?.closest(".overflow-y-auto");
+    if (!row || !scroller || !top.current || !playing.current || Date.now() - yours.current < FOLLOWS_AGAIN) return;
+    // (Under where the video stays once the page is scrolled: at the top of what scrolls.)
+    const by = row.getBoundingClientRect().top - (scroller.getBoundingClientRect().top + top.current.offsetHeight);
+    if (Math.abs(by) > 2) scroller.scrollBy({ top: by, behavior: "smooth" });
+  }, [saying]);
   const onError = () => {
     if (!player.current || resume.current !== null) return setFailed(true); // (asked again already)
     resume.current = player.current.time();
@@ -1083,7 +1106,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
 
   return (
     <div>
-      <div className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-3 pt-1">
+      <div ref={top} className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-3 pt-1">
         {failed ? (
           <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
             <span>{t("The video can't be played right now.")}</span>
@@ -1100,7 +1123,7 @@ function Recording({ course, it }: { course: number; it: Item }) {
         )}
       </div>
       {cues.length ? (
-        <ol className="space-y-0.5">
+        <ol ref={said} className="space-y-0.5">
           {cues.map(([at, text], i) => (
             <li key={at} className={`flex items-start gap-3 rounded-md px-2 py-1.5 ${i === saying ? "bg-selected" : ""}`}>
               <button data-no-mark onClick={() => player.current?.playFrom(at)} title={t("Play from here")}
