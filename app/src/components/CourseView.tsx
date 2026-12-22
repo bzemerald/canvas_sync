@@ -4,7 +4,7 @@
 import {
   Check, ChevronDown, ChevronRight, ExternalLink, FileText, FolderOpen, Link, ListChecks, Lock, MessageCircle, MessagesSquare, Paperclip, Pin,
   AppWindow, BookOpen, ClipboardList,
-  Megaphone, Plus, X,
+  Download, Megaphone, Plus, Search, X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
@@ -1104,9 +1104,10 @@ function Recording({ course, it }: { course: number; it: Item }) {
     resume.current = null;
   };
 
+  const tool = "flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-soft hover:bg-chip";
   return (
     <div>
-      <div ref={top} className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-3 pt-1">
+      <div ref={top} className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-2 pt-1">
         {failed ? (
           <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
             <span>{t("The video can't be played right now.")}</span>
@@ -1121,6 +1122,17 @@ function Recording({ course, it }: { course: number; it: Item }) {
             <Spinning />
           </div>
         )}
+        {/* The recording's tools, which stay with the video. (Not made yet: they do nothing.) */}
+        <div className="mt-2 flex items-center gap-1">
+          {cues.length > 0 && (
+            <button className={tool}><Search className="size-3.5" aria-hidden />{t("Search transcript")}</button>
+          )}
+          <span className="flex-1" />
+          <button className={tool}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
+          {cues.length > 0 && (
+            <button className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
+          )}
+        </div>
       </div>
       {cues.length ? (
         <ol ref={said} className="space-y-0.5">
