@@ -9,16 +9,17 @@ new version.
 - Settings is laid out anew: a bar at the top goes to each part, settings read left to right
   (what it's called, then its choices, all in sight), parts are divided by a line, and nothing
   sits in boxes. How often to sync is a slider, the language a choice among three, and what AI
-  apps can read (each sort of thing, each course) is switches on the page, not in dialogs.
+  apps can read (each sort of thing, each course) is on the page, not in dialogs.
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
   and no longer writes to their settings files.
 - What's installed in an AI app starts the Canvas Sync you last opened, wherever it is: moving or
   reinstalling the app doesn't break the link.
 - A link an older version wrote into an AI app's settings file can be removed in Settings.
-- Settings → AI assistants → Permissions chooses what AI apps can read: a switch each for files,
-  announcements, assignments, pages, the syllabus, modules, Ed, recordings and grades, the same for
-  every AI app, from its next question.
+- Settings → AI assistants → Permissions chooses what AI apps can read: an icon each for files,
+  announcements, assignments, pages, the syllabus, modules, Ed, recordings and grades, ringed when
+  shared and struck through when not; a click turns it. The same for every AI app, from its next
+  question.
 - Courses to share, below it, keeps a whole course from AI apps.
 - Setting up for the first time ends by offering to link the AI apps found on this computer (it
   can be skipped, and done later in Settings), and then asks what they can read.

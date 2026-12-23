@@ -140,27 +140,28 @@ export function useAccess() {
 }
 export type Access = ReturnType<typeof useAccess>;
 
-// Switches side by side, as many columns as fit (Settings), not one to a line.
-const SPREAD = "grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-2.5";
-
-/** A switch for each sort of thing (one of a course's views) that can be withheld. `spread`:
- * side by side, the switch then the name (Settings); else one to a line, with its icon, the
- * switch at its end. */
-export function PermissionSwitches({ of: { access, error, turnView }, spread = false }: { of: Access; spread?: boolean }) {
+/** Each sort of thing (one of a course's views) that can be withheld, as its icon with its name
+ * under it: a ring lit around what's shared; what isn't is struck through, its ring dashed. A
+ * click turns it. (In Settings, and the last step of getting to the app.) */
+export function PermissionSwitches({ of: { access, error, turnView } }: { of: Access }) {
   if (!access) return null;
   return (
     <>
-      <div className={spread ? SPREAD : "divide-y divide-line"}>
+      <div className="flex flex-wrap gap-x-1 gap-y-3">
         {access.views.map((v) => {
           const Icon = VIEWS[v].icon;
-          const off = access.withheld.includes(v);
-          const toggle = <Toggle on={!off} onChange={(on) => turnView(v, on)} />;
+          const on = !access.withheld.includes(v);
           return (
-            <label key={v} className={`flex items-center ${spread ? "gap-2.5" : "gap-3 py-2"}`}>
-              {spread ? toggle : <Icon className={`size-4 shrink-0 ${off ? "text-muted" : "text-fg-soft"}`} />}
-              <span className={`min-w-0 flex-1 truncate text-sm ${off ? "text-muted" : ""}`}>{VIEWS[v].tab}</span>
-              {!spread && toggle}
-            </label>
+            <button key={v} role="switch" aria-checked={on} onClick={() => turnView(v, !on)}
+              className="group flex w-24 flex-col items-center gap-1.5 rounded-lg py-1">
+              <span className={`relative flex size-11 items-center justify-center rounded-full border transition-colors ${on
+                ? "border-accent bg-selected text-accent"
+                : "border-dashed border-muted/50 text-muted group-hover:border-muted"}`}>
+                <Icon className="size-5" />
+                {!on && <span className="absolute h-[1.5px] w-8 rotate-45 rounded-full bg-muted" />}
+              </span>
+              <span className={`max-w-full truncate text-xs ${on ? "text-fg" : "text-muted"}`}>{VIEWS[v].tab}</span>
+            </button>
           );
         })}
       </div>
@@ -168,6 +169,9 @@ export function PermissionSwitches({ of: { access, error, turnView }, spread = f
     </>
   );
 }
+
+// Switches side by side, as many columns as fit, not one to a line.
+const SPREAD = "grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-2.5";
 
 /** A switch for each course, under its term: shared with AI apps, or not at all. Those the
  * sidebar has first; the rest (hidden, or not synced any more: an AI app reads them only when

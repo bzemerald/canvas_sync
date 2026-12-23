@@ -591,7 +591,7 @@ function AssistantSection() {
         </Row>
       )}
       <Row label={t("Permissions")}>
-        <div className="w-full pt-1.5"><PermissionSwitches of={access} spread /></div>
+        <div className="w-full"><PermissionSwitches of={access} /></div>
       </Row>
       <Row label={t("Courses to share")}>
         <div className="w-full pt-1.5"><CourseSwitches of={access} /></div>
