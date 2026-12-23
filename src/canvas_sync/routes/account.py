@@ -13,10 +13,10 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import assistants, ed
+from .. import access, assistants, ed
 from ..api import Auth, parse_json, signed_out
 from ..backend import Backend, canvas_command, mcp_args
-from ..config import Account, ConfigError, set_course_select, set_ed_courses
+from ..config import Account, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses
 from ..courses import course_label
 from ..engine import Engine
 from ..local import MoveError, move_sync_folder, open_path
@@ -68,6 +68,10 @@ class SiteRequest(BaseModel):
 
 class TokenRequest(BaseModel):
     token: str
+
+
+class AccessRequest(BaseModel):
+    withheld: list[str]  # the views AI apps aren't shown (access.VIEWS)
 
 
 class EdLinkRequest(BaseModel):
@@ -314,6 +318,27 @@ def routes(b: Backend) -> APIRouter:
     def mcp_command() -> dict[str, Any]:
         """How an AI assistant starts `canvas mcp` (agent.py): this program, packed in the app or not."""
         return {"command": canvas_command(), "args": mcp_args()}
+
+    def shared() -> dict[str, Any]:
+        return {"views": list(access.VIEWS), "withheld": access.withheld_views(Settings.load(b.config()).withheld)}
+
+    @r.get("/assistants/access")
+    def assistant_access() -> dict[str, Any]:
+        """What AI apps may read (access.py), every one of them alike: the views that can be
+        withheld, and those that are."""
+        try:
+            return shared()
+        except ConfigError as err:
+            raise HTTPException(400, str(err))
+
+    @r.put("/assistants/access")
+    def set_assistant_access(req: AccessRequest) -> dict[str, Any]:
+        """Takes effect at an AI app's next question: `canvas mcp` reads it each time."""
+        try:
+            save_withheld(b.config(), access.things_of(req.withheld))
+            return shared()
+        except (ValueError, ConfigError) as err:
+            raise HTTPException(400, str(err))
 
     @r.get("/assistants")
     def assistants_state() -> list[dict[str, Any]]:

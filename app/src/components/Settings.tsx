@@ -13,7 +13,7 @@ import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from 
 import { fileManager, isMac } from "../lib/keys";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
-import { AssistantRow, useAssistants } from "./Assistants";
+import { AssistantPermissions, AssistantRow, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
 import { Button, Dialog } from "./Dialog";
@@ -21,6 +21,7 @@ import { LanguagePicker } from "./LanguagePicker";
 import { updateSaying } from "./VersionLine";
 import { switchAccount } from "./Setup";
 import { SignInDialog, inputClass } from "./SignIn";
+import { Toggle } from "./Toggle";
 
 const AUTO_SYNC: [number, string][] = [
   [0, t("Never")], [30, t("Every 30 minutes")], [60, t("Every hour")], [180, t("Every 3 hours")], [360, t("Every 6 hours")], [1440, t("Every day")],
@@ -526,6 +527,7 @@ function AssistantSection() {
       </div>
       {of.apps && installed.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t("No supported AI app found on this computer.")}</p>}
       {installed.map((a) => <AssistantRow key={a.id} app={a} of={of} onOld={ask} className="px-4" />)}
+      <AssistantPermissions className="px-4" />
       {how && servers && (
         <details className="px-4 py-3">
           <summary className="cursor-default text-xs text-muted select-none hover:text-fg">{t("Add to another app by hand")}</summary>
@@ -693,18 +695,5 @@ function LauncherKeysRow() {
         </button>
       </span>
     </Row>
-  );
-}
-
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={on}
-      onClick={() => onChange(!on)}
-      className={`relative h-5 w-9 rounded-full transition-colors ${on ? "bg-accent" : "bg-line"}`}
-    >
-      <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${on ? "left-4.5" : "left-0.5"}`} />
-    </button>
   );
 }

@@ -105,6 +105,12 @@ It's read-only and offline: nothing is fetched from Canvas or Ed, nothing is mar
 setting changes; what's newer than the last sync isn't there (`whats_new` says when that was).
 Paths stay inside the sync folder, and `.canvas/` and the tokens are never handed over.
 
+What it hands over is yours to say: Settings → AI assistants → Permissions turns each sort of
+thing off or on (files, announcements, assignments, pages, the syllabus, modules, Ed, recordings,
+grades), for every AI app alike, from its next question (`[assistant] withheld` in config.toml).
+What's off is left out of every tool, and the assistant is told it isn't shared, not that there's
+none.
+
 An AI app gets it by what you install in that app, a file Canvas Sync makes: Settings → AI
 assistants in the app, or `canvas addon`.
 

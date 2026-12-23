@@ -32,6 +32,7 @@ from .paths import under
 from .things import (
     PLACES, Entry, Thing, entries, is_old, is_old_layout, old_defaults, old_layout, old_pinned, once, parse_entry,
 )
+from .things import parse as parse_thing
 
 # Another home (CANVAS_SYNC_HOME: trying the app out as someone new) keeps its sign-ins apart too.
 KEYRING_SERVICE = "canvas-sync" + (f" ({os.environ['CANVAS_SYNC_HOME']})" if os.environ.get("CANVAS_SYNC_HOME") else "")
@@ -154,6 +155,15 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 # courses = [12345]                   # optional: only these courses
 # kinds = ["file", "announcement"]    # optional: file | page | assignment | announcement | syllabus | post
 # content = false                     # true: also match text inside files and pages, not just names
+
+# What AI apps (canvas mcp) aren't shown, as set in the app (Settings → AI assistants →
+# Permissions): each a view, of no course: that sort of thing in every course. Views: files,
+# announcements, assignments, pages, syllabus, modules, ed, recordings, grades.
+#
+# [assistant]
+# withheld = [
+#     {type = "view", view = "grades"},
+# ]
 """
 
 ICON_KEYS = ("icon", "color", "emoji")
@@ -223,6 +233,7 @@ class Settings:
     term_order: list[str] = field(default_factory=list)   # the sidebar, as you arranged it
     course_order: list[int] = field(default_factory=list)
     ed_courses: dict[int, int] = field(default_factory=dict)  # a course's Ed course (0: none, as you chose)
+    withheld: list[Thing] = field(default_factory=list)  # what AI apps aren't shown (access.py)
 
     @classmethod
     def load(cls, path: Path) -> Settings:
@@ -269,6 +280,7 @@ class Settings:
             term_order=[str(x) for x in sidebar.get("term_order", [])],
             course_order=[int(x) for x in sidebar.get("course_order", [])],
             ed_courses={int(k): int(v) for k, v in data.get("ed", {}).get("courses", {}).items()},
+            withheld=_withheld(data),
         )
         for name, allowed in CHOICES.items():
             if getattr(s, name) not in allowed:
@@ -299,6 +311,45 @@ def _editing(path: Path, *, spaced: bool = False) -> Iterator[Any]:
         changed = _dump(doc) if spaced else tomlkit.dumps(doc)
         if changed != text:
             write_whole(path, changed)
+
+
+def _withheld_thing(d: Any) -> Thing | None:
+    """A row of [assistant] withheld that's a thing and no more. (One that says more, a part of a
+    thing or whose posts, is another version's: not understood here, so not taken for the whole
+    thing, and left as it is.)"""
+    thing = parse_thing(d, template=True)
+    return thing if thing is not None and set(d) <= set(thing.to_dict()) else None
+
+
+def _withheld(data: dict[str, Any]) -> list[Thing]:
+    """What AI apps aren't shown: the things that make sense, each once."""
+    table = data.get("assistant")
+    rows = table.get("withheld", []) if isinstance(table, dict) else []
+    return list(dict.fromkeys(t for t in map(_withheld_thing, rows if isinstance(rows, list) else []) if t is not None))
+
+
+def save_withheld(path: Path, things: list[Thing]) -> None:
+    """What AI apps aren't shown ([assistant] withheld); none: nothing about it is kept. Rows
+    that aren't understood here stay."""
+    with _editing(path, spaced=True) as doc:
+        table = doc.get("assistant")
+        if table is None:
+            if not things:
+                return
+            table = doc["assistant"] = tomlkit.table()
+        old = table.get("withheld", [])
+        rows = tomlkit.array()
+        for d in [t.to_dict(compact=True) for t in things] + [
+                dict(d) for d in (old if isinstance(old, list) else []) if _withheld_thing(d) is None]:
+            row = tomlkit.inline_table()
+            row.update(d)
+            rows.append(row)
+        if "withheld" in table:
+            del table["withheld"]
+        if len(rows):
+            table["withheld"] = rows.multiline(True)
+        if not table:
+            del doc["assistant"]
 
 
 def _pinned(data: dict[str, Any]) -> list[Entry]:

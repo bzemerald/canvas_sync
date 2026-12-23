@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import tomlkit
 from fastapi.testclient import TestClient
 from mcp import Client
 
 from canvas_sync import Engine
+from canvas_sync.access import things_of
 from canvas_sync.agent import create_server
-from canvas_sync.config import Account
+from canvas_sync.config import Account, save_withheld
 from canvas_sync.server import create_app
 from fake_canvas import BASE, COURSE, FakeCanvas, make_pdf, pull
 
@@ -254,3 +256,137 @@ def test_a_folder_moved_by_the_app_is_found(root, course, tmp_path, monkeypatch)
             assert got.is_error and "Nothing has been synced" in got.content[0].text
     asyncio.run(go())
 
+
+
+# -- What the student doesn't share with AI apps (access.py) --------------------------------------
+
+def withhold(root: Path, *views: str) -> None:
+    save_withheld(root / ".canvas" / "config.toml", things_of(views))
+
+
+def synced(root: Path, course: FakeCanvas) -> None:
+    pull(root, course)
+    with Engine(root) as e:
+        e.reindex()
+
+
+def test_what_isnt_shared_is_left_out_and_said_so(root, course):
+    synced(root, course)
+    everything = ok(root, "course_overview", course="1")
+    assert "withheld" not in everything and everything["grade"] is None and everything["due_soon"]
+
+    withhold(root, "grades", "files")
+    # A call for only that is refused, saying it isn't shared (not that there's none)...
+    for name, args in (("grades", {"course": "1"}), ("list_files", {}), ("local_changes", {}),
+                       ("read", {"path": "Fall 2026/MATH 221/Files/hw6.pdf"})):
+        failed, said = call(root, name, **args)
+        assert failed and "doesn't share" in said and "Permissions" in said, name
+    assert "grades" in call(root, "grades", course="1")[1] and "files" in call(root, "list_files")[1]
+    # ...and anything else leaves it out, and says what it left out.
+    o = ok(root, "course_overview", course="1")
+    assert not {"grade", "recently_graded", "new_files"} & set(o) and o["due_soon"] and o["announcements"]
+    assert not {"grades", "files"} & set(o["counts"]) and "total" not in o["new"]
+    assert "grades" in o["withheld"] and "files" in o["withheld"] and "announcements" not in o["withheld"]
+    found = ok(root, "search", query="hw 6")
+    assert [r["kind"] for r in found["results"]] == ["assignment"] and "files" in found["withheld"]
+    assert ok(root, "search", query="diagonalize", kinds=["file"]) == {"results": [], "withheld": found["withheld"]}
+    assert "withheld" not in ok(root, "search", query="midterm", kinds=["announcement"])  # (nothing of it was left out)
+    assert all(n["kind"] != "file" for n in ok(root, "whats_new")["new"])
+    # A document says nothing of its files; what isn't a file is read as before.
+    hw = ok(root, "read", course="1", kind="assignment", id="10")
+    assert "files" not in hw and "files" in hw["withheld"]
+    room = ok(root, "read", course="1", kind="announcement", id="7")
+    assert "Room 101" in room["content"] and "files" not in room
+
+    # Shared again: it's all there, at the next call.
+    withhold(root)
+    assert "new_files" in ok(root, "course_overview", course="1") and ok(root, "list_files")["entries"]
+
+
+def test_a_kind_that_isnt_shared(root, course):
+    synced(root, course)
+    withhold(root, "assignments", "announcements", "syllabus", "modules")
+    for name, args in (("upcoming", {}), ("modules", {"course": "1"}),
+                       ("list_items", {"course": "1", "kind": "assignment"}),
+                       ("list_items", {"course": "1", "kind": "announcement"}),
+                       ("read", {"course": "1", "kind": "assignment", "id": "10"}),
+                       ("read", {"course": "1", "kind": "syllabus"})):
+        failed, said = call(root, name, **args)
+        assert failed and "doesn't share" in said, (name, args)
+    o = ok(root, "course_overview", course="1")
+    assert not {"due_soon", "announcements", "current_modules"} & set(o) and "new_files" in o
+    assert {r["kind"] for r in ok(root, "search", query="hw 6")["results"]} == {"file"}
+    assert ok(root, "grades", course="1").keys() == {"course", "total", "withheld"}  # (the grade, not what was graded)
+    assert {n["kind"] for n in ok(root, "whats_new")["new"]} <= {"file"}
+
+
+def test_what_isnt_shared_is_kept_in_the_config(root, course, tmp_path):
+    pull(root, course)
+    config = root / ".canvas" / "config.toml"
+    before = config.read_text()
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        got = api.get("/api/assistants/access").json()
+        assert got["withheld"] == [] and got["views"][0] == "files" and "grades" in got["views"]
+        # Every AI app alike: one list, in Settings' order whatever order it's sent in.
+        assert api.put("/api/assistants/access", json={"withheld": ["grades", "ed", "grades"]}).json()["withheld"] == ["ed", "grades"]
+        assert '{type = "view", view = "ed"}' in config.read_text()
+        assert call(root, "grades", course="1")[0] and call(root, "search", query="x", source="ed")[0]
+        assert api.put("/api/assistants/access", json={"withheld": ["overview"]}).status_code == 400  # (not one that can be)
+        assert api.get("/api/assistants/access").json()["withheld"] == ["ed", "grades"]
+        assert api.put("/api/assistants/access", json={"withheld": []}).json()["withheld"] == []
+    assert config.read_text() == before  # (nothing withheld: nothing about it left)
+
+
+def test_whats_on_ed_isnt_shared_whatever_kind_it_is(root, course):
+    pull(root, course)
+    ed = '"source": "ed", "ed": {"replies": 0, "answered": false, "staff_answered": false, "pinned": true, "staff": true}'
+    with Engine(root) as e:
+        for kind, doc_id, title in (("post", "ed-5", "Is lecture recorded?"), ("announcement", "ed-6", "Recorded lecture is up")):
+            e.state.db.execute("INSERT INTO documents VALUES (1, ?, ?, ?, '', ?, 'ed')", (
+                kind, doc_id, title, f'{{"title": "{title}", "message": "<p>x</p>", "posted_at": "2026-10-20T00:00:00Z", {ed}}}'))
+        e.state.commit()
+        e.reindex()
+    titles = lambda got: sorted(r["title"] for r in got["results"])  # noqa: E731
+    assert titles(ok(root, "search", query="recorded")) == ["Is lecture recorded?", "Recorded lecture is up"]
+
+    withhold(root, "ed")
+    found = ok(root, "search", query="recorded")
+    assert found["results"] == [] and "Ed" in found["withheld"]
+    assert [a["title"] for a in ok(root, "list_items", course="1", kind="announcement")["items"]] == ["Midterm room"]
+    for name, args in (("list_items", {"course": "1", "kind": "post"}), ("search", {"query": "recorded", "source": "ed"}),
+                       ("read", {"course": "1", "kind": "post", "id": "ed-5"}),
+                       ("read", {"course": "1", "kind": "announcement", "id": "ed-6"})):
+        failed, said = call(root, name, **args)
+        assert failed and "doesn't share Ed" in said, (name, args)
+    o = ok(root, "course_overview", course="1")
+    assert "ed" not in o and "ed" not in o["counts"] and [a["title"] for a in o["announcements"]] == ["Midterm room"]
+
+    # An announcement on Ed is an announcement too: not shared when those aren't.
+    withhold(root, "announcements")
+    assert titles(ok(root, "search", query="recorded")) == ["Is lecture recorded?"]
+    assert [p["title"] for p in ok(root, "course_overview", course="1")["ed"]] == ["Is lecture recorded?"]
+    assert call(root, "read", course="1", kind="announcement", id="ed-6")[0]
+
+
+def test_another_versions_rules_arent_taken_for_whole_views_and_stay(root, course):
+    """A row that says more than a thing (a part of it, whose posts) isn't understood here."""
+    pull(root, course)
+    config = root / ".canvas" / "config.toml"
+    config.write_text(config.read_text() + '''
+[[assistant.withheld]]
+type = "view"
+view = "announcements"
+parts = ["author"]
+
+[[assistant.withheld]]
+type = "view"
+view = "grades"
+''')
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        assert api.get("/api/assistants/access").json()["withheld"] == ["grades"]
+        assert ok(root, "list_items", course="1", kind="announcement")["items"]  # (announcements are shared)
+        assert api.put("/api/assistants/access", json={"withheld": ["files"]}).json()["withheld"] == ["files"]
+        kept = tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"]
+        assert kept == [{"type": "view", "view": "files"}, {"type": "view", "view": "announcements", "parts": ["author"]}]
+        assert api.put("/api/assistants/access", json={"withheld": []}).json()["withheld"] == []
+        assert tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"] == kept[1:]

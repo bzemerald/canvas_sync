@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { LangPref } from "./i18n";
 import { slots } from "./slots";
-import type { Placed, Shown } from "./things";
+import type { Placed, Shown, ViewName } from "./things";
 
 export type Kind = "file" | "page" | "assignment" | "announcement" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
 
@@ -599,6 +599,14 @@ export interface AssistantPreview {
   backup: string | null; // where the file is kept first
 }
 export const assistants = () => api<Assistant[]>("/assistants");
+/** What AI apps may read (src/canvas_sync/access.py), every one of them alike: the views that can
+ * be withheld, in the order to list them, and those that are. */
+export interface AssistantAccess {
+  views: ViewName[];
+  withheld: ViewName[];
+}
+export const assistantAccess = () => api<AssistantAccess>("/assistants/access");
+export const setAssistantAccess = (withheld: ViewName[]) => put<AssistantAccess>("/assistants/access", { withheld });
 /** Puts the app's package in Downloads. `opened`: in the app, which asks; else it's shown there. */
 export const assistantPackage = (id: string) =>
   api<{ path: string; opened: boolean }>(`/assistants/${id}/package`, { method: "POST" });

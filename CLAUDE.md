@@ -70,6 +70,10 @@ without the Canvas website or Finder.
     `agent.py` get the same answers. Tests patch Canvas at `backend.CanvasClient`.
   - `agent.py`: `canvas mcp`, the courses for an AI assistant over MCP (the `mcp` SDK, 2.x:
     `MCPServer`). Read-only: nothing marked seen or recorded, no Canvas or Ed calls.
+    `access.py`: what AI apps may read, for every tool alike (`Scope`): the student withholds
+    things in Settings (config.toml's `[assistant] withheld`, things; for now views of no course:
+    that sort of thing in every course), from every AI app alike. A new tool asks its `Scope`,
+    and its result says what was left out (`note`).
     `assistants.py`: what's installed in AI apps to use it, a package of each app's own kind that
     the app hands over (Settings; `canvas addon`) and the user installs there: Claude's extension
     (.mcpb), ChatGPT's plugin (.zip, agent-plugins.org). Nothing of an AI app's is written, but for
@@ -102,7 +106,8 @@ without the Canvas website or Finder.
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
     the courses; last, the first time, linking an AI app or skipping it).
-    `Assistants.tsx`: the AI apps found here and handing each its package, for that step and Settings.
+    `Assistants.tsx`: the AI apps found here and handing each its package, for that step and Settings;
+    and what they may read (`AssistantPermissions`: a switch for each view that can be withheld).
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).
   - `src/Launcher.tsx`: the search window (⌘⇧Space).
@@ -228,6 +233,8 @@ without the Canvas website or Finder.
       as deleted. (`migrate_folder_names`: folders older versions renamed on disk go back.)
     - `[course_icons]`, `[sidebar]` order, hidden courses.
     - `[ed.courses]`: each course's Ed course (0: none, as chosen).
+    - `[assistant]` `withheld`: what AI apps aren't shown (access.py), a list of things. (Rows that
+      say more than a thing are another version's: not read, and left as they are.)
   - Notes typed on an overview: `<sync folder>/.canvas/notes/<course>/<id>.md`.
   - `~/.config/canvas-sync/app.toml`: app prefs (language, auto sync, the default `tabs` and
     `overview`: views of no course). Tests must never touch the real one (conftest.py points
