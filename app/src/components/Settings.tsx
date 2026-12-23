@@ -26,7 +26,7 @@ import { Button, Dialog } from "./Dialog";
 import { LanguagePicker } from "./LanguagePicker";
 import { updateSaying } from "./VersionLine";
 import { switchAccount } from "./Setup";
-import { SignInDialog, inputClass } from "./SignIn";
+import { SignInDialog } from "./SignIn";
 import { Segmented, Toggle } from "./Controls";
 
 const AUTO_SYNC: [number, string][] = [
@@ -98,7 +98,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
   const last = sync?.running ? null : sync?.last_synced ?? sync?.finished_at ?? null;
   const parts: [string, string][] = [
     ["account", t("Account")], ["sync", t("Sync")], ["search", t("Search")],
-    ...(account?.set_up ? [["gradescope", "Gradescope"], ["ed", "Ed"], ["ai", t("AI assistants")]] as [string, string][] : []),
+    ...(account?.set_up ? [["gradescope", "Gradescope"], ["ed", "Ed Discussion"], ["ai", t("AI assistants")]] as [string, string][] : []),
     ["appearance", t("Appearance")], ["general", t("General")],
   ];
   const { scroller, at, go } = useParts(parts.map(([id]) => id));
@@ -174,7 +174,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
         </Section>
 
         {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} onSync={onSync} />}
-        {account?.set_up && <EdSection syncing={!!sync?.running} />}
+        {account?.set_up && <EdSection syncing={!!sync?.running} onSync={onSync} />}
         {account?.set_up && <AssistantSection />}
 
         <Section id="appearance" title={t("Appearance")}>
@@ -268,73 +268,44 @@ function AccountStatus({ account, check }: { account: AccountInfo; check: { ok: 
   );
 }
 
-/** Ed: connecting it (a token made on Ed), how it's going, and which course each Ed course is. */
-function EdSection({ syncing }: { syncing: boolean }) {
+/** Ed: reading it when syncing (signed in to through Canvas: nothing to type), how that's going,
+ * and which course each Ed course is. */
+function EdSection({ syncing, onSync }: { syncing: boolean; onSync: () => void }) {
   const [state, setState] = useState<api.EdState | null>(null);
-  const [token, setToken] = useState<string | null>(null); // connecting
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
-    if (!syncing) void api.ed().then(setState, () => {}); // (again after a sync: how it went)
+    void api.ed().then(setState, () => {}); // (again after a sync: how it went)
   }, [syncing]);
   if (!state) return null;
-
-  const connect = async () => {
-    setBusy(true);
+  const act = (call: Promise<api.EdState>) => {
     setError(null);
-    try {
-      setState(await api.connectEd(token ?? ""));
-      setToken(null);
-    } catch (e) {
-      setError(edSaying((e as Error).message));
-    } finally {
-      setBusy(false);
-    }
+    void call.then(setState, (e) => setError(friendly((e as Error).message)));
   };
-  const act = (call: Promise<api.EdState>) => void call.then(setState, (e) => setError(friendly((e as Error).message)));
+  /** Turned on, it's read at once: a sync, which the window follows (the backend has started it). */
+  const turn = (on: boolean) => act(api.setEd(on).then((s) => (on && onSync(), s)));
   // Newest term first; of those not matched, ones still going on first.
   const courses = [...state.courses].sort((a, b) => termRank(b.term) - termRank(a.term));
   const linked = courses.filter((c) => c.course !== null);
   const others = courses.filter((c) => c.course === null).sort((a, b) => Number(a.archived) - Number(b.archived));
   const canvas = [...state.canvas].sort((a, b) => termRank(b.term) - termRank(a.term));
+  const wrong = error ?? (state.on && state.error ? edSaying(state.error) : null);
 
   return (
-    <Section id="ed" title="Ed" brand="ed">
-      {state.connected && token === null ? (
-        <Row label={t("Account")}>
-          <Who name={state.user ?? t("Ed user")}
-            where={state.error ? <span className="text-danger">{edSaying(state.error)}</span>
-              : state.ok_at ? t("Last synced {when}", { when: shortDate(state.ok_at) }) : "edstem.org"}>
-            {state.error
-              ? <span className="flex shrink-0 items-center gap-1 text-xs text-danger"><CircleAlert className="size-3.5" />{t("Something's wrong")}</span>
-              : <span className="flex shrink-0 items-center gap-1 text-xs text-ok"><CheckCircle2 className="size-3.5" />{t("Connected")}</span>}
-          </Who>
-          <Button onClick={() => setToken("")}>{t("Replace token…")}</Button>
-          <Button onClick={() => act(api.disconnectEd())}>{t("Disconnect")}</Button>
-        </Row>
-      ) : token === null ? (
-        <Row label="Ed Discussion" brand="ed" hint={t("Once connected, each course's announcements and posts on Ed show up in the course. Read-only: nothing is posted for you or marked as read.")}>
-          <Button onClick={() => setToken("")}>{t("Connect…")}</Button>
-        </Row>
-      ) : (
-        <Row label="Ed Discussion" brand="ed"
-          hint={
-            <>
-              {t("Create a token on Ed's “Settings → API Tokens” page and paste it here.")}{" "}
-              <button onClick={() => void api.openExternal(state.token_page)} className="text-accent hover:underline">
-                {t("Open Ed's token page")}
-              </button>
-              {error && <span className="mt-1 block text-danger">{error}</span>}
-            </>
-          }>
-          <input type="password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} placeholder={t("Paste the token")}
-            autoComplete="off" spellCheck={false} className={`${inputClass} max-w-xs`} onKeyDown={(e) => e.key === "Enter" && !busy && void connect()} />
-          <Button primary disabled={!token.trim() || busy} onClick={() => void connect()}>{busy ? t("Connecting…") : t("Connect")}</Button>
-          <Button onClick={() => (setToken(null), setError(null))}>{t("Cancel")}</Button>
-        </Row>
-      )}
-      {state.courses.length > 0 && (
+    <Section id="ed" title="Ed Discussion" brand="ed">
+      <Row label={t("Enable Ed Discussion")}
+        hint={
+          <>
+            {t("Integrate each course's announcements and posts on Ed Discussion into the course.")}
+            {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
+              : state.on && !syncing && state.ok_at && <span className="mt-1 block text-fg-soft">{t("Last read {when}", { when: shortDate(state.ok_at) })}</span>}
+          </>
+        }>
+        {/* (While a sync runs it can't be turned off, nor on to any effect: dimmed.) */}
+        <Toggle on={state.on} onChange={turn} disabled={syncing} />
+        {state.on && syncing && <span className="text-xs text-muted">{t("Syncing…")}</span>}
+      </Row>
+      {state.on && state.courses.length > 0 && (
         <Row label={t("Courses")} hint={others.length > 0 && (
           <button onClick={() => setShowAll(!showAll)} className="text-accent hover:underline">
             {showAll ? t("Only the matched ones") : tn("1 more Ed course that isn't one of your courses", "{n} more Ed courses that aren't any of your courses", { n: others.length })}

@@ -51,9 +51,7 @@ GAP = 1.5  # seconds between one thing asked of Gradescope and the next (a page,
 REST = timedelta(hours=6)  # how long Gradescope is left alone after it objected
 AGAIN = timedelta(days=1)  # how long what a submission's page said is taken as it is (then it's asked again, when opened)
 FRESH = 60.0  # seconds a sign-in is new for: signed out within them, something's wrong (not just time)
-# What a form on the way has (LTI 1.3's, 1.1's): only those are sent on, as a browser's script
-# sends them. A form that asks you something (to link an account, say) is left alone.
-LAUNCH_FIELDS = {"id_token", "login_hint", "state", "oauth_signature"}
+LAUNCH_FIELDS = lti.LAUNCH_FIELDS
 
 # What went wrong, as the app tells it. The first row ends a visit; the second, a course's part.
 SIGNED_OUT, UNREACHABLE, REFUSED, SIGNED_OUT_THERE = "signed out of Canvas", "can't reach Gradescope", "Gradescope refused", "signed out of Gradescope"

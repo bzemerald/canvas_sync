@@ -50,7 +50,7 @@
    - **A folder** for your course files, e.g. a new folder called `Canvas` in your home folder.
 4. If your Mac asks whether Canvas Sync may use your keychain, click **Always Allow**. That's
    where it keeps the token.
-5. *(Optional)* EdStem: In Settings, connect to EdStem with a token made on Ed's *Settings → API Tokens* page.
+5. *(Optional)* Ed Discussion: turn on **Enable Ed Discussion** in Settings. It signs in through Canvas (a course with Ed Discussion in its menu); nothing to type.
 6. *(Optional)* AI assistants: the last steps of setting up (or Settings → AI assistants, any time) give you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
 
 The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app starts and every hour (both can be changed in Settings).
@@ -193,7 +193,7 @@ again after a rebuild.
   app.toml                          ← the app's preferences, the default tabs and overview
 ```
 
-Canvas and Ed tokens are in the keychain.
+The Canvas token (or sign-in) and the sign-in to Ed are in the keychain.
 
 In `.canvas/config.toml`, besides the sync settings:
 

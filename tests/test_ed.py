@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from canvas_sync.things import Thing
 from canvas_sync.config import Account, Settings, set_ed_courses
 from canvas_sync.models import Course
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
-from fake_ed import TOKEN, FakeEd
+from fake_ed import ED_DISCUSSION, TOKEN, FakeEd
 
 
 @pytest.fixture
@@ -36,8 +37,13 @@ def web(fake: FakeCanvas, fake_ed: FakeEd, monkeypatch, tmp_path) -> dict[str, s
     test. Returns the Keychain."""
     real = httpx.AsyncClient
 
+    fake.tabs = [ED_DISCUSSION]
+    fake.launch_signs_in = True  # (signed in to Canvas with a token: its one-time link opens Ed)
+
     def handle(req: httpx.Request) -> httpx.Response:
-        return fake_ed.handle(req) if req.url.host.endswith("edstem.org") else fake.handle(req)
+        if req.url.host.endswith("edstem.org"):
+            return fake_ed.handle(req)
+        return ("canvas_session=" in req.headers.get("cookie", "") and fake_ed.canvas(req)) or fake.handle(req)
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)}))
     saved: dict[str, str] = {BASE: "t"}
@@ -77,25 +83,28 @@ def test_match():
     assert ed.match(found, canvas) == {1: 70, 3: 53, 5: 7}  # MATH 53: its lecture, not the section
 
 
-def test_connect_and_link(root, tmp_path, fake, fake_ed, web):
+def test_turned_on_it_signs_in_through_canvas(root, tmp_path, fake, fake_ed, web):
     pull(root, fake)
     with client(root, tmp_path) as api:
-        assert api.get("/api/ed").json()["connected"] is False
-        assert api.post("/api/ed/connect", json={"token": "nope"}).json()["detail"] == "token rejected"
-
-        info = api.post("/api/ed/connect", json={"token": f" {TOKEN} "}).json()
-        assert info["connected"] and info["user"] == "Ann Ed" and info["error"] is None
-        assert info["token_page"] == "https://edstem.org/au/settings/api-tokens"  # it found the region
+        assert api.get("/api/ed").json()["on"] is False
+        assert api.put("/api/ed", json={"on": True}).json()["on"] is True
+        assert wait_for_sync(api)["ed_error"] is None
+        # Signed in by opening the course's Ed from Canvas: nothing typed. The region is where that led,
+        # and the course whose menu it was is that Ed course.
+        info = api.get("/api/ed").json()
+        assert info["on"] and info["error"] is None and info["ok_at"]
         assert {c["id"]: c["course"] for c in info["courses"]} == {501: 1, 502: None}
-        assert web["edstem:au"] == TOKEN and links(root) == {1: 501}
-        assert Account.load().ed_region == "au"
-        wait_for_sync(api)
+        assert web["edstem:au"] == TOKEN and links(root) == {1: 501} and fake_ed.sign_ins == 1
+        assert Account.load().ed_region == "au" and Account.load().ed is True
+        # The sign-in is kept, and renewed with each sync: not signed in again.
+        api.post("/api/sync", json={})
+        assert wait_for_sync(api)["ed_error"] is None
+        assert (fake_ed.sign_ins, fake_ed.renewals) == (1, 1)
 
-        # Not this course after all: it stays that way, through syncs and connecting again.
+        # Not this course after all: it stays that way, through syncs.
         info = api.put("/api/ed/link", json={"ed": 501, "course": None}).json()
         assert {c["id"]: c["course"] for c in info["courses"]} == {501: None, 502: None}
-        assert links(root) == {1: 0}
-        api.post("/api/ed/connect", json={"token": TOKEN})
+        api.post("/api/sync", json={})
         assert wait_for_sync(api)["ed_error"] is None
         assert links(root) == {1: 0}
 
@@ -107,15 +116,16 @@ def test_connect_and_link(root, tmp_path, fake, fake_ed, web):
         api.put("/api/ed/link", json={"ed": 501, "course": None})
         assert links(root) == {1: 502}
 
-        api.post("/api/ed/disconnect")
-        assert api.get("/api/ed").json()["connected"] is False
-        assert "edstem:au" not in web
-        assert links(root) == {1: 502}  # kept, for connecting again
+        # Off: the sign-in is forgotten and what came from Ed goes; which course is which stays, for turning it on again.
+        info = api.put("/api/ed", json={"on": False}).json()
+        assert (info["on"], info["courses"], info["ok_at"]) == (False, [], None)
+        assert "edstem:au" not in web and Account.load().ed is False
+        assert links(root) == {1: 502}
 
 
 def test_ed_failing_doesnt_stop_a_sync(root, tmp_path, fake, fake_ed, web):
     with client(root, tmp_path) as api:
-        api.post("/api/ed/connect", json={"token": TOKEN})
+        api.put("/api/ed", json={"on": True})
         wait_for_sync(api)
         fake_ed.status = 500
         api.post("/api/sync", json={})
@@ -125,21 +135,27 @@ def test_ed_failing_doesnt_stop_a_sync(root, tmp_path, fake, fake_ed, web):
         assert info["error"] == "can't reach Ed" and info["ok_at"]  # (when it last worked)
         assert len(info["courses"]) == 2  # what came from Ed before stays
 
-        web["edstem:au"] = "revoked"
+        # A sign-in Ed doesn't take any more (it ran out, or was ended there): signed in anew, through Canvas.
+        web["edstem:au"] = "ended"
         fake_ed.status = 200
         api.post("/api/sync", json={})
-        assert wait_for_sync(api)["ed_error"] == "token rejected"
-
-        web["edstem:au"] = TOKEN
-        api.post("/api/sync", json={})
         assert wait_for_sync(api)["ed_error"] is None
-        assert api.get("/api/ed").json()["error"] is None
+        assert web["edstem:au"] == TOKEN and fake_ed.sign_ins == 2
+
+        # Two-step sign-in on the Ed account: it wants a code, and that's said. No course with Ed in its menu: so is that.
+        web["edstem:au"] = "ended"
+        fake_ed.gives = "x." + base64.urlsafe_b64encode(b'{"type":"2fa"}').decode().rstrip("=") + ".y"
+        api.post("/api/sync", json={})
+        assert wait_for_sync(api)["ed_error"] == "Ed asks for a second step"
+        fake.tabs = []
+        api.post("/api/sync", json={})
+        assert wait_for_sync(api)["ed_error"] == "no course opens Ed"
 
 
 def ed_sync(root: Path) -> str | None:
     async def go():
         with Engine(root) as e:
-            return await ed.sync(e, TOKEN, "au")
+            return await ed.read(e, TOKEN, "au")
     return asyncio.run(go())
 
 
@@ -158,7 +174,7 @@ def linked(root, fake, fake_ed, web) -> FakeEd:
 
 def test_pull_on_the_command_line_syncs_ed_too(root, linked, web, monkeypatch):
     web["edstem:au"] = TOKEN
-    monkeypatch.setattr(Account, "load", classmethod(lambda cls: Account(BASE, root, "Test", ed_region="au")))
+    monkeypatch.setattr(Account, "load", classmethod(lambda cls: Account(BASE, root, "Test", ed_region="au", ed=True)))
     linked.thread(501, 9001, "HW 3 megathread", user=1)
     result = CliRunner().invoke(cli.app, ["pull"])
     assert result.exit_code == 0, result.output

@@ -45,12 +45,14 @@ without the Canvas website or Finder.
   - `finding.py`: the app's search of what things say (`find`: the index's, with misspellings
     taken for what's there, and by meaning when that's on).
   - `discover.py`: finding files through modules and pages.
-  - `ed.py`: Ed (edstem.org): its unofficial API (read-only, a token from Ed's settings), which
-    Canvas course each Ed course is.
+  - `ed.py`: Ed (edstem.org): its unofficial API (read-only; off until turned on in Settings, `ed`
+    in `~/.config/canvas-sync/config.toml`). Signed in to by opening a course's Ed from Canvas
+    (`sign_in`, an LTI launch: lti.py), which leaves a sign-in that lasts two weeks and is renewed
+    with each sync (`session`): no token is typed. Which Canvas course each Ed course is.
   - `lti.py`: opening a course's external tool as a browser signed in to Canvas does (an LTI
     launch: forms sent on, some of them Canvas's), with either sign-in: a browser's cookies, or,
     for a token, the one-time link Canvas gives for the tool (`start`), which signs in whoever
-    follows it. `kaltura.py` (recordings) and `gradescope.py` open theirs with it. `gradescope.py`: a course's assignments on Gradescope and what they got,
+    follows it. `kaltura.py` (recordings), `gradescope.py` and `ed.py` open theirs with it. `gradescope.py`: a course's assignments on Gradescope and what they got,
     read off its page there (no API; read-only), each a document of the course (an assignment,
     `source` gradescope, id `gs-<id>`, said as Canvas says its own). Gradescope's terms don't allow
     it, so it's off until turned on (Settings; `gradescope` in `~/.config/canvas-sync/config.toml`)
@@ -289,7 +291,7 @@ without the Canvas website or Finder.
   - `~/.config/canvas-sync/app.toml`: app prefs (language, `appearance` and `color_scheme`, auto
     sync, the default `tabs` and `overview`: views of no course). Tests must never touch the real
     one (conftest.py points `CANVAS_SYNC_HOME` elsewhere).
-  - The Canvas token is in the keychain; so is Ed's (`edstem:<region>`), its region and your name
+  - The Canvas token is in the keychain; so is the sign-in to Ed (`edstem-session:<region>`), its region and your name
     there in `~/.config/canvas-sync/config.toml`.
 
 ## Checking the app's UI

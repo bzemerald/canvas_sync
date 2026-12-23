@@ -13,7 +13,7 @@ new version.
   app opens" is "Sync when the app starts": it's when the app is launched, not when its window
   comes back.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
-- Settings' parts are in a new order: Account, Sync, Search, Gradescope, Ed, AI assistants,
+- Settings' parts are in a new order: Account, Sync, Search, Gradescope, Ed Discussion, AI assistants,
   Appearance, General.
 - Settings says how you're signed in to Canvas: with SSO, or with an access token.
 - Signing in to Canvas starts on the sign-in page (SSO), now the first of the two ways; an access
@@ -88,8 +88,11 @@ new version.
   the whole app (Classic, Graphite, Ocean, Mint, Clay, Iris). Every window changes as you choose,
   the search window too. A scheme is a few colors that all the others are made from, so everything
   follows it: the sidebar, what's selected, buttons, badges, the pages you read.
-- Settings shows whose Canvas and Ed accounts these are as cards: a border, and a fill a shade off
-  the page.
+- Ed needs no token any more. Settings has "Enable Ed Discussion": turned on, it signs in to Ed
+  through Canvas (a course whose menu has Ed Discussion), with either way of signing in to Canvas,
+  syncs at once, and stays signed in. Connected with a token before, it's on, and signs in anew.
+  Turned off, what came from Ed goes. The part is called Ed Discussion.
+- Settings shows whose Canvas account this is as a card: a border, and a fill a shade off the page.
 - In Settings, other sites and apps have their icons before their names: Canvas, Ed, Gradescope,
   Claude, ChatGPT (and where AI apps are linked while setting up).
 - Settings no longer scrolls sideways (a scrollbar along its bottom, with scrollbars always shown).

@@ -17,6 +17,9 @@ import httpx
 from .api import CanvasClient, CanvasError
 
 MAX_HOPS = 10
+# What a form on the way has (LTI 1.3's, 1.1's): only those are sent on, as a browser's script
+# sends them. A form that asks you something (to link an account, say) is left alone.
+LAUNCH_FIELDS = {"id_token", "login_hint", "state", "oauth_signature"}
 
 
 class Lost(Exception):

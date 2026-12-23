@@ -1,14 +1,19 @@
 """Ed (edstem.org), where many courses talk: announcements, a thread per assignment, questions.
 
 Ed has no documented API. What it serves its own pages is used, as smartspot2/edapi found it,
-read-only, with a token you make in Ed's settings. Each Ed course belongs to one Canvas course
-(matched by its code and term; changeable in Settings): what's on it is that course's.
+read-only. It's signed in to as its pages are when Ed is opened from a course's menu on Canvas
+(`sign_in`: an LTI launch, lti.py, with either sign-in to Canvas), which leaves a sign-in that
+lasts two weeks and is renewed as it's used (`session`); nothing is typed. Each Ed course belongs
+to one Canvas course (the one whose menu opened it; the rest matched by code and term; changeable
+in Settings): what's on it is that course's.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import html
+import json
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -16,7 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from . import __version__
+from . import __version__, lti
+from .api import CanvasClient, CanvasError, signed_out
 from .config import set_ed_courses
 from .courses import code_keys
 from .documents import canvas_copy
@@ -24,12 +30,14 @@ from .models import Course, Document
 from .times import time_of
 
 if TYPE_CHECKING:
+    from .config import Account
     from .engine import Engine
+    from .state import State
 
 # Ed keeps each region's accounts apart, each with its API at its own address.
 API = {"us": "https://us.edstem.org/api/", "eu": "https://eu.edstem.org/api/", "au": "https://edstem.org/api/"}
 USER_AGENT = f"canvas-sync/{__version__}"  # Ed's firewall turns away requests without one
-TOKEN_PAGE = "https://edstem.org/{region}/settings/api-tokens"
+TOOL_LABEL = "ed discussion"  # what its tool is called in a course's menu
 SOURCE = "ed"  # in state.sources, and documents' `source`
 PAGE = 100  # threads per request (Ed's most)
 MAX_PAGES = 300
@@ -37,7 +45,8 @@ MAX_PAGES = 300
 THREAD_FIELDS = ("id", "type", "title", "content", "created_at", "category", "is_pinned")
 
 # What went wrong, as the app tells it.
-REJECTED, UNREACHABLE, CHANGED = "token rejected", "can't reach Ed", "Ed changed"
+REJECTED, UNREACHABLE, CHANGED = "token rejected", "can't reach Ed", "Ed changed"  # (REJECTED: the sign-in, not taken)
+SIGNED_OUT, NO_DOOR, SECOND_STEP = "signed out of Canvas", "no course opens Ed", "Ed asks for a second step"
 
 
 class EdError(Exception):
@@ -51,7 +60,7 @@ class EdClient:
         self.region = region
         self._http = httpx.AsyncClient(
             base_url=API[region],
-            headers={"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT},
+            headers={"X-Token": token, "User-Agent": USER_AGENT},  # (as Ed's own pages send a sign-in)
             timeout=httpx.Timeout(30, connect=15),
             transport=transport,
         )
@@ -63,9 +72,12 @@ class EdClient:
         await self._http.aclose()
 
     async def get(self, path: str, **params: Any) -> dict[str, Any]:
+        return await self.ask("GET", path, **params)
+
+    async def ask(self, method: str, path: str, **params: Any) -> dict[str, Any]:
         for attempt in range(4):
             try:
-                resp = await self._http.get(path, params=params)
+                resp = await self._http.request(method, path, params=params or None)
             except httpx.HTTPError as e:
                 raise EdError(UNREACHABLE) from e
             if resp.status_code == 429 and attempt < 3:  # slow down, as asked
@@ -83,6 +95,13 @@ class EdClient:
         if not isinstance(data, dict):
             raise EdError(CHANGED)
         return data
+
+    async def renewed(self) -> str:
+        """The sign-in, good for two weeks more (as Ed's pages renew theirs whenever they load)."""
+        token = (await self.ask("POST", "renew_token")).get("token")
+        if not isinstance(token, str):
+            raise EdError(CHANGED)
+        return token
 
     async def user(self) -> dict[str, Any]:
         """You, and your courses on Ed."""
@@ -128,16 +147,94 @@ class EdClient:
         return threads, users
 
 
-async def find(token: str) -> tuple[str, dict[str, Any]]:
-    """Which region's Ed the token is for, and what /user says there."""
-    reasons = []
-    for region in API:
-        async with EdClient(token, region) as client:
-            try:
-                return region, await client.user()
-            except EdError as e:
-                reasons.append(e.reason)
-    raise EdError(REJECTED if REJECTED in reasons else reasons[0])
+def tool_of(state: State, course: int) -> int | None:
+    """The course's Ed, if its menu has it."""
+    from .content import tools
+
+    return next((t["id"] for t in tools(state, course)
+                 if TOOL_LABEL in (label := (t["label"] or "").strip().casefold()) or label == "ed"), None)
+
+
+async def sign_in(client: CanvasClient, course_id: int, tool_id: int,
+                  transport: httpx.AsyncBaseTransport | None = None) -> tuple[str, str, int]:
+    """Sign in to Ed by opening a course's Ed from Canvas, as a browser does: the region your
+    account is in, the sign-in, and which course there the Canvas course is. Ed's page is given
+    a sign-in good for once, which it trades for one that lasts."""
+    canvas = httpx.URL(client.base_url).host
+    async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(30, connect=15), transport=transport) as http:
+        try:
+            page = await lti.go(client, http, "GET", await lti.start(client, course_id, tool_id))
+            for _ in range(6):
+                if page.url.host == canvas and signed_out(page):
+                    raise EdError(SIGNED_OUT)
+                step = next((f for f in lti.forms(page) if lti.LAUNCH_FIELDS & f.fields.keys()), None)
+                if step is None or "_logintoken" in page.url.params:
+                    break
+                page = await lti.go(client, http, "POST", step.action, step.fields)
+            m = re.fullmatch(r"/(\w+)/courses/(\d+)(?:/.*)?", page.url.path)
+            once = page.url.params.get("_logintoken")
+            if not (page.url.host or "").endswith("edstem.org") or not m or m[1] not in API or not once:
+                raise EdError(CHANGED)
+            got = await http.post(f"{API[m[1]]}login_token", json={"login_token": once})
+            token = got.json().get("token") if got.is_success else None
+        except CanvasError as err:  # (a token Canvas doesn't take any more; or no link from it)
+            raise EdError(SIGNED_OUT if err.signed_out else UNREACHABLE) from err
+        except httpx.HTTPError as err:
+            raise EdError(UNREACHABLE) from err
+        except (lti.Lost, ValueError) as err:
+            raise EdError(CHANGED) from err
+    if not isinstance(token, str):
+        raise EdError(CHANGED)
+    if _claims(token).get("type") == "2fa":  # (two-step sign-in is on for the account: it wants a code, which isn't the app's to give)
+        raise EdError(SECOND_STEP)
+    return m[1], token, int(m[2])
+
+
+def _claims(token: str) -> dict[str, Any]:
+    """What a sign-in says of itself (it's a JWT); {}: it doesn't."""
+    try:
+        part = token.split(".")[1]
+        said = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return said if isinstance(said, dict) else {}
+    except (IndexError, ValueError):
+        return {}
+
+
+async def session(e: Engine, account: Account, client: CanvasClient, transport: httpx.AsyncBaseTransport | None = None) -> tuple[str, str]:
+    """The sign-in to Ed and its region: the one kept, renewed; or, when there's none or Ed
+    doesn't take it any more, a new one, through a course whose menu has Ed (which is then that
+    course's Ed course, unless you said otherwise). Kept with the account."""
+    if (token := account.ed_token()) and account.ed_region:
+        try:
+            async with EdClient(token, account.ed_region, transport) as ed:
+                token = await ed.renewed()
+            account.set_ed_token(account.ed_region, token)
+            return token, account.ed_region
+        except EdError as err:
+            if err.reason != REJECTED:
+                raise
+    door = next(((c.id, tool) for c in e.state.courses() if e.is_selected(c) and c.id not in e.settings.hidden
+                 and (tool := tool_of(e.state, c.id)) is not None), None)
+    if door is None:
+        raise EdError(NO_DOOR)
+    region, token, there = await sign_in(client, *door, transport)
+    account.clear_ed_token()
+    account.set_ed_token(region, token)
+    account.ed_region = region
+    account.save()
+    if door[0] not in e.settings.ed_courses:
+        set_ed_courses(e.config_file, {door[0]: there})
+        e.settings.ed_courses[door[0]] = there
+    return token, region
+
+
+def forget(e: Engine) -> None:
+    """Turned off: what came from Ed goes, with your courses there (which is which stays, in config.toml)."""
+    for c in e.state.courses():
+        if e.state.has_documents(c.id, SOURCE):
+            e.state.save_documents(c.id, [], SOURCE)
+    e.state.save_ed_courses([])
+    e.state.forget_source(SOURCE)
 
 
 def courses(user: dict[str, Any]) -> list[dict[str, Any]]:
@@ -361,9 +458,23 @@ async def refresh(e: Engine, client: EdClient) -> list[dict[str, Any]]:
     return found
 
 
-async def sync(e: Engine, token: str, region: str, courses: list[int] | None = None) -> str | None:
-    """What's on Ed for `courses` (None: all; each as its Ed course has it now), as a sync does
-    it. What went wrong (None: nothing), also kept in state.sources. A course that went wrong
+async def sync(e: Engine, account: Account, client: CanvasClient, courses: list[int] | None = None,
+               transport: httpx.AsyncBaseTransport | None = None) -> str | None:
+    """What's on Ed for `courses`, as a sync does it (`read`), signed in as the account is
+    (`session`: through Canvas, with `client`, when it has to be anew). What went wrong (None:
+    nothing), also kept in state.sources."""
+    try:
+        token, region = await session(e, account, client, transport)
+    except EdError as err:
+        e.state.record_source(SOURCE, err.reason)
+        e.state.commit()
+        return err.reason
+    return await read(e, token, region, courses)
+
+
+async def read(e: Engine, token: str, region: str, courses: list[int] | None = None) -> str | None:
+    """What's on Ed for `courses` (None: all; each as its Ed course has it now), with a sign-in.
+    What went wrong (None: nothing), also kept in state.sources. A course that went wrong
     keeps what it had; one that has no Ed course any more loses what came from Ed."""
     try:
         async with EdClient(token, region) as client:

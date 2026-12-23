@@ -69,10 +69,6 @@ class SiteRequest(BaseModel):
     url: str  # what was typed as the school's Canvas
 
 
-class TokenRequest(BaseModel):
-    token: str
-
-
 class AccessRequest(BaseModel):
     """What AI apps aren't shown; what's left out stays."""
     withheld: list[str] | None = None  # the views (access.VIEWS)
@@ -267,8 +263,7 @@ def routes(b: Backend) -> APIRouter:
         with b.engine() as e:
             links = {eid: cid for cid, eid in e.settings.ed_courses.items() if eid}
             return {
-                "connected": bool(account.ed_token()), "user": account.ed_user,
-                "token_page": ed.TOKEN_PAGE.format(region=account.ed_region or "us"),
+                "on": account.ed,
                 **e.state.source(ed.SOURCE),  # ok_at, error: how it went last
                 "courses": [{**x, "course": links.get(x["id"])} for x in e.state.ed_courses()],
                 "canvas": [{"id": c.id, "label": course_label(c, e.settings), "term": c.term} for c in e.state.courses()],
@@ -278,40 +273,25 @@ def routes(b: Backend) -> APIRouter:
     def get_ed() -> dict[str, Any]:
         return ed_info()
 
-    @r.post("/ed/connect")
-    async def connect_ed(req: TokenRequest) -> dict[str, Any]:
-        """Connect Ed with a token made in its settings (or a new one): which region's it is, who
-        you are there, your courses there, each linked to its Canvas course. Then a sync brings
-        what's on them."""
+    @r.put("/ed")
+    async def set_ed(req: OnRequest) -> dict[str, Any]:
+        """Read Ed when syncing, or not. On: a sync signs in to it (through Canvas) and brings what's
+        there. Off: the sign-in is forgotten and what came from Ed goes (which course is which stays)."""
         account = b.account
         assert account is not None
-        new_token = req.token.strip()
-        try:
-            region, me = await ed.find(new_token)
-        except ed.EdError as err:
-            raise HTTPException(400, err.reason)
-        account.set_ed_token(region, new_token)
-        account.ed_region, account.ed_user = region, me["user"].get("name") or None
-        account.save()
-        with b.engine() as e:
-            try:
-                async with ed.EdClient(new_token, region) as client:
-                    await ed.refresh(e, client)
-                e.state.record_source(ed.SOURCE)
-            except ed.EdError as err:
-                e.state.record_source(ed.SOURCE, err.reason)
-            e.state.commit()
-        b.try_sync()  # (one's running: the next brings Ed)
-        return ed_info()
-
-    @r.post("/ed/disconnect")
-    def disconnect_ed() -> dict[str, Any]:
-        """Forget the Ed token. What came from Ed stays, and which course each Ed course is."""
-        account = b.account
-        assert account is not None
-        account.clear_ed_token()
-        account.ed_region = account.ed_user = None
-        account.save()
+        if req.on:
+            account.ed = True
+            account.save()
+            b.try_sync()  # (one's running: the next brings Ed)
+        else:
+            b.unless_syncing()
+            account.clear_ed_token()
+            account.ed, account.ed_region, account.ed_user = False, None, None
+            account.save()
+            with b.engine() as e:
+                ed.forget(e)
+                e.state.commit()
+                e.reindex()
         return ed_info()
 
     @r.put("/ed/link")

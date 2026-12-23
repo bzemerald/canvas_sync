@@ -670,22 +670,19 @@ export const canvasLogin = (site: string, title: string, silent = false) =>
 export const canvasLogout = () => invoke("canvas_logout").catch(() => {});
 export const signOut = () => post<AccountInfo>("/account/signout", {});
 /** What went wrong with Ed (see errors.ts: edSaying). */
-export type EdError = "token rejected" | "can't reach Ed" | "Ed changed";
+export type EdError = "token rejected" | "can't reach Ed" | "Ed changed" | "signed out of Canvas" | "no course opens Ed" | "Ed asks for a second step";
 
-/** Ed: whether it's connected, how fetching from it went, and which course each Ed course is. */
+/** Ed: whether it's read when syncing, how that went, and which course each Ed course is. */
 export interface EdState {
-  connected: boolean;
-  user: string | null; // your name on Ed
-  token_page: string; // where Ed makes tokens
+  on: boolean;
   ok_at: string | null; // when it last worked
   error: EdError | null; // what went wrong since
   courses: { id: number; code: string; name: string; term: string; archived: boolean; course: number | null }[];
   canvas: { id: number; label: string; term: string | null }[]; // the courses one can be
 }
 export const ed = () => api<EdState>("/ed");
-/** Connect Ed with a token (or a new one); then a sync brings what's on it. */
-export const connectEd = (token: string) => post<EdState>("/ed/connect", { token });
-export const disconnectEd = () => post<EdState>("/ed/disconnect", {});
+/** On: a sync signs in to Ed (through Canvas) and brings what's there. Off: what came from it goes. */
+export const setEd = (on: boolean) => put<EdState>("/ed", { on });
 /** Which course an Ed course is (null: none). */
 export const linkEd = (edCourse: number, course: number | null) => put<EdState>("/ed/link", { ed: edCourse, course });
 /** Gradescope: whether it's read when syncing, how that went, and which course each course there is. */

@@ -791,9 +791,10 @@ class Account:
     base_url: str
     root: Path
     user: str | None = None  # your name on Canvas, as of signing in
-    ed_region: str | None = None  # where your Ed account is (us, au, eu), once connected
-    ed_user: str | None = None  # your name on Ed
+    ed_region: str | None = None  # where your Ed account is (us, au, eu), once signed in there
+    ed_user: str | None = None  # (your name on Ed, as older versions kept it)
     gradescope: bool = False  # read Gradescope when syncing (gradescope.py): off until turned on in Settings
+    ed: bool = False  # read Ed when syncing (ed.py): off until turned on in Settings
 
     @classmethod
     def load(cls) -> Account | None:
@@ -805,14 +806,16 @@ class Account:
         if not url or not root:
             return None
         return cls(url.rstrip("/"), Path(root).expanduser(), data.get("user") or None,
-                   data.get("ed_region") or None, data.get("ed_user") or None, bool(data.get("gradescope")))
+                   data.get("ed_region") or None, data.get("ed_user") or None, bool(data.get("gradescope")),
+                   # (Connected with a token, in a version that asked for one: on, and signed in anew.)
+                   bool(data["ed"] if "ed" in data else data.get("ed_region")))
 
     def save(self) -> None:
         ACCOUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
         doc = tomlkit.document()
         doc["base_url"] = self.base_url
         doc["root"] = str(self.root)
-        for key in ("user", "ed_region", "ed_user", "gradescope"):
+        for key in ("user", "ed_region", "ed_user", "gradescope", "ed"):
             if getattr(self, key):
                 doc[key] = getattr(self, key)
         write_whole(ACCOUNT_FILE, tomlkit.dumps(doc))
@@ -835,17 +838,17 @@ class Account:
         delete_secret(self.base_url)
 
     def ed_token(self) -> str | None:
-        if os.environ.get("ED_TOKEN"):
-            return os.environ["ED_TOKEN"]
-        return get_secret(f"edstem:{self.ed_region}") if self.ed_region else None
+        """The sign-in to Ed (ed.session: got through Canvas, renewed as it's used)."""
+        return get_secret(f"edstem-session:{self.ed_region}") if self.ed_region else None
 
     def set_ed_token(self, region: str, token: str) -> None:
         self.clear_ed_token()
-        set_secret(f"edstem:{region}", token)
+        set_secret(f"edstem-session:{region}", token)
 
     def clear_ed_token(self) -> None:
-        """Disconnect Ed: forget its token (what came from it stays, as do the courses linked)."""
+        """Forget the sign-in to Ed; and the token older versions asked for, made in Ed's settings."""
         if self.ed_region:
+            delete_secret(f"edstem-session:{self.ed_region}")
             delete_secret(f"edstem:{self.ed_region}")
 
 

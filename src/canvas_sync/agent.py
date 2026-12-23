@@ -552,7 +552,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                         if (extra := arrived.get((kind, s["id"]))) is not None:
                             out.append(brief(e, c, s, may) | {k: v for k, v in extra.items() if k != "updated"})
             sync: dict[str, Any] = {"last_synced": (t := e.state.last_synced()) and t.isoformat(timespec="seconds")}
-            if account.ed_region:
+            if account.ed:
                 ed = e.state.source("ed")
                 sync["ed"] = {"last_worked": ed.get("ok_at"), **({"error": ed["error"]} if ed.get("error") else {})}
             return may.note({"new": out, "sync": sync})

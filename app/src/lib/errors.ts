@@ -78,7 +78,10 @@ export function fileSaying(message: string): string {
 }
 
 const ED_SAYS: Record<string, string> = {
-  "token rejected": t("Ed doesn't accept this token: it may be mistyped, or revoked. Create a new one on Ed."),
+  "token rejected": t("Ed didn't take the sign-in. The next sync signs in again."),
+  "signed out of Canvas": t("Signed out of Canvas. Once you sign in again, the next sync reads Ed."),
+  "no course opens Ed": t("None of the courses you sync has Ed Discussion in its menu, so there's no way to sign in to it."),
+  "Ed asks for a second step": t("Your Ed account has two-step sign-in on, which Canvas Sync can't do."),
   "can't reach Ed": t("Can't reach Ed. Check your internet connection."),
   "Ed changed": t("Ed changed its interface, and Canvas Sync doesn't understand it for now. Please wait for an app update."),
 };

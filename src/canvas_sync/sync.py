@@ -33,9 +33,9 @@ async def other_sources(e: Engine, account: Account, course_ids: list[int], clie
     if client is not None:
         saying("Kaltura")
         await kaltura.sync(e, client, course_ids)
-    if account.ed_region and (token := account.ed_token()):
+    if client is not None and account.ed:
         saying("Ed")
-        error = await ed.sync(e, token, account.ed_region, course_ids)
+        error = await ed.sync(e, account, client, course_ids)
     if client is not None and account.gradescope:
         saying("Gradescope")  # (last: it's the slow one, a page at a time)
         await gradescope.sync(e, client, course_ids, visit)
