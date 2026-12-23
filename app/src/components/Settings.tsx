@@ -6,13 +6,13 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
 import { chooseAppearance, useAppearance, type Mode } from "../lib/appearance";
 import { shortDate } from "../lib/dates";
 import { edSaying, friendly, gradescopeSaying } from "../lib/errors";
-import { t, tn } from "../lib/i18n";
+import { t, tn, tx } from "../lib/i18n";
 import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from "../lib/launcherKeys";
 import { fileManager, isMac } from "../lib/keys";
 import { SCHEMES, type Scheme } from "../lib/schemes";
@@ -22,6 +22,7 @@ import { BrandIcon, brandOf, type Brand } from "./BrandIcon";
 import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
+import { SsoSignIn } from "./CourseView";
 import { Button, Dialog } from "./Dialog";
 import { LanguagePicker } from "./LanguagePicker";
 import { updateSaying } from "./VersionLine";
@@ -170,7 +171,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
         </Section>
 
         {account?.set_up && <EdSection syncing={!!sync?.running} />}
-        {account?.set_up && <GradescopeSection syncing={!!sync?.running} />}
+        {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} />}
 
         <Section id="search" title={t("Search")}>
           <LauncherKeysRow />
@@ -367,14 +368,17 @@ function EdSection({ syncing }: { syncing: boolean }) {
 }
 
 /** Gradescope: reading it when syncing (off until turned on: it isn't something Gradescope allows),
- * how that's going, and which course each course is there. */
-function GradescopeSection({ syncing }: { syncing: boolean }) {
+ * how that's going, and which course each course is there. Signed in with a token it's off and can't
+ * be turned on (a token doesn't open a course's tools): it says how to sign in so it can. */
+function GradescopeSection({ syncing, auth }: { syncing: boolean; auth: AccountInfo["auth"] }) {
   const [state, setState] = useState<api.GradescopeState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const ssoSignIn = useContext(SsoSignIn);
   useEffect(() => {
-    if (!syncing) void api.gradescope().then(setState, () => {}); // (again after a sync: how it went)
-  }, [syncing]);
+    // (Again after a sync: how it went; and signed in another way: whether it can be turned on.)
+    void api.gradescope().then(setState, () => {});
+  }, [syncing, auth]);
   if (!state) return null;
   const act = (call: Promise<api.GradescopeState>) => {
     setError(null);
@@ -386,21 +390,25 @@ function GradescopeSection({ syncing }: { syncing: boolean }) {
   const others = state.courses.filter((c) => !linked.includes(c));
   const canvas = [...state.canvas].sort((a, b) => termRank(b.term) - termRank(a.term));
   const wrong = error
-    ?? (!state.can ? t("It takes signing in to Canvas with SSO: an access token can't open Gradescope.")
-      : !state.on ? null
+    ?? (!state.on ? null
       : state.resting_until ? t("Gradescope refused to answer, so it's left alone until {when}.", { when: shortDate(state.resting_until) })
       : state.error ? gradescopeSaying(state.error) : null);
   return (
     <Section id="gradescope" title="Gradescope" brand="gradescope">
-      <Row label={t("Enable")}
+      <Row label={t("Enable Gradescope")}
         hint={
           <>
             {t("Integrate your grades on Gradescope into the “Grades” tab.")}
             {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
+              : !state.can ? (
+                <span className="mt-1 block text-fg-soft">
+                  {tx("To use Gradescope, {link}", { link: <button onClick={ssoSignIn} className="text-accent hover:underline">{t("sign in with SSO…")}</button> })}
+                </span>
+              )
               : state.on && <span className="mt-1 block text-fg-soft">{syncing ? t("Syncing…") : state.ok_at ? t("Last read {when}", { when: shortDate(state.ok_at) }) : t("The next sync reads it.")}</span>}
           </>
         }>
-        <Toggle on={state.on} onChange={turn} disabled={!state.can && !state.on} />
+        <Toggle on={state.on} onChange={turn} disabled={!state.can} />
       </Row>
       {state.on && state.courses.length > 0 && (
         <Row label={t("Courses")} hint={others.length > 0 && (

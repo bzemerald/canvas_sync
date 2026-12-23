@@ -106,6 +106,9 @@ new version.
   in, each question's score, and what points were given or taken for (its page is read when you
   open it, once, and again only after its score changes or a day has passed). AI apps are given
   what's read of Gradescope as assignments and grades, under the permissions those have.
+- Signed in with an access token, Settings' "Enable Gradescope" is off and can't be turned on
+  (signing in with one turns it off, and what came from Gradescope goes), and the line under it
+  signs you in with SSO, which is what it takes.
 
 ## 0.4.0 — 2026-11-15
 

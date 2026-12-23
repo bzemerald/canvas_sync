@@ -53,6 +53,7 @@ without the Canvas website or Finder.
     read off its page there (no API; read-only), each a document of the course (an assignment,
     `source` gradescope, id `gs-<id>`, said as Canvas says its own). Gradescope's terms don't allow
     it, so it's off until turned on (Settings; `gradescope` in `~/.config/canvas-sync/config.toml`)
+    (signed in with a token, which can't open it, it's turned off: `Backend.gradescope_takes_sso`)
     and asks no more than a person would (`Visit`: one sign-in a sync, a page at a time with a
     pause, and at a refusal it stops and is left alone for hours, `resting`). Anything new that
     asks Gradescope something goes through `Visit` (the app keeps one, signed in from sync to

@@ -431,6 +431,26 @@ def test_settings_turn_it_on_and_off(synced: Path, app: TestClient, gs: FakeGrad
         assert e.settings.gradescope_courses == {1: COURSE, 2: 501}  # (which is which stays)
 
 
+def test_a_token_turns_it_off(synced: Path, app: TestClient, tmp_path: Path, monkeypatch):
+    """Signed in with an access token (which can't open Gradescope), it's off, as if turned off:
+    what came from it goes, and it can't be turned on."""
+    with app as api:
+        api.put("/api/gradescope", json={"on": True})
+        wait_for_sync(api)
+        assert [h["title"] for h in api.get("/api/search", params={"q": "Lab"}).json()] == ["Lab 1"]
+        monkeypatch.setattr(Account, "token", lambda self: "t")  # (what signing in with one keeps)
+        assert api.post("/api/account/credentials", json={"token": "t"}).json()["auth"] == "token"
+        info = api.get("/api/gradescope").json()
+        assert (info["on"], info["can"], info["courses"]) == (False, False, [])
+        assert Account.load().gradescope is False
+        assert api.get("/api/search", params={"q": "Lab"}).json() == []
+        assert api.put("/api/gradescope", json={"on": True}).status_code == 400
+        assert api.get("/api/gradescope").json()["on"] is False
+    # Left on by a version that let it be (signed in with a token): off when the app starts.
+    server.create_app(Account(BASE, synced, "Test", gradescope=True), "s", prefs_path=tmp_path / "prefs.toml")
+    assert Account.load().gradescope is False
+
+
 def test_a_submissions_page_says_how_it_was_graded():
     detail = gradescope.submission_detail(submission_page("4.0", QUESTIONS, "11 Hours, 1 Minute Late", "5.0"))
     assert detail == {"submitted_at": "2026-09-23T00:00:00Z", "lateness": "11 Hours, 1 Minute Late", "score": 4.0, "out_of": 5.0, "questions": [

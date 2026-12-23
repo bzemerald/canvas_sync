@@ -243,11 +243,14 @@ def routes(b: Backend) -> APIRouter:
         account = b.account
         assert account is not None
         new_auth = req.auth()
+        if account.gradescope and new_auth.cookies is None:
+            b.unless_syncing()  # (a token turns Gradescope off, and what came from it goes)
         me = await _who(account.base_url, new_auth)
         account.user = me.get("name") or account.user
         account.save()
         account.set_auth(new_auth)
         b.leave_gradescope()
+        b.gradescope_takes_sso()
         return account_info()
 
     @r.post("/account/signout")
@@ -355,21 +358,19 @@ def routes(b: Backend) -> APIRouter:
 
     @r.put("/gradescope")
     async def set_gradescope(req: OnRequest) -> dict[str, Any]:
-        """Read Gradescope when syncing, or not. On: a sync brings it. Off: what came from it goes."""
+        """Read Gradescope when syncing, or not. On: a sync brings it (not signed in with a token,
+        which can't open it). Off: what came from it goes."""
         account = b.account
         assert account is not None
         if not req.on:
             b.unless_syncing()
-        account.gradescope = req.on
-        account.save()
-        if req.on:
-            b.try_sync()  # (one's running: the next brings Gradescope)
+            b.gradescope_off()
+        elif not gradescope_info()["can"]:
+            raise HTTPException(400, "Gradescope takes signing in with SSO")
         else:
-            b.leave_gradescope()
-            with b.engine() as e:
-                gradescope.forget(e)
-                e.state.commit()
-                e.reindex()
+            account.gradescope = True
+            account.save()
+            b.try_sync()  # (one's running: the next brings Gradescope)
         return gradescope_info()
 
     @r.put("/gradescope/link")

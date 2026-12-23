@@ -181,6 +181,25 @@ class Backend:
             return
         self.spawn(old.http.aclose())
 
+    def gradescope_off(self) -> None:
+        """Gradescope isn't read any more: what came from it goes."""
+        assert self.account is not None
+        self.account.gradescope = False
+        self.account.save()
+        self.leave_gradescope()
+        with self.engine() as e:
+            gradescope.forget(e)
+            e.state.commit()
+            e.reindex()
+
+    def gradescope_takes_sso(self) -> None:
+        """Signed in with a token, Gradescope is off: only a browser's sign-in opens a course's tools."""
+        account = self.account
+        if account is None or not account.gradescope or self.missing():
+            return
+        if (auth := account.auth()) is not None and auth.cookies is None:
+            self.gradescope_off()
+
     def update_files(self) -> None:
         """The sync folder and app.toml as an older version left them, the way this one keeps them."""
         migrations.update(self.account.root if self.account is not None else None, self.prefs_path)
