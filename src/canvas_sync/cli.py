@@ -15,8 +15,10 @@ from rich.markup import escape
 from rich.progress import Progress
 from rich.table import Table
 
+from . import gradescope
 from .api import Auth, CanvasClient, CanvasError
 from .config import PREFS_FILE, Account, ConfigError, set_course_listed
+from .courses import course_label
 from .courses import pick_courses as matching
 from .documents import whole_url
 from .engine import Engine, NotInitialized
@@ -29,6 +31,7 @@ from .migrations import migrate_folder_names
 from .search import Hit
 from .sync import keep_sign_in, other_sources
 from .sync import reindex as sync_reindex
+from .times import time_of
 
 app = typer.Typer(help="Sync Canvas course files into a local folder.", no_args_is_help=True)
 console = Console()
@@ -413,6 +416,57 @@ def addon(
         raise fail(f"no such app: {app_} (claude or chatgpt)")
     chosen = next(a for a in assistants.apps() if a.id == ids[app_])
     print(assistants.package(chosen, to, platform=platform or sys.platform))  # (whole: a path to use)
+
+
+@app.command("gradescope")
+def gradescope_(
+    courses: Annotated[Optional[list[str]], typer.Argument(help="Course ids, codes or names (default: those you sync and show)")] = None,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Show your assignments on Gradescope and what they got (a demo; needs a browser's sign-in to Canvas)."""
+
+    async def body(engine: Engine) -> list[tuple[str, dict | str]]:
+        client = engine.client
+        assert client is not None
+        if client.auth.cookies is None:
+            raise fail("an access token can't open Gradescope: sign in to Canvas with SSO in the app (or `canvas init --cookie`)")
+        known = engine.state.courses()
+        picked = (pick_courses(known, courses) if courses
+                  else [c for c in known if engine.is_selected(c) and c.id not in engine.settings.hidden])
+        there = [(c, tool) for c in picked if (tool := gradescope.tool_of(engine.state, c.id)) is not None]
+        if not there:
+            raise fail("none of these courses has Gradescope in its menu")
+        slots = asyncio.Semaphore(3)
+
+        async def one(c: Course, tool: int) -> dict | str:
+            async with slots:
+                try:
+                    return await gradescope.read(client, c.id, tool) or "its Gradescope tool opens something else"
+                except gradescope.GradescopeError as err:
+                    return err.reason
+
+        read = await asyncio.gather(*(one(c, tool) for c, tool in there))
+        return [(course_label(c, engine.settings), r) for (c, _), r in zip(there, read)]
+
+    results = with_engine(True, body)
+    if as_json:
+        print(json.dumps([{"canvas": label, **(r if isinstance(r, dict) else {"error": r})} for label, r in results], indent=2))
+        return
+    for label, r in results:
+        if isinstance(r, str):
+            console.print(f"\n[bold]{escape(label)}[/]  [red]{escape(r)}[/]")
+            continue
+        console.print(f"\n[bold]{escape(label)}[/]  [dim]{escape(r['name'] or '')} · {escape(r['term'] or '')} · {r['url']}[/]")
+        table = Table("assignment", "", "due", box=None, padding=(0, 2, 0, 0))
+        for a in r["assignments"]:
+            if a["status"] == "graded":
+                got = f"[green]{a['score']:g} / {a['out_of']:g}[/]"
+            else:
+                got = {"submitted": "[cyan]submitted[/]", "unsubmitted": "[dim]not handed in[/]"}.get(a["status"], escape(a["status"]))
+            due = time_of(a["due"])
+            table.add_row(escape(a["title"]), got + (" [yellow]late[/]" if a["late"] else ""),
+                          f"{due.astimezone():%b %d %H:%M}" if due else "")
+        console.print(table if r["assignments"] else "[dim]  nothing there yet[/]")
 
 
 @app.command("open")

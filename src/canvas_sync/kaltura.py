@@ -15,15 +15,14 @@ import html
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from . import __version__
+from . import __version__, lti
 from .api import Auth, CanvasClient, CanvasError, signed_out
 from .models import Document
 from .times import time_of
@@ -37,7 +36,7 @@ API = "https://www.kaltura.com/api_v3"
 USER_AGENT = f"canvas-sync/{__version__}"
 TOOL_LABEL = "media gallery"  # what Kaltura's tool is called in a course's menu
 OIDC, LAUNCHED = "/hosted/index/oidc-init", "/hosted/index/oauth2-launch"  # the launch's two stops at Kaltura
-MAX_HOPS, MAX_PAGES = 10, 40
+MAX_PAGES = 40
 PARAGRAPH = 30.0  # seconds of captions to a paragraph of the transcript, about
 CAPTIONS_COME = timedelta(days=60)  # how long after a recording its captions may still be made
 KS_LASTS = 600.0  # seconds a player's session is used again without asking for a new one
@@ -83,63 +82,27 @@ class Session:
         return data
 
 
-@dataclass
-class _Form:
-    action: str
-    fields: dict[str, str] = field(default_factory=dict)
-
-
-class _Forms(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.forms: list[_Form] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        a = dict(attrs)
-        if tag == "form":
-            self.forms.append(_Form(a.get("action") or ""))
-        elif tag == "input" and self.forms and a.get("name"):
-            self.forms[-1].fields[a["name"] or ""] = a.get("value") or ""
-
-
-def _form(page: str, ending: str) -> _Form | None:
-    """The form on a page that posts to an address ending so."""
-    parser = _Forms()
-    parser.feed(page)
-    return next((f for f in parser.forms if httpx.URL(f.action).path.endswith(ending)), None) if parser.forms else None
-
-
 async def launch(client: CanvasClient, course_id: int, tool_id: int,
                  transport: httpx.AsyncBaseTransport | None = None) -> Session | None:
-    """Open a course's tool as a browser does. None: it isn't Kaltura's. Each redirect is followed
-    by hand: what's Canvas's is asked with Canvas's sign-in, the rest without it."""
-    canvas = httpx.URL(client.base_url).host
+    """Open a course's tool as a browser does (lti.py). None: it isn't Kaltura's."""
     http = httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(60, connect=15), transport=transport)
 
     async def go(method: str, url: str, data: dict[str, str] | None = None) -> httpx.Response:
-        for _ in range(MAX_HOPS):
-            if httpx.URL(url).host == canvas:
-                resp = await client.web(method, url, data)
-            else:
-                resp = await http.request(method, url, data=data)
-            if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
-                url = str(resp.url.join(resp.headers["location"]))
-                if resp.status_code in (301, 302, 303):
-                    method, data = "GET", None
-                continue
-            return resp
-        raise KalturaError(CHANGED)
+        try:
+            return await lti.go(client, http, method, url, data)
+        except lti.Lost as err:
+            raise KalturaError(CHANGED) from err
 
     try:
         page = await go("GET", f"{client.base_url}/courses/{course_id}/external_tools/{tool_id}")
         if signed_out(page):
             raise KalturaError(SIGNED_OUT)
-        start = _form(page.text, OIDC)
+        start = lti.form(page, OIDC)
         if start is None:
             await http.aclose()
             return None
         page = await go("POST", start.action, start.fields)  # (comes back to Canvas, which says who you are)
-        back = _form(page.text, LAUNCHED)
+        back = lti.form(page, LAUNCHED)
         if back is None:
             raise KalturaError(SIGNED_OUT if signed_out(page) else CHANGED)
         page = await go("POST", back.action, back.fields)

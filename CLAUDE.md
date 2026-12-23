@@ -47,6 +47,10 @@ without the Canvas website or Finder.
   - `discover.py`: finding files through modules and pages.
   - `ed.py`: Ed (edstem.org): its unofficial API (read-only, a token from Ed's settings), which
     Canvas course each Ed course is.
+  - `lti.py`: opening a course's external tool as a browser signed in to Canvas does (an LTI
+    launch: forms sent on, some of them Canvas's). `kaltura.py` (recordings) and `gradescope.py`
+    open theirs with it. `gradescope.py`: a course's assignments on Gradescope and what they got,
+    read off its page there (no API; read-only). A demo so far: `canvas gradescope`, nothing kept.
   - `paths.py`: where canvas-sync's own things are in a sync folder (`.canvas`, its config.toml,
     notes), and `under` (whether a path is in a folder).
   - `state.py`: `.canvas/state.db` (SQLite).
