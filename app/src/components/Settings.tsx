@@ -6,13 +6,14 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
 import { chooseAppearance, useAppearance, type Mode } from "../lib/appearance";
 import { shortDate } from "../lib/dates";
 import { edSaying, friendly, gradescopeSaying } from "../lib/errors";
 import { t, tn } from "../lib/i18n";
+import { lineAt, partAt } from "../lib/parts";
 import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from "../lib/launcherKeys";
 import { fileManager, isMac } from "../lib/keys";
 import { SCHEMES, type Scheme } from "../lib/schemes";
@@ -52,11 +53,15 @@ export function Settings({ account, sync, onSync, onAccount }: {
   const [switching, setSwitching] = useState(false);
   const [moving, setMoving] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ at: string; text: string } | null>(null); // what went wrong, and the row it's said on
+  const wrong = (at: string) => (error?.at === at ? error.text : undefined);
+  const failed = (at: string) => (e: unknown) => setError({ at, text: friendly((e as Error).message) });
 
   const changed = onAccount;
+  const saved = useRef<Prefs | null>(null); // (as the backend last said: what a look that wasn't kept goes back to)
+  const keep = (p: Prefs) => (saved.current = p, setPrefs(p));
   useEffect(() => {
-    void api.prefs().then(setPrefs, () => {});
+    void api.prefs().then(keep, () => {});
   }, []);
   // Again whenever the account is told anew: signed in again, here or from the sidebar.
   useEffect(() => {
@@ -64,12 +69,15 @@ export function Settings({ account, sync, onSync, onAccount }: {
     void api.checkAccount().then(setCheck, () => setCheck(null));
   }, [account]);
 
-  const update = async (changes: Partial<Prefs>) => {
+  /** `at`: the row it's changed on, where it's said if it couldn't be kept. Whether it was. */
+  const update = async (at: string, changes: Partial<Prefs>) => {
     setError(null);
     try {
-      setPrefs(await api.setPrefs(changes));
+      keep(await api.setPrefs(changes));
+      return true;
     } catch (e) {
-      setError(friendly((e as Error).message));
+      failed(at)(e);
+      return false;
     }
   };
   /** Switching account or school: signed out, then the window goes to signing in (Setup.tsx),
@@ -82,7 +90,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
       changed(await api.signOut());
       switchAccount(account);
     } catch (e) {
-      setError(friendly((e as Error).message));
+      failed("canvas")(e);
     }
   };
   const signOut = async () => {
@@ -91,7 +99,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
       if (account?.auth === "session") await api.canvasLogout(); // (the next sign-in asks who you are)
       changed(await api.signOut());
     } catch (e) {
-      setError(friendly((e as Error).message));
+      failed("canvas")(e);
     }
   };
 
@@ -101,32 +109,33 @@ export function Settings({ account, sync, onSync, onAccount }: {
     ...(account?.set_up ? [["gradescope", "Gradescope"], ["ed", "Ed Discussion"], ["ai", t("AI assistants")]] as [string, string][] : []),
     ["appearance", t("Appearance")], ["general", t("General")],
   ];
-  const { scroller, at, go } = useParts(parts.map(([id]) => id));
+  const { scroller, bar, at, go } = useParts(parts.map(([id]) => id));
   const look = useAppearance();
-  /** How the app looks: shown at once, in every window, and kept. */
-  const lookLike = (change: { mode?: Mode; scheme?: string }) => {
+  /** How the app looks: shown at once, in every window, and kept; not kept, it goes back to what is. */
+  const lookLike = async (at: string, change: { mode?: Mode; scheme?: string }) => {
     chooseAppearance(change);
-    void update({ ...(change.mode && { appearance: change.mode }), ...(change.scheme && { color_scheme: change.scheme }) });
+    const ok = await update(at, { ...(change.mode && { appearance: change.mode }), ...(change.scheme && { color_scheme: change.scheme }) });
+    if (!ok && saved.current) chooseAppearance({ mode: saved.current.appearance, scheme: saved.current.color_scheme });
   };
   return (
     <div ref={scroller} className="no-bounce min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-      <nav className="sticky top-0 z-10 flex gap-6 border-b border-line bg-bg px-8">
+      {/* (In a narrow window the bar scrolls sideways, and keeps the part the page is at in sight.) */}
+      <nav ref={bar} className="no-scrollbar sticky top-0 z-10 flex gap-6 overflow-x-auto border-b border-line bg-bg px-8">
         {parts.map(([id, title]) => (
           <button key={id} onClick={() => go(id)} aria-current={id === at}
-            className={`relative py-3 text-sm whitespace-nowrap ${id === at
-              ? "font-medium text-fg after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-accent"
+            className={`relative shrink-0 py-3 text-sm whitespace-nowrap ${id === at
+              ? "font-medium text-fg after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
               : "text-muted hover:text-fg"}`}>
             {title}
           </button>
         ))}
       </nav>
       <div className="max-w-4xl px-8 pb-24">
-        {error && <p className="mt-5 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
 
         <Section id="account" title={t("Account")}>
           {account && (
             <>
-              <Row label="Canvas" brand="canvas">
+              <Row label="Canvas" brand="canvas" error={wrong("canvas")}>
                 <Who name={account.user ?? t("Canvas user")} where={account.base_url?.replace(/^https?:\/\//, "")}>
                   <AccountStatus account={account} check={check} />
                 </Who>
@@ -149,11 +158,11 @@ export function Settings({ account, sync, onSync, onAccount }: {
         <Section id="sync" title={t("Sync")}>
           {prefs && (
             <>
-              <Row label={t("Sync automatically")} hint={t("While the app is running or in background, it syncs from Canvas this often.")}>
-                <Segmented value={prefs.auto_sync} options={AUTO_SYNC} onChange={(m) => void update({ auto_sync: m })} />
+              <Row label={t("Sync automatically")} hint={t("While the app is running or in background, it syncs from Canvas this often.")} error={wrong("auto")}>
+                <Segmented value={prefs.auto_sync} options={AUTO_SYNC} onChange={(m) => void update("auto", { auto_sync: m })} />
               </Row>
-              <Row label={t("Sync when the app starts")}>
-                <Toggle on={prefs.sync_on_launch} onChange={(v) => void update({ sync_on_launch: v })} />
+              <Row label={t("Sync when the app starts")} error={wrong("launch")}>
+                <Toggle on={prefs.sync_on_launch} onChange={(v) => void update("launch", { sync_on_launch: v })} />
               </Row>
               <Row label={t("Courses to sync")}>
                 <Button onClick={() => setChoosing(true)} disabled={!account?.signed_in}>{t("Choose Courses…")}</Button>
@@ -173,18 +182,18 @@ export function Settings({ account, sync, onSync, onAccount }: {
           <MeaningRow />
         </Section>
 
-        {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} onSync={onSync} />}
-        {account?.set_up && <EdSection syncing={!!sync?.running} onSync={onSync} />}
+        {account?.set_up && <GradescopeSection syncing={!!sync?.running} onSync={account.signed_in ? onSync : undefined} />}
+        {account?.set_up && <EdSection syncing={!!sync?.running} onSync={account.signed_in ? onSync : undefined} />}
         {account?.set_up && <AssistantSection />}
 
         <Section id="appearance" title={t("Appearance")}>
-          <Row label={t("Theme")}>
-            <Segmented value={look.mode} options={MODES} onChange={(mode) => lookLike({ mode })} />
+          <Row label={t("Theme")} error={wrong("theme")}>
+            <Segmented value={look.mode} options={MODES} onChange={(mode) => void lookLike("theme", { mode })} />
           </Row>
-          <Row label={t("Color scheme")}>
+          <Row label={t("Color scheme")} error={wrong("scheme")}>
             <div role="radiogroup" className="grid w-full grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-3">
               {SCHEMES.map((s) => (
-                <SchemeCard key={s.id} scheme={s} dark={look.dark} chosen={s.id === look.scheme} onChoose={() => lookLike({ scheme: s.id })} />
+                <SchemeCard key={s.id} scheme={s} dark={look.dark} chosen={s.id === look.scheme} onChoose={() => void lookLike("scheme", { scheme: s.id })} />
               ))}
             </div>
           </Row>
@@ -194,8 +203,8 @@ export function Settings({ account, sync, onSync, onAccount }: {
           <Row label={t("Language")}>
             <LanguagePicker spread />
           </Row>
-          <Row label={t("Advanced")} hint={t("Edit advanced sync rules")}>
-            <Button onClick={() => void api.openConfig().catch((e) => setError(friendly(e.message)))}>{t("Open config file")}</Button>
+          <Row label={t("Advanced")} hint={t("Edit advanced sync rules")} error={wrong("advanced")}>
+            <Button onClick={() => (setError(null), void api.openConfig().catch(failed("advanced")))}>{t("Open config file")}</Button>
           </Row>
           <VersionRow />
         </Section>
@@ -270,7 +279,7 @@ function AccountStatus({ account, check }: { account: AccountInfo; check: { ok: 
 
 /** Ed: reading it when syncing (signed in to through Canvas: nothing to type), how that's going,
  * and which course each Ed course is. */
-function EdSection({ syncing, onSync }: { syncing: boolean; onSync: () => void }) {
+function EdSection({ syncing, onSync }: { syncing: boolean; onSync?: () => void }) {
   const [state, setState] = useState<api.EdState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -282,8 +291,9 @@ function EdSection({ syncing, onSync }: { syncing: boolean; onSync: () => void }
     setError(null);
     void call.then(setState, (e) => setError(friendly((e as Error).message)));
   };
-  /** Turned on, it's read at once: a sync, which the window follows (the backend has started it). */
-  const turn = (on: boolean) => act(api.setEd(on).then((s) => (on && onSync(), s)));
+  /** Turned on, it's read at once: a sync, which the window follows (the backend has started it;
+   * `onSync` is there only signed in to Canvas: signed out there's none to follow). */
+  const turn = (on: boolean) => act(api.setEd(on).then((s) => (on && onSync?.(), s)));
   // Newest term first; of those not matched, ones still going on first.
   const courses = [...state.courses].sort((a, b) => termRank(b.term) - termRank(a.term));
   const linked = courses.filter((c) => c.course !== null);
@@ -336,23 +346,21 @@ function EdSection({ syncing, onSync }: { syncing: boolean; onSync: () => void }
 }
 
 /** Gradescope: reading it when syncing (off until turned on: it isn't something Gradescope allows),
- * how that's going, and which course each course is there. Signed in with a token it's off and can't
- * be turned on (a token doesn't open a course's tools): it says how to sign in so it can. */
-function GradescopeSection({ syncing, auth, onSync }: { syncing: boolean; auth: AccountInfo["auth"]; onSync: () => void }) {
+ * how that's going, and which course each course is there. */
+function GradescopeSection({ syncing, onSync }: { syncing: boolean; onSync?: () => void }) {
   const [state, setState] = useState<api.GradescopeState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
-    // (Again after a sync: how it went; and signed in another way: whether it can be turned on.)
-    void api.gradescope().then(setState, () => {});
-  }, [syncing, auth]);
+    void api.gradescope().then(setState, () => {}); // (again after a sync: how it went)
+  }, [syncing]);
   if (!state) return null;
   const act = (call: Promise<api.GradescopeState>) => {
     setError(null);
     void call.then(setState, (e) => setError(friendly((e as Error).message)));
   };
-  /** Turned on, it's read at once: a sync, which the window follows (the backend has started it). */
-  const turn = (on: boolean) => act(api.setGradescope(on).then((s) => (on && onSync(), s)));
+  /** Turned on, it's read at once: a sync, which the window follows (as Ed's). */
+  const turn = (on: boolean) => act(api.setGradescope(on).then((s) => (on && onSync?.(), s)));
   // As Gradescope lists them (the newest term first): those that are courses of yours (or on whose staff you are), then the rest.
   const linked = state.courses.filter((c) => c.course !== null || (c.staff && !c.old));
   const others = state.courses.filter((c) => !linked.includes(c));
@@ -407,40 +415,61 @@ function GradescopeSection({ syncing, auth, onSync }: { syncing: boolean; auth: 
   );
 }
 
-/** The parts of the page, for the bar at its top: which one the page is at as it scrolls, and going
- * to one (it's then the one, until the page is scrolled by hand: the last ones can't reach the top). */
+/** The parts of the page, for the bar at its top: which one the page is at as it scrolls (lib/parts.ts),
+ * and going to one: it's then the one whatever the page says (the last ones can't reach the top),
+ * until the page is scrolled again once it has got there. */
 function useParts(ids: string[]) {
   const scroller = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
   const [at, setAt] = useState(ids[0]);
-  const gone = useRef(false); // gone to one from the bar: scrolling there doesn't say otherwise
+  const gone = useRef(false); // going to one from the bar: scrolling there doesn't say otherwise
+  const there = useRef<ReturnType<typeof setTimeout>>(undefined); // (no scrolling for a moment: it has got there)
+  const going = () => {
+    clearTimeout(there.current);
+    there.current = setTimeout(() => (gone.current = false), 150);
+  };
   const key = ids.join();
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const top = (id: string) => el.querySelector(`#settings-${id}`)?.getBoundingClientRect().top ?? Infinity;
     const find = () => {
-      if (gone.current) return;
-      const line = el.getBoundingClientRect().top + BAR + 32;
-      setAt(ids.reduce((now, id) => (top(id) <= line ? id : now), ids[0]));
+      if (gone.current) return going();
+      const top = el.getBoundingClientRect().top;
+      const parts = ids.flatMap((id) => {
+        const part = el.querySelector(`#settings-${id}`);
+        return part ? [{ id, top: part.getBoundingClientRect().top - top }] : [];
+      });
+      if (parts.length) setAt(parts[partAt(parts.map((p) => p.top), lineAt(el, BAR + 32))].id);
     };
     const byHand = () => (gone.current = false);
     find();
     el.addEventListener("scroll", find, { passive: true });
     for (const how of ["wheel", "touchmove", "keydown", "pointerdown"]) el.addEventListener(how, byHand, { passive: true });
     return () => {
+      clearTimeout(there.current);
       el.removeEventListener("scroll", find);
       for (const how of ["wheel", "touchmove", "keydown", "pointerdown"]) el.removeEventListener(how, byHand);
     };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The part it's at, in sight in the bar (which scrolls sideways when the window is narrow).
+  useLayoutEffect(() => {
+    const nav = bar.current;
+    const now = nav?.querySelector<HTMLElement>("[aria-current=true]");
+    if (!nav || !now) return;
+    const [box, it] = [nav.getBoundingClientRect(), now.getBoundingClientRect()];
+    const by = it.left < box.left + 16 ? it.left - box.left - 32 : it.right > box.right - 16 ? it.right - box.right + 32 : 0;
+    if (by) nav.scrollBy({ left: by });
+  }, [at]);
   const go = (id: string) => {
     const el = scroller.current;
     const part = el?.querySelector(`#settings-${id}`);
     if (!el || !part) return;
     gone.current = true;
+    going(); // (already there: nothing scrolls to say so)
     setAt(id);
     el.scrollTo({ top: el.scrollTop + part.getBoundingClientRect().top - el.getBoundingClientRect().top - BAR, behavior: "smooth" });
   };
-  return { scroller, at, go };
+  return { scroller, bar, at, go };
 }
 
 /** A part of the page: its heading, and a line between it and the one before. (`brand`: it's
@@ -454,14 +483,22 @@ function Section({ id, title, brand, children }: { id: string; title: string; br
   );
 }
 
-/** A setting: what it's called, then what changes it (side by side, as fits), a note under that. */
-function Row({ label, brand, hint, children }: { label: React.ReactNode; brand?: Brand | null; hint?: React.ReactNode; children: React.ReactNode }) {
+/** A setting: what it's called, then what changes it (side by side, as fits), a note under that,
+ * and under it what went wrong changing it. */
+function Row({ label, brand, hint, error, children }: {
+  label: React.ReactNode;
+  brand?: Brand | null;
+  hint?: React.ReactNode;
+  error?: string; // what went wrong changing it
+  children: React.ReactNode;
+}) {
   return (
     <div className="grid grid-cols-[11.5rem_minmax(0,1fr)] items-start gap-x-6 py-2.5">
       <p className="flex items-start gap-2 pt-1.5 text-sm text-fg-soft">{brand && <BrandIcon brand={brand} />}{label}</p>
       <div className="min-w-0">
         <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
         {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted">{hint}</p>}
+        {error && <p className="mt-1.5 text-xs leading-relaxed text-danger">{error}</p>}
       </div>
     </div>
   );

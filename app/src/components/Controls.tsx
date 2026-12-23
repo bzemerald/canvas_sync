@@ -1,6 +1,4 @@
-// What a setting is changed with: a switch, a choice among a few laid side by side, a slider
-// along a few stops.
-import { useState } from "react";
+// What a setting is changed with: a switch, a choice among a few laid side by side.
 
 /** A switch: on or off, at once. */
 export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
@@ -34,31 +32,5 @@ export function Segmented<T extends string | number>({ value, options, onChange,
         </button>
       ))}
     </div>
-  );
-}
-
-/** A value along a few stops (not evenly apart in what they mean: the slider goes by their
- * order), and what it's at, said beside it. Dragged, it shows each stop it's over; the value is
- * set when it's let go (or a key is), once, not for every stop on the way. */
-export function Slider<T extends number>({ value, stops, onChange, label }: {
-  value: T;
-  stops: readonly (readonly [T, string])[];
-  onChange: (v: T) => void;
-  label?: string; // (for a screen reader: what it sets)
-}) {
-  const [over, setOver] = useState<number | null>(null); // the stop it's dragged to, not yet set
-  const at = over ?? Math.max(0, stops.findIndex(([v]) => v === value));
-  const last = stops.length - 1;
-  const set = () => {
-    if (over !== null && stops[over][0] !== value) onChange(stops[over][0]);
-    setOver(null);
-  };
-  return (
-    <span className="flex min-w-0 items-center gap-4">
-      <input type="range" aria-label={label} aria-valuetext={stops[at][1]} min={0} max={last} step={1} value={at}
-        onChange={(e) => setOver(Number(e.target.value))} onPointerUp={set} onKeyUp={set} onBlur={set}
-        className="slider w-64 max-w-full" style={{ "--at": `${(100 * at) / last}%` } as React.CSSProperties} />
-      <span className="shrink-0 text-sm text-fg-soft tabular-nums">{stops[at][1]}</span>
-    </span>
   );
 }

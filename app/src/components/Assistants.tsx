@@ -4,14 +4,16 @@
 // way from the same pieces. And what they may read (`useAccess`): which sorts of thing, in which
 // courses, the same for every one of them.
 import { CheckCircle2, CircleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { CourseIcon, iconFor } from "../lib/courseIcons";
 import { shortDate } from "../lib/dates";
 import { friendly } from "../lib/errors";
 import { t, tn } from "../lib/i18n";
+import { kept, type Kept } from "../lib/kept";
 import { VIEWS } from "../lib/kinds";
 import type { ViewName } from "../lib/things";
+import { useReloads } from "../lib/useLoaded";
 import { BrandIcon, brandOf } from "./BrandIcon";
 import { Button } from "./Dialog";
 
@@ -150,24 +152,30 @@ export function LinkAssistants({ was = false, onDone }: { was?: boolean; onDone:
 }
 
 /** What AI apps may read, every one of them alike, and changing it: kept at once, in effect at an
- * AI app's next question. */
+ * AI app's next question. Changes are sent one at a time, each made from what the backend last
+ * said (lib/kept.ts); and that's asked again when the courses change (one hidden isn't shared
+ * unless turned on: what's sent mustn't be from before). */
 export function useAccess() {
-  const [access, setAccess] = useState<api.AssistantAccess | null>(null);
+  const [, redraw] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => void api.assistantAccess().then(setAccess, () => {}), []);
-  const change = (changes: { withheld?: ViewName[]; courses?: number[] }) => {
-    if (!access) return;
+  const store = useRef<Kept<api.AssistantAccess>>(null);
+  store.current ??= kept(() => redraw((n) => n + 1));
+  const { current: of } = store;
+  const reloaded = useReloads("courses");
+  useEffect(() => {
+    let live = true;
+    void api.assistantAccess().then((a) => live && of.said(a), () => {});
+    return () => void (live = false);
+  }, [of, reloaded]);
+  const access = of.shown();
+  const change = (to: (a: api.AssistantAccess) => api.AssistantAccess, part: "withheld" | "courses") => {
     setError(null);
-    setAccess({ ...access, ...changes }); // (at once; as it was, if it couldn't be kept)
-    api.setAssistantAccess(changes).then(setAccess, (e) => {
-      setAccess(access);
-      setError(friendly((e as Error).message));
-    });
+    of.change(to, (a) => api.setAssistantAccess({ [part]: a[part] }), (e) => setError(friendly(e.message)));
   };
   const turnView = (view: ViewName, on: boolean) =>
-    access && change({ withheld: access.views.filter((v) => (v === view ? !on : access.withheld.includes(v))) });
+    change((a) => ({ ...a, withheld: a.views.filter((v) => (v === view ? !on : a.withheld.includes(v))) }), "withheld");
   const turnCourse = (id: number, on: boolean) =>
-    access && change({ courses: on ? access.courses.filter((c) => c !== id) : [...access.courses, id] });
+    change((a) => ({ ...a, courses: on ? a.courses.filter((c) => c !== id) : [...a.courses.filter((c) => c !== id), id] }), "courses");
   return { access, error, turnView, turnCourse };
 }
 export type Access = ReturnType<typeof useAccess>;
@@ -221,7 +229,8 @@ export function PermissionSwitches({ of: { access, error, turnView } }: { of: Ac
  * unless turned on here) are put away below, with how many of them are shared said beside. */
 export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Access }) {
   const [courses, setCourses] = useState<api.Course[]>([]);
-  useEffect(() => void api.courses().then(setCourses, () => {}), []);
+  const reloaded = useReloads("courses"); // (hidden or shown since: where each is listed)
+  useEffect(() => void api.courses().then(setCourses, () => {}), [reloaded]);
   if (!access) return null;
   const away = (c: api.Course) => c.hidden || c.excluded;
   const group = (list: api.Course[]) => [...new Set(list.map((c) => c.term_label ?? ""))].map((term) => (

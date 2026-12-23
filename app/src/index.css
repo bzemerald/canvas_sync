@@ -128,8 +128,9 @@
 }
 
 /* What the pointer lights up (anything with a `hover:` class; a row the pointer chooses: cmdk's,
-   `data-fades`) comes on once the pointer has been on it a moment (`--hover-wait`: not what it
-   only passes over), and goes out with a very short fade (`--fade`) once the pointer has left.
+   `data-fades`) comes on at once, and goes out with a very short fade (`--fade`) once the pointer
+   has left. (`--hover-wait` would have it wait until the pointer has been on it that long, so not
+   what it only passes over: none, as it is.)
    Only while the pointer is what's in use (`data-pointing`, lib/pointing.ts): what the keys move
    changes at once, and so does what a press changes (`pressed`: what's clicked is chosen with no
    wait). In `base`, so what has a transition of its own keeps it.
@@ -276,33 +277,4 @@ mark[data-found] {
 }
 mark[data-found][data-current] {
   background-color: var(--highlight-current);
-}
-
-/* A slider (components/Controls.tsx): a thin track, filled up to where it's at (--at). */
-.slider {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 1rem;
-  background: transparent;
-}
-.slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--at), var(--line) var(--at));
-}
-.slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg);
-}
-.slider:focus-visible {
-  outline: none;
-}
-.slider:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--selected);
 }

@@ -1,6 +1,8 @@
 // How the app looks: light or dark (or as the system is), in one of a few color schemes
 // (schemes.ts). A window settles it as it loads, from what's remembered here (localStorage), so
 // it's known before the backend answers; the backend's copy (app.toml) is the one that counts.
+// (Before this is loaded, public/appearance.js puts on what's remembered, the scheme's colors with
+// it: the page is never drawn as the system is when that's not what was chosen.)
 // Changed in Settings, every window changes at once: nothing reloads.
 import { setTheme } from "@tauri-apps/api/app";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -24,6 +26,16 @@ function remembered(): Appearance {
     return { mode: v.mode === "light" || v.mode === "dark" ? v.mode : "system", scheme: schemeOf(String(v.scheme)).id };
   } catch {
     return { mode: "system", scheme: schemeOf("").id }; // unavailable: the usual
+  }
+}
+
+/** Kept for the next time a window loads, with the scheme's colors (public/appearance.js reads them). */
+function remember(): void {
+  const { light, dark } = schemeOf(now.scheme);
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...now, seeds: { light, dark } }));
+  } catch {
+    /* not remembered: the backend's copy is, next time */
   }
 }
 
@@ -51,16 +63,13 @@ function set(to: Appearance): void {
   to = { mode: to.mode === "light" || to.mode === "dark" ? to.mode : "system", scheme: schemeOf(to.scheme).id }; // (only what there is)
   if (to.mode === now.mode && to.scheme === now.scheme) return;
   now = to;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(now));
-  } catch {
-    /* not remembered: the backend's copy is, next time */
-  }
+  remember();
   tellSystem();
   show();
 }
 
 show();
+remember(); // (also what an older version kept without the colors)
 tellSystem();
 system.addEventListener("change", show); // (as the system is: when it changes)
 void listen<Appearance>(CHANGED, ({ payload }) => set(payload)).catch(() => {});
