@@ -488,6 +488,7 @@ export const zh: Record<string, string> = {
   "Language": "语言",
   "Quick search shortcut": "快捷搜索的快捷键",
   "Press this in any app to open the search window. Click it, then press new keys to change it.": "在任何应用里按这个组合键，打开搜索窗口。点它，再按新的组合键来更换。",
+  "Turned off: these keys do nothing, in this app or any other. The sidebar's Search still opens the search window.": "已关闭：这组按键在这个 app 和其他 app 里都不起作用。侧边栏的“搜索”仍然可以打开搜索窗口。",
   "Press keys…": "按下组合键…",
   "Reset": "恢复默认",
   "Include ⌘, ⌃ or ⌥.": "要带上 ⌘、⌃ 或 ⌥。",

@@ -14,7 +14,7 @@ import { shortDate } from "../lib/dates";
 import { edSaying, friendly, gradescopeSaying } from "../lib/errors";
 import { t, tn } from "../lib/i18n";
 import { lineAt, partAt } from "../lib/parts";
-import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from "../lib/launcherKeys";
+import { chooseLauncherKeys, keysLabel, keysOf, restoreKeys, setKeys, turnLauncherKeys, useLauncherKeys, useLauncherOff } from "../lib/launcherKeys";
 import { fileManager, isMac } from "../lib/keys";
 import { SCHEMES, type Scheme } from "../lib/schemes";
 import { termRank } from "../lib/terms";
@@ -830,9 +830,11 @@ function Copyable({ label, hint, text }: { label: string; hint: string; text: st
   );
 }
 
-/** The keys that open the search window: click, then press new ones (Esc: keep these). */
+/** The keys that open the search window: click, then press new ones (Esc: keep these). And a
+ * switch beside them: off, the keys aren't taken from the system (other apps have them). */
 function LauncherKeysRow() {
   const keys = useLauncherKeys();
+  const off = useLauncherOff();
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -852,7 +854,7 @@ function LauncherKeysRow() {
       setListening(false);
       void chooseLauncherKeys(got).then(() => setError(null), (err) => {
         setError(t("These keys can't be used (another app may have them): {why}", { why: friendly(String((err as Error)?.message ?? err)) }));
-        void setKeys(keys).catch(() => {});
+        void restoreKeys().catch(() => {});
       });
     };
     window.addEventListener("keydown", onKey, true);
@@ -860,7 +862,7 @@ function LauncherKeysRow() {
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("blur", stop);
-      if (!chose) void setKeys(keys).catch(() => {}); // stopped without new keys: the old ones again
+      if (!chose) void restoreKeys().catch(() => {}); // stopped without new keys: the old ones again
     };
   }, [listening, keys]);
   return (
@@ -868,23 +870,27 @@ function LauncherKeysRow() {
       label={t("Quick search shortcut")}
       hint={
         <>
-          {t("Press this in any app to open the search window. Click it, then press new keys to change it.")}
+          {off ? t("Turned off: these keys do nothing, in this app or any other. The sidebar's Search still opens the search window.")
+            : t("Press this in any app to open the search window. Click it, then press new keys to change it.")}
           {error && <span className="mt-1 block text-danger">{error}</span>}
         </>
       }
     >
-      <span className="flex items-center gap-2">
-        {keys && !listening && (
+      <span className="flex items-center gap-3">
+        {keys && !listening && !off && (
           <button onClick={() => void chooseLauncherKeys("").then(() => setError(null), () => {})} className="text-xs text-accent hover:underline">
             {t("Reset")}
           </button>
         )}
         <button
+          disabled={off}
           onClick={() => (setError(null), setListening(!listening))}
-          className={`min-w-24 rounded border px-2 py-0.5 text-xs ${listening ? "border-accent bg-selected text-accent" : "border-line bg-chip hover:border-fg-soft"}`}
+          className={`min-w-24 rounded border px-2 py-0.5 text-xs disabled:opacity-40 ${listening ? "border-accent bg-selected text-accent" : "border-line bg-chip hover:border-fg-soft"}`}
         >
           {listening ? t("Press keys…") : keysLabel(keys)}
         </button>
+        <Toggle on={!off} disabled={listening} onChange={(on) => void turnLauncherKeys(on).then(() => setError(null), (err) =>
+          setError(t("These keys can't be used (another app may have them): {why}", { why: friendly(String((err as Error)?.message ?? err)) })))} />
       </span>
     </Row>
   );

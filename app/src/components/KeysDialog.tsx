@@ -1,14 +1,14 @@
 import { t } from "../lib/i18n";
 import { copyName, isMac, shortcut, trashName } from "../lib/keys";
-import { keysLabel, useLauncherKeys } from "../lib/launcherKeys";
+import { useLauncherLabel } from "../lib/launcherKeys";
 import { Button, Dialog } from "./Dialog";
 
 /** Every keyboard shortcut, by where it works (⌘/ shows it). */
 export function KeysDialog({ onClose }: { onClose: () => void }) {
-  const launcher = useLauncherKeys();
+  const launcher = useLauncherLabel();
   const groups: [string, [string, string][]][] = [
     [t("Anywhere"), [
-      [t("Search window"), keysLabel(launcher)],
+      ...(launcher ? [[t("Search window"), launcher] as [string, string]] : []),
       [t("Search this page"), shortcut.search],
       [t("Sync all courses@@key"), shortcut.sync],
       [t("Back / Forward"), `${shortcut.back} / ${shortcut.forward}`],

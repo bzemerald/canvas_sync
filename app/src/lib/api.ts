@@ -274,6 +274,7 @@ export interface Prefs {
   auto_sync: number; // minutes between automatic syncs; 0: off
   sync_on_launch: boolean;
   launcher_key: string; // what opens the search window (launcherKeys.ts); "": the usual
+  launcher_off: boolean; // those keys aren't taken from the system
   select?: "active" | "favorites"; // (once an account is set up)
 }
 

@@ -44,7 +44,7 @@ import { type Reading, read } from "./lib/query";
 import { appCommand, copyName, fileManager, isMac, shortcut, trashName } from "./lib/keys";
 import { VIEWS } from "./lib/kinds";
 import { copyFiles } from "./lib/copyFiles";
-import { clickSearchButton, keysLabel, pressSearchButton, showLauncher, useLauncherKeys } from "./lib/launcherKeys";
+import { clickSearchButton, pressSearchButton, showLauncher, useLauncherLabel } from "./lib/launcherKeys";
 import { dragCursor, dragEdge, edgeCursor, edgeWidth, endOfDrag } from "./lib/edge";
 import { SLIDE, usePeek } from "./lib/peek";
 import { usePref } from "./lib/prefs";
@@ -102,7 +102,7 @@ const shownOn = (tab: Thing | null): Pick<Where, "kind" | "source"> =>
   !tab ? {} : isView(tab) ? VIEW_FINDS[tab.view] ?? {} : tab.type === "doc" ? { kind: tab.kind } : tab.type === "module" ? { kind: "module" } : tab.type === "folder" ? { kind: "file" } : {};
 
 export function MainWindow() {
-  const launcherKeys = useLauncherKeys();
+  const launcherKeys = useLauncherLabel();
   const [courseList, setCourseList] = useState<Course[]>([]);
   const [pinned, setPinned] = useState<Shown[]>([]);
   const [hist, setHist] = useState(START); // where it is, and was (lib/navigation.ts)
@@ -1208,7 +1208,7 @@ export function MainWindow() {
             onSignIn={() => setSigningIn(true)} />
         )}
         <nav ref={scrolled} onScroll={(e) => void (navTop.current = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-          <NavItem icon={<Search className="size-4" />} active={false} onPress={pressSearchButton} onClick={clickSearchButton} title={t("Search")} keys={keysLabel(launcherKeys)} />
+          <NavItem icon={<Search className="size-4" />} active={false} onPress={pressSearchButton} onClick={clickSearchButton} title={t("Search")} keys={launcherKeys} />
           <NavItem icon={<FolderTree className="size-4" />} active={view.kind === "browse" && view.path === ""} onClick={() => go({ kind: "browse", path: "" })} title={t("All files")} />
 
           <PinnedSection

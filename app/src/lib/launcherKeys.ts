@@ -1,5 +1,6 @@
 // The keys that open the search window from anywhere: chosen in Settings, saved in app.toml
-// (`launcher_key`), registered with the system by the shell (`set_launcher_keys`).
+// (`launcher_key`), registered with the system by the shell (`set_launcher_keys`). They can be
+// turned off (`launcher_off`): then nothing is taken from the system, and the keys are remembered.
 // Written as the shell reads them: modifiers, then the key's KeyboardEvent.code ("Super+Shift+KeyK");
 // "": the usual (⌘⇧Space, Ctrl+Shift+Space).
 import { invoke } from "@tauri-apps/api/core";
@@ -12,23 +13,49 @@ import { isMac } from "./keys";
 export const USUAL = isMac ? "Super+Shift+Space" : "Control+Shift+Space";
 
 let current = "";
+let off = false;
 const listeners = new Set<() => void>();
-const changed = (keys: string) => {
+const hear = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+const changed = (keys: string, isOff = off) => {
   current = keys;
+  off = isOff;
   listeners.forEach((f) => f());
 };
 
 /** The keys now, as saved ("": the usual). */
 export function useLauncherKeys(): string {
-  return useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), () => current);
+  return useSyncExternalStore(hear, () => current);
+}
+
+/** Whether the keys are turned off. */
+export function useLauncherOff(): boolean {
+  return useSyncExternalStore(hear, () => off);
+}
+
+/** The keys as they're shown beside what they do (undefined: turned off, so there are none). */
+export function useLauncherLabel(): string | undefined {
+  const [keys, isOff] = [useLauncherKeys(), useLauncherOff()];
+  return isOff ? undefined : keysLabel(keys);
 }
 
 /** At startup (in the main window): the saved keys, in place of the usual ones the shell starts with. */
 export async function loadLauncherKeys() {
   void listen("launcher-left", () => void (leftAt = performance.now()));
-  const keys = (await api.prefs()).launcher_key ?? "";
-  changed(keys);
-  if (keys) await setKeys(keys).catch(() => {}); // taken since: the usual ones stay
+  const prefs = await api.prefs();
+  const keys = prefs.launcher_key ?? "";
+  changed(keys, !!prefs.launcher_off);
+  if (off) await setKeys(null).catch(() => {});
+  else if (keys) await setKeys(keys).catch(() => {}); // taken since: the usual ones stay
+}
+
+/** The keys as they should be registered now: the saved ones, or none while they're off. */
+export const restoreKeys = () => setKeys(off ? null : current);
+
+/** Turns the keys off (nothing is taken from the system) or on again, and remembers it. */
+export async function turnLauncherKeys(on: boolean) {
+  await setKeys(on ? current : null);
+  await api.setPrefs({ launcher_off: !on });
+  changed(current, !on);
 }
 
 /** Registers `keys` (null: none, while new ones are being pressed). Fails if they can't be had. */

@@ -35,6 +35,7 @@ class PrefsRequest(BaseModel):
     auto_sync: int | None = None
     sync_on_launch: bool | None = None
     launcher_key: str | None = None  # "": the usual
+    launcher_off: bool | None = None
     select: str | None = None  # which courses to sync: active | favorites (in the folder's config.toml)
 
 
@@ -97,7 +98,7 @@ def routes(b: Backend) -> APIRouter:
         p = b.prefs()
         out: dict[str, Any] = {"language": p.language, "appearance": p.appearance, "color_scheme": p.color_scheme,
                                "auto_sync": p.auto_sync, "sync_on_launch": p.sync_on_launch,
-                               "launcher_key": p.launcher_key}
+                               "launcher_key": p.launcher_key, "launcher_off": p.launcher_off}
         if b.account is not None and not b.missing():
             with b.engine() as e:
                 out["select"] = e.settings.select

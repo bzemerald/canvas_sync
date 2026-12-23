@@ -84,6 +84,8 @@ new version.
   coming back shows how far it's got.
 - Before downloading a recording or its transcript, a word that whether you may, and what for, is
   for your course's policy to say; you can ask not to be told again for that course.
+- The quick search shortcut can be turned off, with a switch beside it in Settings: the keys are
+  left to other apps, and kept for when it's turned on again.
 - The changelog is in the app: Settings → Version → Changelog.
 - After an update, the sidebar says so where it offered the update; click it for what's new.
 - An expired sign-in or token is found as the app opens, not at the next sync: a browser sign-in

@@ -705,6 +705,7 @@ class AppPrefs:
     sync_on_launch: bool = True  # sync when the app starts (unless it just did)
     meaning: bool = False        # search by meaning, too (meaning.py: an English model, downloaded)
     launcher_key: str = ""       # what opens the search window, e.g. "Super+Shift+Space"; "": ⌘⇧Space / Ctrl+Shift+Space
+    launcher_off: bool = False   # those keys aren't taken: the search window opens from the app only
     appearance: str = "system"   # system | light | dark
     color_scheme: str = "classic"  # the app's colors: one of its schemes (lib/appearance.ts)
     # The default arrangement of a course's tabs and overview, for courses not arranged for
@@ -739,6 +740,7 @@ class AppPrefs:
             sync_on_launch=bool(data.get("sync_on_launch", d.sync_on_launch)),
             meaning=bool(data.get("meaning", d.meaning)),
             launcher_key=launcher_key if isinstance(launcher_key, str) and LAUNCHER_KEY.fullmatch(launcher_key) else d.launcher_key,
+            launcher_off=bool(data.get("launcher_off", d.launcher_off)),
             tabs=default("tabs"),
             overview=default("overview"),
         )
@@ -790,6 +792,8 @@ class AppPrefs:
         doc["meaning"] = self.meaning
         if self.launcher_key:
             doc["launcher_key"] = self.launcher_key
+        if self.launcher_off:
+            doc["launcher_off"] = True
         for place in ("tabs", "overview"):
             if getattr(self, place):
                 doc.add(tomlkit.nl())
