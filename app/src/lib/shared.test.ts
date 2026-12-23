@@ -6,7 +6,7 @@ import things from "../../../tests/shared/things.json";
 import words from "../../../tests/shared/words.json";
 import { courseUrl, docUrl, fileUrl } from "./canvas";
 import { STOPWORDS, sameSeries, seriesIn, singular } from "./query";
-import { FIELDS, type Thing, type ThingOf, fromEd, ofCourse, same } from "./things";
+import { FIELDS, type Thing, type ThingOf, fromEd, fromGradescope, ofCourse, same } from "./things";
 
 describe("where things are on Canvas", () => {
   for (const c of canvasUrls.cases as ({ thing: Thing; url: string | null } | { file: number; course: number; url: string })[]) {
@@ -27,6 +27,9 @@ describe("things and places", () => {
   }
   for (const c of things.on_ed as (Pick<ThingOf<"doc">, "kind" | "id"> & { on_ed: boolean })[]) {
     it(`from Ed: ${c.kind} ${c.id}`, () => expect(fromEd({ type: "doc", course: 7, kind: c.kind, id: c.id })).toBe(c.on_ed));
+  }
+  for (const c of things.on_gradescope as (Pick<ThingOf<"doc">, "kind" | "id"> & { on_gradescope: boolean })[]) {
+    it(`Gradescope's own: ${c.kind} ${c.id}`, () => expect(fromGradescope({ type: "doc", course: 7, kind: c.kind, id: c.id })).toBe(c.on_gradescope));
   }
 });
 

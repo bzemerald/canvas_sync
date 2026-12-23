@@ -9,6 +9,9 @@
     {"thing": {"type": "doc", "course": 7, "kind": "announcement", "id": "123"}, "url": "/courses/7/discussion_topics/123"},
     {"thing": {"type": "doc", "course": 7, "kind": "announcement", "id": "ed-9001"}, "url": null},
     {"thing": {"type": "doc", "course": 7, "kind": "post", "id": "ed-9002"}, "url": null},
+    {"thing": {"type": "doc", "course": 7, "kind": "assignment", "id": "gs-4411"}, "url": null},
+    {"thing": {"type": "doc", "course": 7, "kind": "assignment", "id": "gs-t-homework-9"}, "url": null},
+    {"thing": {"type": "doc", "course": 7, "kind": "page", "id": "gs-setup"}, "url": "/courses/7/pages/gs-setup"},
     {"thing": {"type": "doc", "course": 7, "kind": "recording", "id": "1_abc123xy"}, "url": null},
     {"file": 31, "course": 7, "url": "/courses/7/files/31"}
   ]

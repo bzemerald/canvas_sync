@@ -45,7 +45,7 @@ import { appCommand, copyName, fileManager, isMac, shortcut, trashName } from ".
 import { VIEWS } from "./lib/kinds";
 import { copyFiles } from "./lib/copyFiles";
 import { clickSearchButton, keysLabel, pressSearchButton, showLauncher, useLauncherKeys } from "./lib/launcherKeys";
-import { dragCursor, dragEdge, edgeCursor } from "./lib/edge";
+import { dragCursor, dragEdge, edgeCursor, edgeWidth, endOfDrag } from "./lib/edge";
 import { SLIDE, usePeek } from "./lib/peek";
 import { usePref } from "./lib/prefs";
 import { useSearch } from "./lib/useSearch";
@@ -53,11 +53,11 @@ import { useSync } from "./lib/useSync";
 import { CourseIcon } from "./lib/courseIcons";
 import { moved, useReorder } from "./lib/reorder";
 import {
-  type Shown, type Thing, type ThingOf, type ViewName, folderTitle, fromEd, isView, ofCourse, opensElsewhere, putAt, setFolderTitles, same, thingKey, thingNamed, thingOf, thingOfHit,
+  type Shown, type Thing, type ThingOf, type ViewName, folderTitle, fromEd, fromGradescope, isView, ofCourse, opensElsewhere, putAt, setFolderTitles, same, thingKey, thingNamed, thingOf, thingOfHit,
   view as viewOf, without,
 } from "./lib/things";
 import { ownFrame, useTrafficLights } from "./lib/window";
-import { startUpdateChecks } from "./lib/update";
+import { startUpdateChecks, useUpdate } from "./lib/update";
 import { friendly } from "./lib/errors";
 import { SignInDialog, browserSignIn } from "./components/SignIn";
 import { t, tn } from "./lib/i18n";
@@ -70,6 +70,7 @@ const layouts = new Map<number, Layout>(); // each course's, as last loaded: dra
 const RESTORABLE = new Set(["modified", "missing", "ignored"]);
 const SIDEBAR = 256; // px wide the sidebar starts as; dragged, it's up to twice that
 const SPREAD = 4; // px between its top row's buttons at the left and Sync, at its narrowest
+const PAGE_LEAST = 400; // px the page keeps beside the sidebar, however wide that's dragged
 const PUT_AWAY = 56; // px dragged past its narrowest that puts it away
 const PULL_OUT = 24; // px in from the window's left edge that brings it back, dragged from there
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -115,7 +116,12 @@ export function MainWindow() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renamingHere, setRenamingHere] = useState<string | null>(null); // the sidebar's row: course:<id>, term:<key>, pin:<thing>
   const peek = usePeek(sidebar, !!menu || renamingHere !== null); // put away, the sidebar out over the page (lib/peek.ts)
+  // How far down its list is, kept while it's put away: it's there again each time it comes out.
+  const navTop = useRef(0);
+  const scrolled = useCallback((el: HTMLElement | null) => void (el && (el.scrollTop = navTop.current)), []);
+  const update = useUpdate();
   const [least, setLeast] = useState(0); // the narrowest it goes: its top row's buttons, a little apart
+  const [room, setRoom] = useState(() => window.innerWidth); // how wide the window is
   // What the top row's buttons take, with SPREAD between the two ends' (it's what's in it, whatever the language).
   const measured = () => {
     const row = titleRow.current;
@@ -128,13 +134,16 @@ export function MainWindow() {
   };
   // (Measured when the row is there or the window changes, not at every drawing: it makes the page be laid out.)
   useLayoutEffect(() => {
-    const again = () => setLeast(measured());
+    const again = () => (setLeast(measured()), setRoom(window.innerWidth));
     again();
     window.addEventListener("resize", again);
     return () => window.removeEventListener("resize", again);
   }, [narrow, peek.shown]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sidebarWidth = Math.min(2 * SIDEBAR, Math.max(least, sidebarWide));
-  // Dragging the sidebar's edge: as wide as that, between the narrowest and twice what it starts as;
+  // The widest it goes: twice what it starts as, or what leaves the page PAGE_LEAST in a small window.
+  const widest = (lo: number) => Math.max(lo, Math.min(2 * SIDEBAR, room - PAGE_LEAST));
+  const most = widest(least);
+  const sidebarWidth = edgeWidth(sidebarWide, least, most);
+  // Dragging the sidebar's edge: as wide as that, between the narrowest and the widest;
   // well past the narrowest it's put away (and comes back, as wide as it was, if the drag does).
   // (Put away, it's dragged out from the window's left edge: there once the pointer is a little in.)
   const resize = (e: React.PointerEvent) => {
@@ -149,31 +158,26 @@ export function MainWindow() {
     // The pointer says which ways it goes from here: both, or only wider (at its narrowest, or
     // put away) or only narrower (at its widest). For everything, while it's dragged.
     const pointer = dragCursor();
-    const point = () => pointer.set(away ? "e-resize" : edgeCursor(now, lo, 2 * SIDEBAR));
+    const point = () => pointer.set(away ? "e-resize" : edgeCursor(now, lo, widest(lo)));
     point();
     const move = (ev: PointerEvent) => {
+      if (!ev.buttons) return up(); // (let go where the page never heard of it)
       const to = out ? ev.clientX : from + ev.clientX - x;
       if (out && titleRow.current) lo = Math.max(lo, measured()); // (it wasn't there to measure)
       if (away !== to < (out ? PULL_OUT : lo - PUT_AWAY)) setNarrow((away = !away));
-      now = away ? from : Math.round(Math.min(2 * SIDEBAR, Math.max(lo, to)));
+      now = away ? from : edgeWidth(to, lo, widest(lo));
       if (sidebar.current) sidebar.current.style.width = `${now}px`;
       point();
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+    const up = endOfDrag(move, () => {
       pointer.end();
       if (!away) setSidebarWide(now);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    });
   };
   // Out over the page (below), its edge only makes it wider or narrower.
   const widen = (e: React.PointerEvent) =>
     dragEdge(e, {
-      from: sidebarWidth, least: measured(), most: 2 * SIDEBAR,
+      from: sidebarWidth, least: measured(), most: widest(measured()),
       onMove: (w) => void (sidebar.current && (sidebar.current.style.width = `${w}px`)),
       onEnd: setSidebarWide,
     });
@@ -639,7 +643,9 @@ export function MainWindow() {
           { label: t("Show in {app}", { app: fileManager }), onSelect: () => reveal(x.path) },
         ];
       case "doc": {
-        if (fromEd(x)) return [openIt, { label: t("Open in Ed"), onSelect: () => void api.item(x.course, x.kind, x.id).then((it) => it.url && api.openUrl(it.url)) }];
+        // (On Ed or Gradescope: where, comes with it.)
+        const there = fromEd(x) ? t("Open in Ed") : fromGradescope(x) ? t("Open in Gradescope") : null;
+        if (there) return [openIt, { label: there, onSelect: () => void api.item(x.course, x.kind, x.id).then((it) => it.url && api.openUrl(it.url)) }];
         const url = docUrl(x);
         return [openIt, ...(url ? [{ label: t("Open in Canvas"), onSelect: () => void api.openUrl(url) }] : [])];
       }
@@ -1120,6 +1126,11 @@ export function MainWindow() {
   // The sidebar out over the page: what slides in, and away again, by as much as it's wide
   // (`--slide`), for SLIDE (`--slide-time`).
   const slides = !narrow ? "" : `animate-[slide-in_var(--slide-time)_ease-out] transition-transform duration-(--slide-time) ease-out motion-reduce:animate-none motion-reduce:transition-none ${peek.out ? "" : "-translate-x-(--slide)"}`;
+  // Put away, the sidebar can't say what it would: its button in the toolbar has a dot for it (a sync
+  // or files that failed; not signed in, or a sign-in that expired; an update), and the sidebar out says what.
+  const amiss = sync?.phase === "failed" || (sync?.failed?.length ?? 0) > 0 ? "bg-danger"
+    : signedOut || (stale && !renewing && !sync?.running) ? "bg-warn"
+      : update.phase === "available" ? "bg-accent" : null;
   // What starts the window's top: the sidebar's button, then back and forward.
   // (`peeks`: the pointer on the button brings the sidebar out over the page; the toolbar's does.)
   const lead = (peeks?: boolean) => (
@@ -1132,8 +1143,9 @@ export function MainWindow() {
           setNarrow(!narrow);
         }}
         // (The sidebar out over the page: the pointer came to this one from the toolbar's, no wait.)
-        className={`rounded-md p-1.5 text-fg-soft hover:bg-chip ${narrow && !peeks ? "delay-0" : ""}`}>
+        className={`relative rounded-md p-1.5 text-fg-soft hover:bg-chip ${narrow && !peeks ? "delay-0" : ""}`}>
         <PanelLeft className="size-4" aria-hidden />
+        {peeks && amiss && <span data-amiss aria-hidden className={`absolute right-0.5 top-0.5 size-1.5 rounded-full ${amiss}`} />}
       </button>
       <div className="ml-1 flex shrink-0">
         <ToolButton title={t("Back ({back})", { back: shortcut.back })} disabled={hist.i === 0} onClick={() => step(-1)}><ChevronLeft className="size-4" /></ToolButton>
@@ -1161,7 +1173,7 @@ export function MainWindow() {
         className={`flex flex-col border-r ${narrow ? "fixed inset-y-0 left-0 z-[35] border-transparent" : "relative shrink-0 border-line bg-sidebar"}`}>
         {narrow && <div className={`absolute inset-y-0 left-0 -right-px -z-10 border-r border-line bg-sidebar shadow-2xl ${slides}`} />}
         <div onPointerDown={narrow ? widen : resize} onDoubleClick={() => setSidebarWide(SIDEBAR)}
-          style={{ cursor: edgeCursor(sidebarWidth, least, 2 * SIDEBAR) }} className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 justify-center">
+          style={{ cursor: edgeCursor(sidebarWidth, least, most) }} className="group/edge absolute inset-y-0 -right-1 z-20 flex w-2 justify-center">
           <div className="w-0.5 bg-accent opacity-0 transition-opacity group-hover/edge:opacity-100 group-active/edge:opacity-100" />
         </div>
         {/* The title bar: the window controls (macOS), the sidebar's button, back and forward, then the sync button. Empty space drags the window. */}
@@ -1195,7 +1207,7 @@ export function MainWindow() {
             session={account?.auth === "session"} renewing={renewing}
             onSignIn={() => setSigningIn(true)} />
         )}
-        <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <nav ref={scrolled} onScroll={(e) => void (navTop.current = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
           <NavItem icon={<Search className="size-4" />} active={false} onPress={pressSearchButton} onClick={clickSearchButton} title={t("Search")} keys={keysLabel(launcherKeys)} />
           <NavItem icon={<FolderTree className="size-4" />} active={view.kind === "browse" && view.path === ""} onClick={() => go({ kind: "browse", path: "" })} title={t("All files")} />
 

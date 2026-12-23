@@ -11,7 +11,7 @@ from canvas_sync.documents import on_ed
 from canvas_sync.places import Place
 from canvas_sync.search import STOPWORDS, same_series, series_in, singular
 from canvas_sync.things import FIELDS, parse
-from canvas_sync.urls import course_url, document_url, file_url
+from canvas_sync.urls import course_url, document_url, file_url, on_gradescope
 
 SHARED = Path(__file__).parent / "shared"
 
@@ -61,6 +61,11 @@ def test_what_a_courses_places_hold(case):
 @pytest.mark.parametrize("case", cases("things", "on_ed"), ids=said)
 def test_what_is_from_ed(case):
     assert on_ed(case["kind"], case["id"]) is case["on_ed"]
+
+
+@pytest.mark.parametrize("case", cases("things", "on_gradescope"), ids=said)
+def test_what_is_gradescopes_own(case):
+    assert on_gradescope(case["kind"], case["id"]) is case["on_gradescope"]
 
 
 @pytest.mark.parametrize("word, without", cases("words", "singular"))

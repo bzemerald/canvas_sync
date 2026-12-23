@@ -53,5 +53,12 @@
     {"kind": "page", "id": "ed-discussion", "on_ed": false},
     {"kind": "assignment", "id": "55", "on_ed": false},
     {"kind": "recording", "id": "1_abc123xy", "on_ed": false}
+  ],
+  "on_gradescope": [
+    {"kind": "assignment", "id": "gs-4411", "on_gradescope": true},
+    {"kind": "assignment", "id": "gs-t-homework-9", "on_gradescope": true},
+    {"kind": "assignment", "id": "55", "on_gradescope": false},
+    {"kind": "page", "id": "gs-setup", "on_gradescope": false},
+    {"kind": "announcement", "id": "ed-9001", "on_gradescope": false}
   ]
 }

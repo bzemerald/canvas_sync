@@ -38,7 +38,9 @@ export function usePeek(panel: React.RefObject<HTMLElement | null>, held: boolea
     if (kept.current) {
       kept.current = false;
       const r = panel.current?.getBoundingClientRect(), p = at.current;
-      const on = !!r && !!p && p[0] >= r.left && p[0] <= r.right && p[1] >= r.top && p[1] <= r.bottom;
+      // (On it, or on what's of it past its side: the edge it's dragged by.)
+      const on = !!r && !!p && ((p[0] >= r.left && p[0] <= r.right && p[1] >= r.top && p[1] <= r.bottom)
+        || !!panel.current?.contains(document.elementFromPoint(p[0], p[1])));
       if (r && p && on !== over) return setOver(on);
     }
     if (state !== "out" || over) return;

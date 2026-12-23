@@ -36,14 +36,20 @@ def module_url(course: int, module: int) -> str:
     return f"{course_url(course)}/modules#module_{module}"
 
 
+def on_gradescope(kind: str, doc_id: str) -> bool:
+    """Whether a document is Gradescope's own (see gradescope.document): an assignment Canvas
+    doesn't have (one it has too is Canvas's, by its id there)."""
+    return kind == "assignment" and doc_id.startswith("gs-")
+
+
 def document_url(course: int, kind: str, doc_id: str, raw: dict[str, Any] | None = None) -> str | None:
     """Where a document is: the syllabus at its view; another where Canvas says (`raw`: what its
-    API gave; Ed's is in full), else where Canvas keeps one of its kind. None: on Ed, which
-    didn't say."""
+    API gave; Ed's and Gradescope's are in full), else where Canvas keeps one of its kind. None:
+    on Ed or Gradescope, which didn't say."""
     if kind == "syllabus":
         return view_url(course, "syllabus")
     if raw and (url := doc_url(raw)):
         return url
-    if kind not in DOC_PATHS or on_ed(kind, doc_id):
+    if kind not in DOC_PATHS or on_ed(kind, doc_id) or on_gradescope(kind, doc_id):
         return None
     return f"{course_url(course)}/{DOC_PATHS[kind]}/{quote(doc_id, safe=_UNESCAPED)}"

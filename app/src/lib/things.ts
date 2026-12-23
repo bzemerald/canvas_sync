@@ -78,6 +78,9 @@ export const same = (a: Thing | null | undefined, b: Thing | null | undefined) =
 /** A document from Ed (an announcement or post there): its id is "ed-" and Ed's (see ed.py). (Not a
  * page: its id comes from its title, and "Ed Discussion" is ed-discussion.) */
 export const fromEd = (x: ThingOf<"doc">) => (x.kind === "announcement" || x.kind === "post") && x.id.startsWith("ed-");
+/** An assignment that's Gradescope's own: its id is "gs-" (see gradescope.py). One Canvas has too is
+ * Canvas's, by its id there. */
+export const fromGradescope = (x: ThingOf<"doc">) => x.kind === "assignment" && x.id.startsWith("gs-");
 
 export const view = (course: number, name: ViewName): ThingOf<"view"> => ({ type: "view", course, view: name });
 export function isView<N extends ViewName = ViewName>(t: Thing | null | undefined, name?: N): t is ThingOf<"view"> & { view: N } {
