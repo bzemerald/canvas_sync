@@ -38,6 +38,7 @@ class FakeCanvas:
         self.valid_tokens: set[str] | None = None  # None: any token works
         self.valid_sessions: set[str] = set()  # browser sign-ins (the canvas_session cookie)
         self.spent: set[str] = set()  # one-time links followed
+        self.sso: str | None = None  # the school's own sign-in page, where Canvas's sends a browser signed out
         self.renew_session: str | None = None  # sent back as the new canvas_session
         self.seen_cookies: dict[str, str | None] = {}  # host -> the Cookie header last sent there
         self.others: list[dict] = []  # more courses in the list (nothing else of them answers)
@@ -71,6 +72,8 @@ class FakeCanvas:
         if cookie is None:
             return self._handle(req)
         if req.url.path == "/login":
+            if self.sso:  # (a school's own sign-in: Canvas sends you on to it)
+                return httpx.Response(302, headers={"location": self.sso})
             return httpx.Response(200, html="<form>Sign in</form>")
         if cookie not in self.valid_sessions:
             return httpx.Response(302, headers={"location": f"{BASE}/login"})

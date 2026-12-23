@@ -274,3 +274,194 @@ def test_a_recording_downloads_to_files_or_leaves_nothing(synced: Path, fake: Fa
     job = kaltura.Download([str(tmp_path / "no" / "x.mp4")])
     fetch(job)
     assert job.state == "failed" and job.error
+
+
+def test_a_page_that_isnt_a_gallery_doesnt_empty_the_course(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    sync(synced, fake, kal)
+    listing, kal.handle = kal.handle, lambda req: (httpx.Response(200, html="<html><p>Access denied</p></html>")
+                                                  if req.url.path.startswith("/channel/") else listing(req))
+    assert sync(synced, fake, kal) == kaltura.CHANGED
+    with Engine(synced) as e:
+        assert len(e.state.documents(1, "recording")) == 3
+    # A gallery with nothing in it any more is one emptied.
+    kal.handle, kal.entries = listing, []
+    assert sync(synced, fake, kal) is None
+    with Engine(synced) as e:
+        assert e.state.documents(1, "recording") == []
+
+
+def test_a_recording_without_a_picture_isnt_asked_for_every_sync(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    api = kal.api
+
+    def plain(path: str, form: dict[str, str]) -> object:
+        got = api(path, form)
+        if isinstance(got, dict) and "thumbnailUrl" in got:
+            got["thumbnailUrl"] = None if got["id"] == "1_aaa" else got["thumbnailUrl"].replace("https://", "http://")
+        return got
+
+    kal.api = plain
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        docs = {d.id: d.raw["kaltura"]["thumbnail"] for d in e.state.documents(1, "recording")}
+    assert docs["1_aaa"] == "" and docs["1_bbb"] == "https://cfvod.kaltura.com/thumbnail/1_bbb"  # (asked, none; http's taken as https)
+    kal.calls.clear()
+    sync(synced, fake, kal)
+    assert {c.split(":")[1] for c in kal.calls} == {"1_ccc"}  # (only the one still waiting for its captions)
+
+
+def test_a_recording_kaltura_wont_tell_of_is_left_a_while(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    api = kal.api
+    kal.api = lambda path, form: ({"objectType": "KalturaAPIException", "code": "ENTRY_ID_NOT_FOUND"}
+                                  if form.get("entryId") == "1_bbb" else api(path, form))
+    assert sync(synced, fake, kal) is None
+    with Engine(synced) as e:
+        d = e.state.document(1, "recording", "1_bbb")
+        assert d is not None and d.raw["cues"] == [] and d.raw["kaltura"]["asked"]  # (listed, without its transcript)
+    kal.calls.clear()
+    sync(synced, fake, kal)
+    assert not [c for c in kal.calls if c.endswith(":1_bbb")]
+    # After a while it's asked again.
+    with Engine(synced) as e:
+        d = e.state.document(1, "recording", "1_bbb")
+        d.raw["kaltura"]["asked"] = "2020-01-01T00:00:00Z"
+        e.state.save_documents(1, [x if x.id != d.id else d for x in e.state.documents(1, "recording", "kaltura")], "kaltura")
+        e.state.commit()
+    kal.api = api
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert e.state.document(1, "recording", "1_bbb").raw["cues"]
+
+
+def test_a_schools_own_sign_in_page_is_signed_out_too(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    """Signed out, Canvas sends a browser to its sign-in page, and that one on to the school's."""
+    sync(synced, fake, kal)
+    fake.valid_sessions, fake.sso = set(), "https://idp.school.test/cas/login"
+    assert sync(synced, fake, kal) == kaltura.SIGNED_OUT
+
+    async def play(e, client, transport):
+        return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
+
+    kaltura._KS.clear()
+    with pytest.raises(kaltura.KalturaError, match=kaltura.SIGNED_OUT):
+        run(synced, fake, kal, play)
+
+
+def test_what_kaltura_says_oddly_doesnt_stop_the_sync(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    kal.entries[0]["duration"] = ":"  # (no time at all)
+    assert sync(synced, fake, kal) is None
+    api, kal.api = kal.api, lambda path, form: ["not", "what", "it", "was"] if "baseEntry/action/get" in path else api(path, form)
+    kal.add("1_ddd", "Lecture 4")
+    assert sync(synced, fake, kal) is None  # (the recording is listed, without what it would have said)
+    with Engine(synced) as e:
+        assert e.state.document(1, "recording", "1_ddd") is not None
+    # Whatever else: that course says Kaltura changed, and the sync goes on.
+    kal.api = api
+    listed, kaltura.listed = kaltura.listed, lambda page: 1 / 0
+    try:
+        assert sync(synced, fake, kal) == kaltura.CHANGED
+    finally:
+        kaltura.listed = listed
+
+
+def test_the_api_is_where_the_recordings_page_says(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    kal.service = "https://api.eu.kaltura.test/api_v3"
+    seen: list[str] = []
+    handle = kal.handle
+
+    def elsewhere(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "api.eu.kaltura.test":
+            seen.append(req.url.path)
+            return httpx.Response(200, json=kal.api(req.url.path, {k: v[0] for k, v in __import__("urllib.parse").parse.parse_qs(req.content.decode()).items()}))
+        assert req.url.host != "www.kaltura.com"
+        return handle(req)
+
+    kal.handle = elsewhere
+    assert sync(synced, fake, kal) is None and seen
+
+    async def play(e, client, transport):
+        return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
+
+    seen.clear()
+    assert run(synced, fake, kal, play)["videos"] and seen  # (the session kept is asked there too)
+
+
+def test_captions_keep_whats_less_than_and_more_than():
+    said = kaltura.lines("1\n00:00:01.000 --> 00:00:03.000\n<v Ann>if x < 3 and y > 2 then</v> <00:00:02.000><i>go</i>\n")
+    assert said == [[1.0, 3.0, "if x < 3 and y > 2 then go"]]
+
+
+def test_a_download_that_goes_wrong_any_way_is_over(synced: Path, fake: FakeCanvas, kal: FakeKaltura, tmp_path: Path):
+    def fetch(job: kaltura.Download, which: list[int]):
+        async def work(e, client, transport):
+            await kaltura.download(client, 1, TOOL, "1_bbb", 540, which, job, transport)
+        run(synced, fake, kal, work)
+
+    # A stream it hasn't: said plainly.
+    job = kaltura.Download([str(tmp_path / "x.mp4")])
+    fetch(job, [1])
+    assert (job.state, job.error) == ("failed", "no such video") and job.ended
+    # Kaltura answering what isn't expected.
+    api, kal.api = kal.api, lambda path, form: [] if "flavorAsset/action/list" in path else api(path, form)
+    kaltura._KS.clear()
+    job = kaltura.Download([str(tmp_path / "x.mp4")])
+    fetch(job, [0])
+    assert job.state == "failed" and job.error == kaltura.CHANGED and not list(tmp_path.glob("x.mp4*"))
+    # Over a while ago and never asked after: forgotten.
+    jobs = {"a": job, "b": kaltura.Download([])}
+    job.ended -= kaltura.ENDED_KEPT + 1
+    kaltura.forget_ended(jobs)
+    assert list(jobs) == ["b"]
+
+
+def test_a_download_stops_though_its_video_has_stalled(synced: Path, fake: FakeCanvas, kal: FakeKaltura, tmp_path: Path):
+    class Stalled(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"v" * (1 << 16)
+            await asyncio.sleep(3600)
+
+    handle = kal.handle
+    kal.handle = lambda req: httpx.Response(200, stream=Stalled()) if req.url.path.endswith(".mp4") else handle(req)
+    job = kaltura.Download([str(tmp_path / "x.mp4")])
+
+    async def work(e, client, transport):
+        task = asyncio.ensure_future(kaltura.download(client, 1, TOOL, "1_bbb", 540, [0], job, transport))
+        while not job.done and job.state == "running":
+            await asyncio.sleep(0.01)
+        job.give_up()
+        await asyncio.wait_for(task, 2)
+
+    run(synced, fake, kal, work)
+    assert job.state == "stopped" and not list(tmp_path.glob("x.mp4*"))
+
+
+def test_the_app_starts_a_download_and_says_which_are_running(synced: Path, fake: FakeCanvas, kal: FakeKaltura, tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from canvas_sync import server
+    from canvas_sync.config import Account
+
+    sync(synced, fake, kal)
+    started: list[kaltura.Download] = []
+
+    async def download(client, course, tool, entry, height, which, job, transport=None):
+        started.append(job)  # (left running)
+
+    monkeypatch.setattr(kaltura, "download", download)
+    monkeypatch.setattr(Account, "auth", lambda self: Auth(cookies={"canvas_session": "s"}))
+    app = server.create_app(Account(BASE, synced, "Test"), "s", prefs_path=tmp_path / "prefs.toml")
+    with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
+        to = tmp_path / "Lecture 2.mp4"
+        (tmp_path / "Lecture 2 (2).mp4").write_text("mine")  # (a file nobody chose to write over)
+        url = "/api/courses/1/recordings/1_bbb"
+        for videos in ([0, 0], [1, 1], [2], []):
+            assert api.post(f"{url}/download", json={"path": str(to), "height": 540, "videos": videos}).status_code == 400
+        got = api.post(f"{url}/download", json={"path": str(to), "height": 540, "videos": [0, 1]}).json()
+        assert got["paths"] == [str(to), str(tmp_path / "Lecture 2 (3).mp4")]
+        # Another to the same file, while that one runs: refused.
+        assert api.post(f"{url}/download", json={"path": str(to), "height": 540, "videos": [0]}).status_code == 409
+        # The recording's downloads, for a page that left and came back; one that's over is told once.
+        assert [(d["id"], d["state"]) for d in api.get(f"{url}/downloads").json()] == [(got["id"], "running")]
+        assert api.get("/api/courses/1/recordings/1_aaa/downloads").json() == []
+        started[0].state = "done"
+        assert [d["state"] for d in api.get(f"{url}/downloads").json()] == ["done"]
+        assert api.get(f"{url}/downloads").json() == []

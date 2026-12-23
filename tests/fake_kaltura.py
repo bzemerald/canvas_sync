@@ -31,6 +31,7 @@ class FakeKaltura:
         self.cookies: list[str] = []  # every Cookie header sent to Kaltura
         self.launches = 0
         self.kaltura_tool = True  # False: the tool's page opens something else
+        self.service: str | None = None  # where the player's page says the API is (None: it doesn't say)
 
     def add(self, entry: str, title: str, duration: str = "50:00", captions: str | None = None, made: int = 1_790_000_000) -> None:
         self.entries.insert(0, {"id": entry, "title": title, "duration": duration, "captions": captions, "made": made})
@@ -73,13 +74,14 @@ class FakeKaltura:
         if path.startswith("/channel/1/900/page/"):
             page = int(path.rsplit("/", 1)[-1])
             shown = self.entries[(page - 1) * PER_PAGE: page * PER_PAGE]
-            return httpx.Response(200, html="<ul>" + "".join(
+            return httpx.Response(200, html='<ul id="gallery" class="thumbnails">' + "".join(
                 f"""<li class='galleryItem' aria-setsize=2><div class="photo-group thumb_wrapper" tabindex="-1" title="{e['title']}">
                 <a class="item_link" href="/media/t/{e['id']}/900"><span class="duration" aria-hidden="true">{e['duration']}</span></a></div>
                 <a class="item_link" href="/media/t/{e['id']}/900">{e['title']}</a></li>""" for e in shown) + "</ul>")
         if path.startswith("/media/t/"):
             return httpx.Response(200, html='<script>var a = {"ks":"thumbnails-only"}; var player = {"targetId":"kplayer","provider":'
-                                            '{"partnerId":9,"uiConfId":"5","env":{"cdnUrl":"x"},"ks":"' + KS + '"}};</script>')
+                                            '{"partnerId":9,"uiConfId":"5","env":{"cdnUrl":"x"' + (f',"serviceUrl":{json.dumps(self.service)}'.replace("/", "\\/") if self.service else "")
+                                            + '},"ks":"' + KS + '"}};</script>')
         return httpx.Response(404)
 
     def api(self, path: str, form: dict[str, str]) -> object:

@@ -77,9 +77,13 @@ async def go(client: CanvasClient, http: httpx.AsyncClient, method: str, url: st
              data: dict[str, str] | None = None) -> httpx.Response:
     """A request, each redirect followed by hand: what's Canvas's is asked with Canvas's sign-in
     (`client`: a browser's), the rest without it (`http`, which keeps the tool's own cookies).
-    With a token, Canvas's too is asked by `http`: the one-time link signed it in (`start`)."""
+    With a token, Canvas's too is asked by `http`: the one-time link signed it in (`start`).
+    Sent to Canvas's sign-in page on the way, it's signed out (CanvasError, `signed_out`): where
+    a school's own sign-in would take it from there isn't followed."""
     canvas = httpx.URL(client.base_url).host
     for _ in range(MAX_HOPS):
+        if httpx.URL(url).host == canvas and httpx.URL(url).path.startswith("/login"):
+            raise CanvasError(401, url, "signed out", signed_out=True)
         if httpx.URL(url).host == canvas and client.auth.cookies is not None:
             resp = await client.web(method, url, data)
         else:

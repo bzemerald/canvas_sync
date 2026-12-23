@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
@@ -154,8 +155,12 @@ def routes(b: Backend) -> APIRouter:
         account = b.account
         assert account is not None
         with b.engine() as e:
+            # (state.db held by a sync's writing: what's kept is shown, and it's read another time.)
             if content.on_ed(kind, doc_id) and account.ed_region and (ed_token := account.ed_token()):
-                await ed.fetch_replies(e, ed_token, account.ed_region, course_id, kind, doc_id)
+                try:
+                    await ed.fetch_replies(e, ed_token, account.ed_region, course_id, kind, doc_id)
+                except sqlite3.OperationalError:
+                    e.state.db.rollback()
             # One on Gradescope comes with how it was graded there, question by question (its page, asked for when it's opened).
             if (kind == "assignment" and account.gradescope and (auth := account.auth())
                     and gradescope.wants_detail(e, course_id, doc_id)):
@@ -164,9 +169,14 @@ def routes(b: Backend) -> APIRouter:
                         await asyncio.wait_for(gradescope.fetch_detail(e, client, b.gradescope, course_id, doc_id), DETAIL_WAIT)
                 except (asyncio.TimeoutError, httpx.HTTPError, CanvasError):
                     pass  # (it's shown as it was)
+                except sqlite3.OperationalError:
+                    e.state.db.rollback()
             found = content.CourseContent.of(e, course_id).item(kind, doc_id)
             if found is not None:
-                e.state.mark_seen(course_id, [(kind, doc_id)])
+                try:
+                    e.state.mark_seen(course_id, [(kind, doc_id)])
+                except sqlite3.OperationalError:
+                    e.state.db.rollback()  # (still new, till it's opened again)
         if found is None:
             raise HTTPException(404, "not found (pull to fetch what's new)")
         return found
@@ -231,10 +241,18 @@ def routes(b: Backend) -> APIRouter:
         to = Path(req.path)
         if d is None or auth is None:
             raise HTTPException(404, "not found")
-        if not to.is_absolute() or to.suffix.lower() != ".mp4" or not to.parent.is_dir() or not req.videos or set(req.videos) - {0, 1}:
+        if not to.is_absolute() or to.suffix.lower() != ".mp4" or not to.parent.is_dir():
             raise HTTPException(400, "can't write there")
-        paths = [to, *(to.with_name(f"{to.stem} ({i + 2}){to.suffix}") for i in range(len(req.videos) - 1))]
-        job = kaltura.Download([str(p) for p in paths])
+        if req.videos not in ([0], [1], [0, 1]):
+            raise HTTPException(400, "videos: [0], [1] or [0, 1]")
+        kaltura.forget_ended(b.downloads)
+        paths = [to]
+        for _ in req.videos[1:]:
+            paths.append(kaltura.free_beside(to, paths))
+        going = {p for j in b.downloads.values() if j.state == "running" for p in j.paths}
+        if going & {str(p) for p in paths}:
+            raise HTTPException(409, "already downloading to that file")
+        job = kaltura.Download([str(p) for p in paths], course=course_id, entry=entry)
         key = uuid.uuid4().hex
         b.downloads[key] = job
 
@@ -245,6 +263,17 @@ def routes(b: Backend) -> APIRouter:
         b.spawn(run())
         return {"id": key, "paths": job.paths}
 
+    @r.get("/courses/{course_id}/recordings/{entry}/downloads")
+    def course_recording_downloads(course_id: int, entry: str) -> list[dict[str, Any]]:
+        """A recording's downloads that are running, or were over since anyone asked (those are
+        told once), the oldest first: for the app to take up again one it left."""
+        kaltura.forget_ended(b.downloads)
+        mine = [(k, j) for k, j in b.downloads.items() if (j.course, j.entry) == (course_id, entry)]
+        for key, job in mine:
+            if job.state != "running":
+                b.downloads.pop(key, None)
+        return [{"id": key, **job.told()} for key, job in mine]
+
     @r.get("/downloads/{key}")
     def download_state(key: str) -> dict[str, Any]:
         job = b.downloads.get(key)
@@ -252,13 +281,13 @@ def routes(b: Backend) -> APIRouter:
             raise HTTPException(404, "not found")
         if job.state != "running":
             b.downloads.pop(key, None)  # (told once it's over, it's forgotten)
-        return {"state": job.state, "done": job.done, "total": job.total, "error": job.error, "paths": job.paths}
+        return job.told()
 
     @r.delete("/downloads/{key}")
-    def download_stop(key: str) -> dict[str, bool]:
+    async def download_stop(key: str) -> dict[str, bool]:
         job = b.downloads.get(key)
         if job is not None:
-            job.stop = True
+            job.give_up()
         return {"ok": True}
 
     @r.get("/courses/{course_id}/grades")

@@ -15,7 +15,7 @@ import html
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from .state import State
 
 SOURCE = "kaltura"  # in state.sources, and documents' `source`
-API = "https://www.kaltura.com/api_v3"
+API = "https://www.kaltura.com/api_v3"  # Kaltura's own; a recording's page says which, when it's another (`player_ks`)
 USER_AGENT = f"canvas-sync/{__version__}"
 TOOL_LABEL = "media gallery"  # what Kaltura's tool is called in a course's menu
 OIDC, LAUNCHED = "/hosted/index/oidc-init", "/hosted/index/oauth2-launch"  # the launch's two stops at Kaltura
@@ -40,6 +40,8 @@ MAX_PAGES = 40
 PARAGRAPH = 30.0  # seconds of captions to a paragraph of the transcript, about
 CAPTIONS_COME = timedelta(days=60)  # how long after a recording its captions may still be made
 KS_LASTS = 600.0  # seconds a player's session is used again without asking for a new one
+ASK_AGAIN = timedelta(hours=6)  # how long a recording Kaltura wouldn't tell of is left before it's asked again
+ENDED_KEPT = 600.0  # seconds a download that's over is kept, for the app to hear how it went
 READING = 6  # recordings of a course read at a time
 SLICES, SLICE_WIDTH = 100, 160  # a video's preview: that many pictures of it, side by side in one image, each so wide
 POSTER_WIDTH = 960  # the picture in a video's place until it's there
@@ -60,6 +62,7 @@ class Session:
 
     http: httpx.AsyncClient
     gallery: str  # its address: https://<the school's Kaltura>/channel/<course>/<category>
+    api: str = API  # where its API is
 
     async def page(self, url: str, **params: Any) -> str:
         try:
@@ -73,7 +76,7 @@ class Session:
     async def call(self, ks: str, service: str, action: str, **params: Any) -> Any:
         """Kaltura's API, as the player asks it."""
         try:
-            resp = await self.http.post(f"{API}/service/{service}/action/{action}", data={"format": 1, "ks": ks, **params})
+            resp = await self.http.post(f"{self.api}/service/{service}/action/{action}", data={"format": 1, "ks": ks, **params})
             data = resp.json()
         except (httpx.HTTPError, ValueError) as err:
             raise KalturaError(UNREACHABLE) from err
@@ -90,14 +93,17 @@ async def launch(client: CanvasClient, course_id: int, tool_id: int,
     async def go(method: str, url: str, data: dict[str, str] | None = None) -> httpx.Response:
         try:
             return await lti.go(client, http, method, url, data)
-        except lti.Lost as err:
+        except (lti.Lost, httpx.InvalidURL) as err:
             raise KalturaError(CHANGED) from err
+        except CanvasError as err:  # (sent to Canvas's sign-in page; a token it doesn't take any more)
+            raise KalturaError(SIGNED_OUT if err.signed_out else UNREACHABLE) from err
 
     try:
         try:
-            page = await go("GET", await lti.start(client, course_id, tool_id))
+            first = await lti.start(client, course_id, tool_id)
         except CanvasError as err:  # (a token Canvas doesn't take any more; or no link from it)
             raise KalturaError(SIGNED_OUT if err.signed_out else UNREACHABLE) from err
+        page = await go("GET", first)
         if signed_out(page):
             raise KalturaError(SIGNED_OUT)
         start = lti.form(page, OIDC)
@@ -112,7 +118,10 @@ async def launch(client: CanvasClient, course_id: int, tool_id: int,
         m = re.search(r'window\.location\.href\s*=\s*("[^"]+")', page.text)  # (where its script goes next: the gallery)
         if not page.is_success or not m:
             raise KalturaError(CHANGED)
-        return Session(http, str(page.url.join(json.loads(m[1]))))
+        try:
+            return Session(http, str(page.url.join(json.loads(m[1]))))
+        except (ValueError, TypeError, httpx.InvalidURL) as err:
+            raise KalturaError(CHANGED) from err
     except httpx.HTTPError as err:
         await http.aclose()
         raise KalturaError(UNREACHABLE) from err
@@ -135,18 +144,28 @@ def listed(page: str) -> list[dict[str, Any]]:
     for item in re.split(r"<li\s[^>]*\bgalleryItem\b", page)[1:]:
         entry = re.search(r'/media/t/(\w+)', item)
         title = re.search(r'thumb_wrapper[^>]*\btitle="([^"]*)"', item)
-        duration = re.search(r'class="duration"[^>]*>\s*([\d:]+)', item)
+        duration = re.search(r'class="duration"[^>]*>\s*(\d+(?::\d+)*)', item)
         if entry and title:
             out.append({"id": entry[1], "title": html.unescape(title[1]).strip(),
                         "duration": _seconds(duration[1]) if duration else None})
     return out
 
 
-async def recordings(s: Session) -> list[dict[str, Any]]:
-    """Everything in the gallery, as it lists it (newest first), page after page."""
+def _gallery(page: str) -> bool:
+    """Whether a page is a gallery's, going by its markup (one with nothing in it has that too)."""
+    return bool(re.search(r"""\b(?:id|class)\s*=\s*["'][^"']*gallery""", page, re.I))
+
+
+async def recordings(s: Session, had: bool = False) -> list[dict[str, Any]]:
+    """Everything in the gallery, as it lists it (newest first), page after page. `had`: there
+    were some before, so a first page that lists none and isn't a gallery's (Kaltura changed, or
+    it's a page about something else) is CHANGED, not a gallery emptied."""
     out: dict[str, dict[str, Any]] = {}
     for page in range(1, MAX_PAGES + 1):
-        found = [x for x in listed(await s.page(f"{s.gallery}/page/{page}")) if x["id"] not in out]
+        text = await s.page(f"{s.gallery}/page/{page}")
+        found = [x for x in listed(text) if x["id"] not in out]
+        if page == 1 and not found and had and not _gallery(text):
+            raise KalturaError(CHANGED)
         if not found:
             break
         out |= {x["id"]: x for x in found}
@@ -154,12 +173,18 @@ async def recordings(s: Session) -> list[dict[str, Any]]:
 
 
 async def player_ks(s: Session, entry: str) -> str:
-    """The session the player on a recording's page plays it with. (It reads the gallery's others too.)"""
+    """The session the player on a recording's page plays it with. (It reads the gallery's others
+    too.) Where the page says the API is, is kept with the gallery (`s.api`)."""
     category = s.gallery.rsplit("/", 1)[-1]
     page = await s.page(f"{httpx.URL(s.gallery).join('/media/t/')}{entry}/{category}")
     m = re.search(r'"provider"\s*:\s*\{.*?"ks"\s*:\s*"([^"]+)"', page, re.S)
     if not m:
         raise KalturaError(CHANGED)
+    api = re.search(r'"serviceUrl"\s*:\s*"([^"]+)"', m[0])  # (a region's Kaltura, or a school's own)
+    if api:
+        url = api[1].replace("\\/", "/").rstrip("/")
+        if url.startswith("https://"):
+            s.api = url if url.endswith("/api_v3") else f"{url}/api_v3"
     return m[1]
 
 
@@ -176,7 +201,8 @@ def lines(captions: str) -> list[list[Any]]:
             if not text.strip():
                 break
             words.append(text)
-        text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", " ".join(words))).split())
+        # (Their markup is left out: <i>, <v Name>, <00:01.000>. Not what's only less than and more than.)
+        text = " ".join(html.unescape(re.sub(r"<(?:/?[A-Za-z][^<>]*|[\d:.]+)>", "", " ".join(words))).split())
         if text:
             start = _seconds(m[1])
             out.append([round(start, 2), round(_seconds(m[2]), 2) if m[2] else round(start, 2), text])
@@ -235,6 +261,8 @@ def _caption(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
 def _thumbnail(about: Any) -> str | None:
     """Where Kaltura's pictures of an entry are (what's added to it says which: `poster`, `play`'s previews)."""
     base = about.get("thumbnailUrl") if isinstance(about, dict) else None
+    if isinstance(base, str) and base.startswith("http://"):
+        base = "https://" + base.removeprefix("http://")
     return base if isinstance(base, str) and base.startswith("https://") else None
 
 
@@ -246,7 +274,8 @@ def poster(thumbnail: str | None) -> str | None:
 def document(course: int, tool: int, entry: dict[str, Any], made: str | None, transcript: list[list[Any]],
              captions: str | None, thumbnail: str | None = None) -> Document:
     """A recording as the course's document. `html_url`: the tool on Canvas (a recording has no
-    address of its own that a browser can open). `thumbnail`: `_thumbnail` (None: not known)."""
+    address of its own that a browser can open). `thumbnail`: `_thumbnail` ("": it has none;
+    None: not asked yet)."""
     raw = {
         "title": entry["title"],
         "posted_at": made,
@@ -262,29 +291,42 @@ def document(course: int, tool: int, entry: dict[str, Any], made: str | None, tr
 async def _read(s: Session, ks: str, course: int, tool: int, entry: dict[str, Any]) -> Document:
     """A recording, with when it was made and what its captions say (no captions yet: no transcript)."""
     about = await s.call(ks, "baseEntry", "get", entryId=entry["id"])
+    if not isinstance(about, dict):
+        raise KalturaError(CHANGED)
     made = datetime.fromtimestamp(about["createdAt"], timezone.utc).isoformat().replace("+00:00", "Z") if about.get("createdAt") else None
     if entry["duration"] is None and about.get("duration"):
         entry = entry | {"duration": float(about["duration"])}
     assets = await s.call(ks, "caption_captionAsset", "list", **{"filter[entryIdEqual]": entry["id"]})
-    caption = _caption(assets.get("objects") or [])
+    caption = _caption((assets.get("objects") if isinstance(assets, dict) else None) or [])
     transcript: list[list[Any]] = []
     if caption:
         url = await s.call(ks, "caption_captionAsset", "getUrl", id=caption["id"])
         transcript = cues(await s.page(url)) if isinstance(url, str) else []
     return document(course, tool, entry, made, transcript, (caption.get("label") or caption.get("language")) if caption else None,
-                    _thumbnail(about))
+                    _thumbnail(about) or "")
 
 
 def _settled(d: Document, now: datetime) -> bool:
-    """Whether a stored recording is as it will stay: it has its transcript, or is too old to get
-    one. (One read before its picture was kept is read once more, for that.)"""
-    if (d.raw.get("kaltura") or {}).get("thumbnail") is None:
+    """Whether a stored recording is left as it is, this sync: it has its transcript, or is too
+    old to get one; or Kaltura wouldn't tell of it a while ago (`ASK_AGAIN`). (One read before its
+    picture was kept is read once more, for that.)"""
+    mine = d.raw.get("kaltura") or {}
+    asked = time_of(mine.get("asked"))
+    if asked is not None and now - asked < ASK_AGAIN:
+        return True
+    if mine.get("thumbnail") is None:
         return False
     made = time_of(d.raw.get("posted_at"))
     return bool(d.raw.get("cues")) or (made is not None and now - made > CAPTIONS_COME)
 
 
-_KS: dict[tuple[str, int], tuple[str, float]] = {}  # each course's player session, and when it was got
+# Each course's player session: (the session, when it was got, where its API is).
+_KS: dict[tuple[str, int], tuple[str, float, str]] = {}
+
+
+def forget() -> None:
+    """Let go of the player sessions kept: they're whoever was signed in's."""
+    _KS.clear()
 
 
 async def _course(e: Engine, client: CanvasClient, course: int, tool: int, transport: httpx.AsyncBaseTransport | None) -> None:
@@ -292,23 +334,27 @@ async def _course(e: Engine, client: CanvasClient, course: int, tool: int, trans
     if s is None:
         return
     try:
-        found = await recordings(s)
         old = {d.id: d for d in e.state.documents(course, "recording", SOURCE)}
+        found = await recordings(s, had=bool(old))
         now = datetime.now(timezone.utc)
         new = [x for x in found if x["id"] not in old or not _settled(old[x["id"]], now)]
         read: dict[str, Document] = {}
         if new:
             ks = await player_ks(s, new[0]["id"])
-            _KS[(client.base_url, course)] = (ks, time.monotonic())
+            _KS[(client.base_url, course)] = (ks, time.monotonic(), s.api)
             slots = asyncio.Semaphore(READING)
 
             async def one(x: dict[str, Any]) -> None:
                 async with slots:
                     try:
                         read[x["id"]] = await _read(s, ks, course, tool, x)
-                    except KalturaError:
-                        if x["id"] not in old:  # (listed without a transcript; the next sync asks again)
-                            read[x["id"]] = document(course, tool, x, None, [], None)
+                    except (KalturaError, AttributeError, TypeError, KeyError, ValueError, OSError, OverflowError) as err:
+                        # Listed without a transcript, or as it was. Kaltura wouldn't tell of it (not: couldn't be
+                        # reached): it's asked again after a while, not every sync.
+                        d = old.get(x["id"]) or document(course, tool, x, None, [], None)
+                        if not (isinstance(err, KalturaError) and err.reason == UNREACHABLE):
+                            d.raw = d.raw | {"kaltura": d.raw["kaltura"] | {"asked": now.isoformat().replace("+00:00", "Z")}}
+                        read[x["id"]] = d
 
             await asyncio.gather(*(one(x) for x in new))
         docs = []
@@ -350,6 +396,8 @@ async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None
                 return err.reason
             except (httpx.HTTPError, CanvasError):
                 return UNREACHABLE
+            except Exception:  # (something of Kaltura's that isn't as it was read: the rest of the sync goes on)
+                return CHANGED
         return None
 
     ids = [c.id for c in e.state.courses() if courses is None or c.id in courses]
@@ -380,6 +428,16 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
     `previews`: for each of `videos`, an image of SLICES pictures of it from start to end, side by
     side (None: it has none), for the seek bar; `slices`: how many. `posters`: for each of `videos`,
     the picture in its place until it's there (`poster`)."""
+    try:
+        return await _play(client, course, tool, entry, transport)
+    except (AttributeError, TypeError, KeyError, ValueError) as err:  # (what Kaltura said isn't as it was read)
+        raise KalturaError(CHANGED) from err
+    except (httpx.HTTPError, CanvasError) as err:
+        raise KalturaError(UNREACHABLE) from err
+
+
+async def _play(client: CanvasClient, course: int, tool: int, entry: str,
+                transport: httpx.AsyncBaseTransport | None) -> dict[str, Any]:
     key = (client.base_url, course)
 
     def preview(thumbnail: str | None) -> str | None:
@@ -434,7 +492,7 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
     if kept and time.monotonic() - kept[1] < KS_LASTS:  # (the API needs only the session, not the launch)
         async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=60, transport=transport) as http:
             try:
-                return await ask(Session(http, ""), kept[0])
+                return await ask(Session(http, "", kept[2]), kept[0])
             except KalturaError:
                 _KS.pop(key, None)
     s = await launch(client, course, tool, transport)
@@ -442,7 +500,7 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str,
         raise KalturaError(CHANGED)
     try:
         ks = await player_ks(s, entry)
-        _KS[key] = (ks, time.monotonic())
+        _KS[key] = (ks, time.monotonic(), s.api)
         return await ask(s, ks)
     finally:
         await s.http.aclose()
@@ -458,6 +516,35 @@ class Download:
     state: str = "running"  # then done, failed or stopped
     error: str | None = None
     stop: bool = False
+    course: int = 0  # whose it is, and which recording
+    entry: str = ""
+    ended: float | None = None  # when it was over (time.monotonic)
+    task: asyncio.Task[Any] | None = field(default=None, repr=False, compare=False)  # what's fetching it
+
+    def give_up(self) -> None:
+        """Stop it now, whatever it's waiting for."""
+        self.stop = True
+        if self.task is not None:
+            self.task.cancel()
+
+    def told(self) -> dict[str, Any]:
+        return {"state": self.state, "done": self.done, "total": self.total, "error": self.error, "paths": self.paths}
+
+
+def forget_ended(downloads: dict[str, Download]) -> None:
+    """Drop the downloads that were over a while ago and nobody asked after."""
+    now = time.monotonic()
+    for key in [k for k, j in downloads.items() if j.ended is not None and now - j.ended > ENDED_KEPT]:
+        del downloads[key]
+
+
+def free_beside(to: Path, taken: list[Path]) -> Path:
+    """Where another stream's video goes, beside the first: "<name> (2).mp4", or the next number
+    that isn't a file already (nobody chose that name, so nothing is written over)."""
+    n = 2
+    while (p := to.with_name(f"{to.stem} ({n}){to.suffix}")).exists() or p in taken:
+        n += 1
+    return p
 
 
 def rendition(video: list[dict[str, Any]], height: int) -> dict[str, Any]:
@@ -473,8 +560,11 @@ async def download(client: CanvasClient, course: int, tool: int, entry: str, hei
     put there when it's whole; given up or gone wrong, nothing of it is left."""
     made: list[Path] = []
     part: Path | None = None
+    job.task = asyncio.current_task()
     try:
         videos = (await play(client, course, tool, entry, transport))["videos"]
+        if any(i >= len(videos) for i in which):
+            raise KalturaError("no such video")
         picked = [rendition(videos[i], height) for i in which]
         job.total = sum(r["size"] for r in picked)
         async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(60, connect=15),
@@ -493,8 +583,10 @@ async def download(client: CanvasClient, course: int, tool: int, entry: str, hei
                 made.append(to)
                 part = None
         job.state = "done"
-    except (KalturaError, httpx.HTTPError, OSError, IndexError, KeyError, asyncio.CancelledError) as err:
+    except (Exception, asyncio.CancelledError) as err:  # (whatever it was: it's over, and says so)
         job.state = "stopped" if job.stop else "failed"
         job.error = None if job.stop else (err.reason if isinstance(err, KalturaError) else str(err) or type(err).__name__)
         for p in [*made, *([part] if part else [])]:
             p.unlink(missing_ok=True)
+    finally:
+        job.ended, job.task = time.monotonic(), None
