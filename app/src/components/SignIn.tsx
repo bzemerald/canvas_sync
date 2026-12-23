@@ -195,7 +195,7 @@ function AuthChoice({ how, setHow, token, setToken, site }: {
           <span className="mt-1.5 block text-xs leading-relaxed text-muted">
             {tokenSteps()}
             {site && (
-              <button type="button" onClick={() => void api.openExternal(`${site}/profile/settings`)} className="ml-1 text-accent hover:underline">
+              <button type="button" onClick={() => void api.openExternal(`${site}/profile/settings`)} className="block text-accent hover:underline">
                 {t("Open Canvas settings")}
               </button>
             )}
