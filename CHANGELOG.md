@@ -89,6 +89,8 @@ new version.
   follows it: the sidebar, what's selected, buttons, badges, the pages you read.
 - Settings shows whose Canvas and Ed accounts these are as cards: a border, and a fill a shade off
   the page.
+- In Settings, other sites and apps have their icons before their names: Canvas, Ed, Claude,
+  ChatGPT (and where AI apps are linked while setting up).
 
 ## 0.4.0 — 2026-11-15
 

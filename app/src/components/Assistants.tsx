@@ -12,6 +12,7 @@ import { friendly } from "../lib/errors";
 import { t, tn } from "../lib/i18n";
 import { VIEWS } from "../lib/kinds";
 import type { ViewName } from "../lib/things";
+import { BrandIcon, brandOf } from "./BrandIcon";
 import { Button } from "./Dialog";
 
 export function useAssistants() {
@@ -117,7 +118,7 @@ export function AssistantRow({ app: a, of }: { app: api.Assistant; of: Assistant
   return (
     <div className="flex items-center gap-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-2.5 text-sm">{a.name}<AssistantLinked link={of.links?.apps[a.id]} /></p>
+        <p className="flex items-center gap-2.5 text-sm">{brandOf(a.id) && <BrandIcon brand={brandOf(a.id)!} />}{a.name}<AssistantLinked link={of.links?.apps[a.id]} /></p>
         {(of.errors[a.id] || assistantSaid(a, of)) && <p className="mt-0.5 text-xs leading-relaxed text-muted">{notes}</p>}
       </div>
       <div className="flex min-w-0 shrink-0 justify-end gap-2"><AssistantButtons app={a} of={of} /></div>

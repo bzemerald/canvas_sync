@@ -18,6 +18,7 @@ import { fileManager, isMac } from "../lib/keys";
 import { SCHEMES, type Scheme } from "../lib/schemes";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
+import { BrandIcon, brandOf, type Brand } from "./BrandIcon";
 import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
@@ -125,7 +126,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
         <Section id="account" title={t("Account")}>
           {account && (
             <>
-              <Row label="Canvas">
+              <Row label="Canvas" brand="canvas">
                 <Who name={account.user ?? t("Canvas user")} where={account.base_url?.replace(/^https?:\/\//, "")}>
                   <AccountStatus account={account} check={check} />
                 </Who>
@@ -299,7 +300,7 @@ function EdSection({ syncing }: { syncing: boolean }) {
   const canvas = [...state.canvas].sort((a, b) => termRank(b.term) - termRank(a.term));
 
   return (
-    <Section id="ed" title="Ed">
+    <Section id="ed" title="Ed" brand="ed">
       {state.connected && token === null ? (
         <Row label={t("Account")}>
           <Who name={state.user ?? t("Ed user")}
@@ -313,11 +314,11 @@ function EdSection({ syncing }: { syncing: boolean }) {
           <Button onClick={() => act(api.disconnectEd())}>{t("Disconnect")}</Button>
         </Row>
       ) : token === null ? (
-        <Row label="Ed Discussion" hint={t("Once connected, each course's announcements and posts on Ed show up in the course. Read-only: nothing is posted for you or marked as read.")}>
+        <Row label="Ed Discussion" brand="ed" hint={t("Once connected, each course's announcements and posts on Ed show up in the course. Read-only: nothing is posted for you or marked as read.")}>
           <Button onClick={() => setToken("")}>{t("Connect…")}</Button>
         </Row>
       ) : (
-        <Row label="Ed Discussion"
+        <Row label="Ed Discussion" brand="ed"
           hint={
             <>
               {t("Create a token on Ed's “Settings → API Tokens” page and paste it here.")}{" "}
@@ -399,21 +400,22 @@ function useParts(ids: string[]) {
   return { scroller, at, go };
 }
 
-/** A part of the page: its heading, and a line between it and the one before. */
-function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+/** A part of the page: its heading, and a line between it and the one before. (`brand`: it's
+ * another site's or app's, whose mark goes before its name.) */
+function Section({ id, title, brand, children }: { id: string; title: string; brand?: Brand | null; children: React.ReactNode }) {
   return (
     <section id={`settings-${id}`} className="border-t border-line py-7 first:border-t-0">
-      <h2 className="mb-2 text-base font-semibold">{title}</h2>
+      <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">{brand && <BrandIcon brand={brand} />}{title}</h2>
       {children}
     </section>
   );
 }
 
 /** A setting: what it's called, then what changes it (side by side, as fits), a note under that. */
-function Row({ label, hint, children }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode }) {
+function Row({ label, brand, hint, children }: { label: React.ReactNode; brand?: Brand | null; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[11.5rem_minmax(0,1fr)] items-start gap-x-6 py-2.5">
-      <p className="pt-1.5 text-sm text-fg-soft">{label}</p>
+      <p className="flex items-start gap-2 pt-1.5 text-sm text-fg-soft">{brand && <BrandIcon brand={brand} />}{label}</p>
       <div className="min-w-0">
         <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
         {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted">{hint}</p>}
@@ -620,7 +622,7 @@ function AssistantSection() {
       </p>
       {of.apps && installed.length === 0 && <Row label={t("Link an external AI app")}><span className="text-sm text-muted">{t("No supported AI app found on this computer.")}</span></Row>}
       {installed.map((a) => (
-        <Row key={a.id} label={a.name} hint={<AssistantNotes app={a} of={of} old />}>
+        <Row key={a.id} label={a.name} brand={brandOf(a.id)} hint={<AssistantNotes app={a} of={of} old />}>
           <AssistantButtons app={a} of={of} onOld={ask} />
           <AssistantLinked link={of.links?.apps[a.id]} />
         </Row>
@@ -629,7 +631,9 @@ function AssistantSection() {
         <Row label={t("Other apps")}>
           {/* (Ones linked by hand: each as it said it's called.) */}
           {of.links?.others.map((o) => (
-            <span key={o.client} className="flex basis-full items-center gap-2.5 text-sm">{o.client}<AssistantLinked link={o} /></span>
+            <span key={o.client} className="flex basis-full items-center gap-2.5 text-sm">
+              {brandOf(o.client) && <BrandIcon brand={brandOf(o.client)!} />}{o.client}<AssistantLinked link={o} />
+            </span>
           ))}
           <details className="w-full">
             <summary className="cursor-default py-1.5 text-sm text-fg-soft select-none hover:text-fg">{t("Add to another app by hand")}</summary>

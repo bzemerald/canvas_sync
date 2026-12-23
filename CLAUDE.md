@@ -153,6 +153,8 @@ without the Canvas website or Finder.
     `src/lib/appearance.ts`: light or dark (or as the system is) and the scheme, put on `<html>` as a
     window loads (`data-mode`, the three), kept in app.toml, told to the other windows when changed.
     `schemes.test.ts`: every scheme reads (contrast), with index.css's own numbers.
+  - `src/components/BrandIcon.tsx`: the mark of another site or app (Canvas, Ed, Claude, ChatGPT),
+    before its name in Settings.
   - `src/lib/update.ts`: Check for updates (Tauri's updater, from GitHub's releases; checks by itself
     in a release build). `src/lib/changelog.ts`: CHANGELOG.md, built in (`?raw`; vite.config.ts
     allows it), and whether the app was just updated (`useUpdated`); `ChangelogDialog.tsx`.
