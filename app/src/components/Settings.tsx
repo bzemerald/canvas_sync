@@ -137,9 +137,8 @@ export function Settings({ account, sync, onSync, onAccount }: {
               <Row label={t("Sync automatically")} hint={t("While the app is running or in background, it syncs from Canvas this often.")}>
                 <Segmented value={prefs.auto_sync} options={AUTO_SYNC} onChange={(m) => void update({ auto_sync: m })} />
               </Row>
-              <Row label={t("Sync when the app opens")}>
+              <Row label={t("Sync when the app starts")}>
                 <Toggle on={prefs.sync_on_launch} onChange={(v) => void update({ sync_on_launch: v })} />
-                <span className="text-sm text-muted">{t("If the last sync was more than 10 minutes ago.")}</span>
               </Row>
               <Row label={t("Courses to sync")}>
                 <Button onClick={() => setChoosing(true)} disabled={!account?.signed_in}>{t("Choose Courses…")}</Button>

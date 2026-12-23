@@ -228,7 +228,7 @@ class Backend:
         self.try_sync()
 
     async def scheduler(self) -> None:
-        """Sync when the app opens (unless it just did), then as often as the preferences say."""
+        """Sync when the app starts (unless it just did), then as often as the preferences say."""
         await asyncio.sleep(STARTUP_DELAY)
         if self.prefs().sync_on_launch:
             self.sync_if_due(LAUNCH_GRACE)

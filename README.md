@@ -53,7 +53,7 @@
 5. *(Optional)* EdStem: In Settings, connect to EdStem with a token made on Ed's *Settings → API Tokens* page.
 6. *(Optional)* AI assistants: the last steps of setting up (or Settings → AI assistants, any time) give you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
 
-The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app opens and every hour (both can be changed in Settings).
+The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app starts and every hour (both can be changed in Settings).
 
 
 ## The command line
