@@ -1,15 +1,20 @@
 """Opening a course's external tool as a browser signed in to Canvas opens it (an LTI launch):
 a few pages, each a form the browser sends on by itself, some of them Canvas's. What the stops
-are is the tool's own (kaltura.py, gradescope.py)."""
+are is the tool's own (kaltura.py, gradescope.py).
+
+Either sign-in to Canvas opens one. A browser's has the cookies Canvas's pages take. A token gets
+a one-time link from Canvas (as the app opens tools in your browser with), which signs in whoever
+follows it, for that launch: so what's Canvas's is then asked by the tool's own browser."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 import httpx
 
-from .api import CanvasClient
+from .api import CanvasClient, CanvasError
 
 MAX_HOPS = 10
 
@@ -51,13 +56,28 @@ def form(page: httpx.Response, ending: str) -> Form | None:
     return next((f for f in forms(page) if httpx.URL(f.action).path.endswith(ending)), None)
 
 
+async def start(client: CanvasClient, course_id: int, tool_id: int) -> str:
+    """Where opening a course's tool starts: its page on Canvas; for a token, the one-time link to
+    it that Canvas gives (CanvasError: it wouldn't; `signed_out` when the token is no good)."""
+    page = f"{client.base_url}/courses/{course_id}/external_tools/{tool_id}"
+    if client.auth.cookies is not None:
+        return page
+    got = await client.sessionless_launch(course_id, {"id": tool_id})
+    url = got.get("url") if isinstance(got, dict) else None
+    # (Only ever a link on Canvas itself: it carries the sign-in.)
+    if not isinstance(url, str) or urlsplit(url).netloc != urlsplit(client.base_url).netloc:
+        raise CanvasError(502, page, "no link to the tool")
+    return url
+
+
 async def go(client: CanvasClient, http: httpx.AsyncClient, method: str, url: str,
              data: dict[str, str] | None = None) -> httpx.Response:
     """A request, each redirect followed by hand: what's Canvas's is asked with Canvas's sign-in
-    (`client`), the rest without it (`http`, which keeps the tool's own cookies)."""
+    (`client`: a browser's), the rest without it (`http`, which keeps the tool's own cookies).
+    With a token, Canvas's too is asked by `http`: the one-time link signed it in (`start`)."""
     canvas = httpx.URL(client.base_url).host
     for _ in range(MAX_HOPS):
-        if httpx.URL(url).host == canvas:
+        if httpx.URL(url).host == canvas and client.auth.cookies is not None:
             resp = await client.web(method, url, data)
         else:
             resp = await http.request(method, url, data=data)

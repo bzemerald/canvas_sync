@@ -6,13 +6,13 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
 import { chooseAppearance, useAppearance, type Mode } from "../lib/appearance";
 import { shortDate } from "../lib/dates";
 import { edSaying, friendly, gradescopeSaying } from "../lib/errors";
-import { t, tn, tx } from "../lib/i18n";
+import { t, tn } from "../lib/i18n";
 import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from "../lib/launcherKeys";
 import { fileManager, isMac } from "../lib/keys";
 import { SCHEMES, type Scheme } from "../lib/schemes";
@@ -22,7 +22,6 @@ import { BrandIcon, brandOf, type Brand } from "./BrandIcon";
 import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
-import { SsoSignIn } from "./CourseView";
 import { Button, Dialog } from "./Dialog";
 import { LanguagePicker } from "./LanguagePicker";
 import { updateSaying } from "./VersionLine";
@@ -372,7 +371,6 @@ function GradescopeSection({ syncing, auth }: { syncing: boolean; auth: AccountI
   const [state, setState] = useState<api.GradescopeState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const ssoSignIn = useContext(SsoSignIn);
   useEffect(() => {
     // (Again after a sync: how it went; and signed in another way: whether it can be turned on.)
     void api.gradescope().then(setState, () => {});
@@ -398,15 +396,10 @@ function GradescopeSection({ syncing, auth }: { syncing: boolean; auth: AccountI
           <>
             {t("Integrate your grades on Gradescope into the “Grades” tab.")}
             {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
-              : !state.can ? (
-                <span className="mt-1 block text-fg-soft">
-                  {tx("To use Gradescope, {link}", { link: <button onClick={ssoSignIn} className="text-accent hover:underline">{t("sign in with SSO…")}</button> })}
-                </span>
-              )
               : state.on && <span className="mt-1 block text-fg-soft">{syncing ? t("Syncing…") : state.ok_at ? t("Last read {when}", { when: shortDate(state.ok_at) }) : t("The next sync reads it.")}</span>}
           </>
         }>
-        <Toggle on={state.on} onChange={turn} disabled={!state.can} />
+        <Toggle on={state.on} onChange={turn} />
       </Row>
       {state.on && state.courses.length > 0 && (
         <Row label={t("Courses")} hint={others.length > 0 && (

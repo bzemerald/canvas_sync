@@ -18,8 +18,7 @@ new version.
 - Settings says how you're signed in to Canvas: with SSO, or with an access token.
 - Signing in to Canvas starts on the sign-in page (SSO), now the first of the two ways; an access
   token is the other.
-- Signed in with an access token, a course that may have recordings still has its Recordings tab,
-  which asks you to sign in with SSO to see if it does (or opens them in your browser).
+- Recordings are read, and play, signed in with an access token too (they took signing in with SSO).
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
   and no longer writes to their settings files.
@@ -94,9 +93,8 @@ new version.
 - In Settings, other sites and apps have their icons before their names: Canvas, Ed, Gradescope,
   Claude, ChatGPT (and where AI apps are linked while setting up).
 - Settings no longer scrolls sideways (a scrollbar along its bottom, with scrollbars always shown).
-- Settings → Gradescope can read Gradescope when syncing (off until you turn it on; it takes a
-  sign-in to Canvas with SSO): each course's assignments there show up in the course, tagged
-  Gradescope, with what they got or whether they're handed in, and when they're due, in
+- Settings → Gradescope can read Gradescope when syncing (off until you turn it on): each
+  course's assignments there show up in the course, tagged Gradescope, with what they got or whether they're handed in, and when they're due, in
   Assignments, Grades and search. Gradescope's terms don't allow apps to read it, so it's asked
   no more than you would ask: one sign-in a sync, a page at a time, and it's left alone for hours
   if it objects. Read-only. `canvas gradescope` (the command line) shows the same, read on the spot.
@@ -108,9 +106,7 @@ new version.
   in, each question's score, and what points were given or taken for (its page is read when you
   open it, once, and again only after its score changes or a day has passed). AI apps are given
   what's read of Gradescope as assignments and grades, under the permissions those have.
-- Signed in with an access token, Settings' "Enable Gradescope" is off and can't be turned on
-  (signing in with one turns it off, and what came from Gradescope goes), and the line under it
-  signs you in with SSO, which is what it takes.
+- Gradescope is read signed in with an access token too, not only with SSO.
 
 ## 0.4.0 — 2026-11-15
 

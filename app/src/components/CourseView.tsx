@@ -6,7 +6,7 @@ import {
   AppWindow, BookOpen, ClipboardList,
   Download, Megaphone, Plus, Search, X,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
@@ -65,18 +65,13 @@ export function useItemOpener(course: number) {
   return { activate, pending };
 }
 
-/** Signing in on the sign-in page (SSO) in the token's place, as the window does it: for what a
- * token can't read (a course's recordings), wherever that's said. */
-export const SsoSignIn = createContext<() => void>(() => {});
-
-/** The views of a course with something in them (the rest aren't shown as tabs). Recordings
- * too when they're there but can't be read (`locked_gallery`): the tab says what it takes. */
+/** The views of a course with something in them (the rest aren't shown as tabs). */
 export function viewsWithContent(overview: Overview | null): Set<ViewName> {
   const c = overview?.counts;
   const has: Record<ViewName, boolean> = {
     overview: true, modules: !!c?.modules, announcements: !!c?.announcements, ed: !!c?.ed, assignments: !!c?.assignments,
     grades: !!c?.grades, files: c ? c.files > 0 : true, syllabus: !!c?.syllabus, pages: !!c?.pages,
-    recordings: !!c?.recordings || overview?.locked_gallery != null,
+    recordings: !!c?.recordings,
     tools: true, canvas: true,
   };
   return new Set((Object.keys(has) as ViewName[]).filter((v) => has[v]));
@@ -638,10 +633,6 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
   box: SearchBox; // the list shows what matches, best first (by name, and the text inside)
   syncing: boolean; // a sync is running (an empty list may not stay so)
 }) {
-  const ssoSignIn = useContext(SsoSignIn);
-  // Recordings the sign-in can't read (a token's): the gallery they're in.
-  const overview = useOverview(course.id);
-  const lockedGallery = of === "recording" ? overview?.locked_gallery ?? null : null;
   const items = useLoaded(`items:${course.id}:${of}`, () => (of === "ed" ? api.edItems(course.id) : api.items(course.id, of)).catch(() => []), { follow: true }).value ?? null;
   // Opened here: no dot, even if the list was fetched before opening it marked it seen.
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -719,9 +710,6 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
       </div>
     );
   }
-  if (lockedGallery !== null && list?.length === 0 && !searching) {
-    return <GalleryLocked course={course.id} tool={lockedGallery} onSignIn={ssoSignIn} />;
-  }
   return (
     <div className="flex min-h-0 flex-1">
       <ul ref={listEl} tabIndex={0} data-keys onKeyDown={onKeyDown}
@@ -731,13 +719,6 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {searching && !narrowing.loading && <li><FilterNote n={list?.length ?? 0} box={box} narrowing={narrowing} /></li>}
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
-        {lockedGallery !== null && !!list?.length && (
-          // (Read before, with a sign-in on the sign-in page: still listed, but nothing new comes and none plays.)
-          <li className="mb-2 rounded-md bg-chip px-2.5 py-2 text-xs leading-relaxed text-muted">
-            {t("To get new recordings and play videos:")}{" "}
-            <button onClick={ssoSignIn} className="text-accent hover:underline">{t("Sign in with SSO…")}</button>
-          </li>
-        )}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
           : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (
           <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
@@ -759,23 +740,6 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
             onLoaded={(it) => it.new && seen(it.id)}
           />
         )}
-      </div>
-    </div>
-  );
-}
-
-/** In place of a course's recordings when the sign-in is a token: its menu has a Media Gallery,
- * which only a sign-in on the sign-in page (SSO) opens. It says only what to do: sign in that way
- * (a sync then reads them), or see them in the browser, in the gallery itself. */
-function GalleryLocked({ course, tool, onSignIn }: { course: number; tool: number; onSignIn: () => void }) {
-  const { launch, pending } = useLaunch(course);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 pb-10 text-center">
-      <span className="flex size-12 items-center justify-center rounded-full bg-chip text-muted"><Lock className="size-5" /></span>
-      <h2 className="text-base font-medium">{t("Sign in with SSO to see if this course has recordings")}</h2>
-      <div className="mt-1 flex flex-wrap justify-center gap-2">
-        <Button primary onClick={onSignIn}>{t("Sign in with SSO…")}</Button>
-        <Button disabled={pending === "gallery"} onClick={() => launch("gallery", { tool_id: tool })}>{t("Open in your browser")}</Button>
       </div>
     </div>
   );
@@ -1123,9 +1087,6 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   const asked = useRef(0);
   const request = useRef<AbortController | null>(null); // (it can take long: let go of when it's left)
   const cues = it.cues ?? [];
-  // A token's sign-in doesn't get the video: what's said in its place is how to (not Try again).
-  const locked = useOverview(course)?.locked_gallery != null;
-  const ssoSignIn = useContext(SsoSignIn);
 
   const ask = () => {
     const mine = ++asked.current;
@@ -1284,9 +1245,8 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
       <div ref={top} data-covers className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-2 pt-1">
         {failed ? (
           <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
-            <span>{locked ? t("Sign in with SSO to play this video.") : t("The video can't be played right now.")}</span>
-            {locked ? <button onClick={ssoSignIn} className="text-accent hover:underline">{t("Sign in with SSO…")}</button>
-              : <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>}
+            <span>{t("The video can't be played right now.")}</span>
+            <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
           </div>
         ) : media ? (
           <Player videos={media.videos} captions={media.captions} previews={media.previews} slices={media.slices}

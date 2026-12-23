@@ -192,14 +192,6 @@ class Backend:
             e.state.commit()
             e.reindex()
 
-    def gradescope_takes_sso(self) -> None:
-        """Signed in with a token, Gradescope is off: only a browser's sign-in opens a course's tools."""
-        account = self.account
-        if account is None or not account.gradescope or self.missing():
-            return
-        if (auth := account.auth()) is not None and auth.cookies is None:
-            self.gradescope_off()
-
     def update_files(self) -> None:
         """The sync folder and app.toml as an older version left them, the way this one keeps them."""
         migrations.update(self.account.root if self.account is not None else None, self.prefs_path)

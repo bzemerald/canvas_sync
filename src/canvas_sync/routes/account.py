@@ -243,14 +243,11 @@ def routes(b: Backend) -> APIRouter:
         account = b.account
         assert account is not None
         new_auth = req.auth()
-        if account.gradescope and new_auth.cookies is None:
-            b.unless_syncing()  # (a token turns Gradescope off, and what came from it goes)
         me = await _who(account.base_url, new_auth)
         account.user = me.get("name") or account.user
         account.save()
         account.set_auth(new_auth)
         b.leave_gradescope()
-        b.gradescope_takes_sso()
         return account_info()
 
     @r.post("/account/signout")
@@ -338,13 +335,11 @@ def routes(b: Backend) -> APIRouter:
     def gradescope_info() -> dict[str, Any]:
         account = b.account
         assert account is not None
-        auth = account.auth()
         with b.engine() as e:
             links = {there: cid for cid, there in e.settings.gradescope_courses.items() if there}
             resting = gradescope.resting(e.state)
             return {
                 "on": account.gradescope,
-                "can": auth is None or auth.cookies is not None,  # (only a browser's sign-in opens tools: not a token)
                 **e.state.source(gradescope.SOURCE),  # ok_at, error, error_at: how it went last
                 "resting_until": resting.isoformat() if resting else None,
                 # Your courses there (staff: you're on its staff, and there's nothing of yours), each with the course it is.
@@ -358,15 +353,12 @@ def routes(b: Backend) -> APIRouter:
 
     @r.put("/gradescope")
     async def set_gradescope(req: OnRequest) -> dict[str, Any]:
-        """Read Gradescope when syncing, or not. On: a sync brings it (not signed in with a token,
-        which can't open it). Off: what came from it goes."""
+        """Read Gradescope when syncing, or not. On: a sync brings it. Off: what came from it goes."""
         account = b.account
         assert account is not None
         if not req.on:
             b.unless_syncing()
             b.gradescope_off()
-        elif not gradescope_info()["can"]:
-            raise HTTPException(400, "Gradescope takes signing in with SSO")
         else:
             account.gradescope = True
             account.save()

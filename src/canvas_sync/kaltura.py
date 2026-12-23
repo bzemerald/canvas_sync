@@ -2,7 +2,7 @@
 tool in its menu.
 
 There's no way in for students but the tool itself, so it's opened as a browser opens it (an LTI
-1.3 launch, with the browser sign-in Canvas has: a token can't), which signs in to the school's
+1.3 launch, lti.py: with either sign-in to Canvas), which signs in to the school's
 Kaltura. Its gallery page lists the recordings; a recording's page has the player's session (a
 KS), which Kaltura's API takes for that recording's captions and video. Read-only. A recording is
 one of the course's documents (kind `recording`), its transcript what the captions say.
@@ -94,7 +94,10 @@ async def launch(client: CanvasClient, course_id: int, tool_id: int,
             raise KalturaError(CHANGED) from err
 
     try:
-        page = await go("GET", f"{client.base_url}/courses/{course_id}/external_tools/{tool_id}")
+        try:
+            page = await go("GET", await lti.start(client, course_id, tool_id))
+        except CanvasError as err:  # (a token Canvas doesn't take any more; or no link from it)
+            raise KalturaError(SIGNED_OUT if err.signed_out else UNREACHABLE) from err
         if signed_out(page):
             raise KalturaError(SIGNED_OUT)
         start = lti.form(page, OIDC)
@@ -327,20 +330,11 @@ def tool_of(state: State, course: int) -> int | None:
     return next((t["id"] for t in tools(state, course) if (t["label"] or "").strip().casefold() == TOOL_LABEL), None)
 
 
-def locked(state: State, course: int, auth: Auth | None) -> int | None:
-    """The course's Media Gallery, when this sign-in can't open it (a token's: only a browser's
-    opens tools): its recordings are there, unread, and the app says so. (Going by the menu: whether
-    the gallery is Kaltura's, and has anything, isn't known until it's opened.)"""
-    return tool_of(state, course) if auth is not None and auth.cookies is None else None
-
-
 async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None,
                transport: httpx.AsyncBaseTransport | None = None) -> str | None:
     """Each course's recordings (`courses`: None, all), as a sync does it. What went wrong (None:
     nothing), also kept in state.sources. A course that went wrong keeps what it had; one whose menu
-    has no gallery any more loses them. Nothing to do with a token: only a browser's sign-in opens tools."""
-    if client.auth.cookies is None:
-        return None
+    has no gallery any more loses them."""
     slots = asyncio.Semaphore(3)
 
     async def one(course: int) -> str | None:

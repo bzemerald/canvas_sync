@@ -127,9 +127,7 @@ def routes(b: Backend) -> APIRouter:
     def course_overview(course_id: int) -> dict[str, Any]:
         assert b.account is not None
         with b.engine() as e:
-            out = content.CourseContent.of(e, course_id).overview()
-            out["locked_gallery"] = kaltura.locked(e.state, course_id, b.account.auth())
-            return out
+            return content.CourseContent.of(e, course_id).overview()
 
     @r.get("/courses/{course_id}/modules")
     def course_modules(course_id: int) -> list[dict[str, Any]]:
@@ -159,7 +157,7 @@ def routes(b: Backend) -> APIRouter:
             if content.on_ed(kind, doc_id) and account.ed_region and (ed_token := account.ed_token()):
                 await ed.fetch_replies(e, ed_token, account.ed_region, course_id, kind, doc_id)
             # One on Gradescope comes with how it was graded there, question by question (its page, asked for when it's opened).
-            if (kind == "assignment" and account.gradescope and (auth := account.auth()) and auth.cookies is not None
+            if (kind == "assignment" and account.gradescope and (auth := account.auth())
                     and gradescope.wants_detail(e, course_id, doc_id)):
                 try:
                     async with b.canvas(auth) as client:

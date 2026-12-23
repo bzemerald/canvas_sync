@@ -10,7 +10,7 @@ import { FileBrowser, canRename, parentOf, type ViewMode } from "./components/Fi
 import { type Finder, FinderContext, FoundHere, type How, actionsFor, rememberCourse, useCatalog } from "./components/Found";
 import { Marked } from "./components/Marked";
 import {
-  CourseDoc, CourseGrades, CourseModules, CourseReader, CourseTabs, NewTab, SsoSignIn, useOverview,
+  CourseDoc, CourseGrades, CourseModules, CourseReader, CourseTabs, NewTab, useOverview,
 } from "./components/CourseView";
 import { CourseOverview, LinksPage, NoteEditor } from "./components/Overview";
 import { DeleteDialog } from "./components/DeleteDialog";
@@ -59,7 +59,7 @@ import {
 import { ownFrame, useTrafficLights } from "./lib/window";
 import { startUpdateChecks } from "./lib/update";
 import { friendly } from "./lib/errors";
-import { SignInDialog, browserSignIn, cancelled } from "./components/SignIn";
+import { SignInDialog, browserSignIn } from "./components/SignIn";
 import { t, tn } from "./lib/i18n";
 import { reload, useLoaded, useReloads } from "./lib/useLoaded";
 
@@ -545,18 +545,6 @@ export function MainWindow() {
       return false;
     }
     return runSync(scope, label);
-  };
-  /** A sign-in on the sign-in page in the token's place (it opens courses' tools, which a token
-   * doesn't: their recordings), then a sync, which reads what that brings. */
-  const signInOnPage = async () => {
-    if (!account?.base_url) return;
-    try {
-      setAccount(await api.replaceCredentials({ cookies: await browserSignIn(account.base_url) }));
-      refresh();
-      void runSync({}, t("All courses"));
-    } catch (e) {
-      if (!cancelled(e)) fail(t("Couldn't sign in"))(e);
-    }
   };
   const openMenu = (items: MenuItem[], x: number, y: number) => setMenu({ x, y, items });
   const reveal = (path: string) => void api.openPath(path, { reveal: true });
@@ -1157,7 +1145,6 @@ export function MainWindow() {
   return (
     <ThingsContext.Provider value={things}>
     <FinderContext.Provider value={finder}>
-    <SsoSignIn.Provider value={() => void signInOnPage()}>
     <div className="flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
       {narrow && (
@@ -1494,7 +1481,6 @@ export function MainWindow() {
         />
       )}
     </div>
-    </SsoSignIn.Provider>
     </FinderContext.Provider>
     </ThingsContext.Provider>
   );

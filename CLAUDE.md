@@ -48,12 +48,12 @@ without the Canvas website or Finder.
   - `ed.py`: Ed (edstem.org): its unofficial API (read-only, a token from Ed's settings), which
     Canvas course each Ed course is.
   - `lti.py`: opening a course's external tool as a browser signed in to Canvas does (an LTI
-    launch: forms sent on, some of them Canvas's). `kaltura.py` (recordings) and `gradescope.py`
-    open theirs with it. `gradescope.py`: a course's assignments on Gradescope and what they got,
+    launch: forms sent on, some of them Canvas's), with either sign-in: a browser's cookies, or,
+    for a token, the one-time link Canvas gives for the tool (`start`), which signs in whoever
+    follows it. `kaltura.py` (recordings) and `gradescope.py` open theirs with it. `gradescope.py`: a course's assignments on Gradescope and what they got,
     read off its page there (no API; read-only), each a document of the course (an assignment,
     `source` gradescope, id `gs-<id>`, said as Canvas says its own). Gradescope's terms don't allow
     it, so it's off until turned on (Settings; `gradescope` in `~/.config/canvas-sync/config.toml`)
-    (signed in with a token, which can't open it, it's turned off: `Backend.gradescope_takes_sso`)
     and asks no more than a person would (`Visit`: one sign-in a sync, a page at a time with a
     pause, and at a refusal it stops and is left alone for hours, `resting`). Anything new that
     asks Gradescope something goes through `Visit` (the app keeps one, signed in from sync to

@@ -33,9 +33,11 @@ class FakeCanvas:
         self.launches: list[dict] = []  # sessionless launches asked for
         self.launch_status = 200
         self.launch_url = f"{BASE}/courses/1/external_tools/sessionless_launch?verifier=v"
+        self.launch_signs_in = False  # the link is the tool's page, and signs in whoever follows it, once (as Canvas's does)
         self.seen_auth: list[str | None] = []
         self.valid_tokens: set[str] | None = None  # None: any token works
         self.valid_sessions: set[str] = set()  # browser sign-ins (the canvas_session cookie)
+        self.spent: set[str] = set()  # one-time links followed
         self.renew_session: str | None = None  # sent back as the new canvas_session
         self.seen_cookies: dict[str, str | None] = {}  # host -> the Cookie header last sent there
         self.others: list[dict] = []  # more courses in the list (nothing else of them answers)
@@ -58,6 +60,13 @@ class FakeCanvas:
         self.seen_cookies[req.url.host] = req.headers.get("cookie")
         if req.url.host == "files.test":
             return httpx.Response(200, content=b"stored:" + req.url.path.encode())  # file storage
+        if once := req.url.params.get("session_token"):  # a one-time link: signed in, and on to where it leads
+            if once in self.spent:
+                return httpx.Response(302, headers={"location": f"{BASE}/login"})
+            self.spent.add(once)
+            self.valid_sessions.add(f"for-{once}")
+            return httpx.Response(302, headers={"location": str(req.url.copy_remove_param("session_token")),
+                                                "set-cookie": f"canvas_session=for-{once}; path=/"})
         cookie = dict(c.split("=", 1) for c in (req.headers.get("cookie") or "").split("; ") if "=" in c).get("canvas_session")
         if cookie is None:
             return self._handle(req)
@@ -99,6 +108,9 @@ class FakeCanvas:
             self.launches.append(dict(req.url.params))
             if self.launch_status != 200:
                 return httpx.Response(self.launch_status, json={"errors": [{"message": "nope"}]})
+            if self.launch_signs_in:
+                link = f"{BASE}/courses/1/external_tools/{req.url.params['id']}?display=borderless&session_token=once-{len(self.launches)}"
+                return httpx.Response(200, json={"id": 5, "name": "Tool", "url": link})
             return httpx.Response(200, json={"id": 5, "name": "Tool", "url": self.launch_url})
         if path in self.media:
             body, ctype = self.media[path]

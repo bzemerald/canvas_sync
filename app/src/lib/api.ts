@@ -177,9 +177,6 @@ export interface Overview {
     syllabus: boolean;
     grades: boolean;
   };
-  /** Its Media Gallery (the tool), when this sign-in can't open it (a token's): its recordings are
-   * there, unread. */
-  locked_gallery: number | null;
 }
 
 export interface Course {
@@ -694,7 +691,6 @@ export const linkEd = (edCourse: number, course: number | null) => put<EdState>(
 /** Gradescope: whether it's read when syncing, how that went, and which course each course there is. */
 export interface GradescopeState {
   on: boolean;
-  can: boolean; // signed in to Canvas in a way that opens tools (SSO, not a token)
   ok_at: string | null; // when it last worked
   error: string | null; // what went wrong since (errors.ts: gradescopeSaying)
   resting_until: string | null; // Gradescope objected: it's left alone until then

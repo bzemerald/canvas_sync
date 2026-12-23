@@ -53,7 +53,6 @@ def create_app(account: Account | None, token: str, prefs_path: Path = PREFS_FIL
             timer.cancel()
 
     b.update_files()
-    b.gradescope_takes_sso()  # (turned on by a version that left it on, signed in with a token)
     app = FastAPI(title="canvas-sync", version=__version__, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware, allow_origins=APP_ORIGINS, allow_methods=["*"], allow_headers=["*"],

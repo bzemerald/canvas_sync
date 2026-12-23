@@ -2,8 +2,8 @@
 tell whether it was handed in, or what it got.
 
 There's no way in for students but the site itself, so a course's Gradescope is opened as a
-browser opens it from the course's menu (an LTI launch, lti.py, with the browser sign-in Canvas
-has: a token can't), which signs in to Gradescope and lands on the course there. That page lists
+browser opens it from the course's menu (an LTI launch, lti.py, with either sign-in to
+Canvas), which signs in to Gradescope and lands on the course there. That page lists
 its assignments: what each got, or where you are with it, and when it's due. Each is one of the
 course's documents (an assignment, from Gradescope).
 
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from . import __version__, lti
-from .api import CanvasClient, signed_out
+from .api import CanvasClient, CanvasError, signed_out
 from .config import set_gradescope_courses
 from .models import Document
 from .search import DEFAULT_ABBREVIATIONS, same_series
@@ -106,7 +106,10 @@ async def launch(client: CanvasClient, course_id: int, tool_id: int, http: httpx
     form is sent on until Gradescope shows a page of its own."""
     canvas = httpx.URL(client.base_url).host
     try:
-        page = await lti.go(client, http, "GET", f"{client.base_url}/courses/{course_id}/external_tools/{tool_id}")
+        try:
+            page = await lti.go(client, http, "GET", await lti.start(client, course_id, tool_id))
+        except CanvasError as err:  # (a token Canvas doesn't take any more; or no link from it)
+            raise GradescopeError(SIGNED_OUT if err.signed_out else UNREACHABLE) from err
         for _ in range(MAX_STEPS):
             if page.url.host == canvas and signed_out(page):
                 raise GradescopeError(SIGNED_OUT)
@@ -539,10 +542,8 @@ async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None
     """Each course's assignments on Gradescope (`courses`: None, all that are synced and shown), as
     a sync does it. `visit`: the app's, kept from sync to sync (None: one for this). What went
     wrong (None: nothing), also kept in state.sources. A course that went wrong keeps what it had;
-    one that isn't linked to a course there (any more) loses them. Nothing to do with a token
-    (only a browser's sign-in opens tools), nor while Gradescope is left alone (`resting`)."""
-    if client.auth.cookies is None:
-        return None
+    one that isn't linked to a course there (any more) loses them. Nothing is asked while
+    Gradescope is left alone (`resting`)."""
     if resting(e.state):
         return REFUSED
     if visit is not None:

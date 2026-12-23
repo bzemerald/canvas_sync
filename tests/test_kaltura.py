@@ -49,7 +49,7 @@ def run(root: Path, fake: FakeCanvas, kal: FakeKaltura, work, auth: Auth | str =
     async def go():
         async with CanvasClient(BASE, auth, transport=httpx.MockTransport(canvas)) as client:
             with Engine(root, client) as e:
-                return await work(e, client, httpx.MockTransport(kal.handle))
+                return await work(e, client, httpx.MockTransport(lambda req: canvas(req) if req.url.host == httpx.URL(BASE).host else kal.handle(req)))
 
     return asyncio.run(go())
 
@@ -128,12 +128,19 @@ def test_the_next_sync_asks_only_for_what_may_have_changed(synced: Path, fake: F
         assert find(e, "eigenvalues")[0] == []
 
 
-def test_a_token_opens_no_tools(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+def test_a_token_opens_the_gallery_too(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    """Signed in with a token: through the one-time link Canvas gives for the tool, which signs in
+    whoever follows it. Canvas's pages are then asked by the gallery's own browser, not with the token."""
+    fake.launch_signs_in = True
     assert sync(synced, fake, kal, auth="t") is None
-    assert kal.cookies == [] and kal.launches == 0
+    assert fake.launches == [{"id": str(TOOL)}] and kal.launches == 1
     with Engine(synced) as e:
-        assert e.state.documents(1, "recording") == []
-
+        assert len(e.state.documents(1, "recording")) == 3
+    # A token Canvas doesn't take any more: said, and what was there stays.
+    fake.valid_tokens = {"another"}
+    assert sync(synced, fake, kal, auth="t") == kaltura.SIGNED_OUT
+    with Engine(synced) as e:
+        assert len(e.state.documents(1, "recording")) == 3
 
 def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     sync(synced, fake, kal)
@@ -145,30 +152,6 @@ def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: Fa
     # A tool called Media Gallery that isn't Kaltura's: nothing to read, nothing wrong.
     fake.valid_sessions, kal.kaltura_tool = {"s"}, False
     assert sync(synced, fake, kal) is None
-
-
-def test_with_a_token_the_app_is_told_a_course_has_a_gallery_it_cant_open(synced: Path, fake: FakeCanvas, tmp_path: Path, monkeypatch):
-    """A token can't open the Media Gallery, but the course's menu says it's there: the overview
-    names it (the tool), so the app keeps Recordings and says what it takes. Not with a browser
-    sign-in (the sync reads it), nor for a course without one."""
-    from fastapi.testclient import TestClient
-
-    from canvas_sync import server
-    from canvas_sync.config import Account
-
-    saved = {"auth": "a-token"}
-    monkeypatch.setattr(Account, "token", lambda self: saved["auth"])
-    app = server.create_app(Account(BASE, synced, "Test"), "s", prefs_path=tmp_path / "prefs.toml")
-    with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
-        assert api.get("/api/courses/1/overview").json()["locked_gallery"] == TOOL
-        saved["auth"] = Auth(cookies={"canvas_session": "s"}).secret()
-        assert api.get("/api/courses/1/overview").json()["locked_gallery"] is None
-    with Engine(synced) as e:
-        assert kaltura.locked(e.state, 1, Auth(token="t")) == TOOL
-        assert kaltura.locked(e.state, 1, None) is None  # (signed out: that's said elsewhere)
-        e.state.save_tabs(1, [])
-        assert kaltura.locked(e.state, 1, Auth(token="t")) is None
-
 
 def test_a_recording_plays_in_the_qualities_it_comes_in(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     async def videos(e, client, transport):

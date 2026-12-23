@@ -48,7 +48,7 @@ def run(fake: FakeCanvas, gs: FakeGradescope, work, auth: Auth | str = SSO, root
 
     async def go():
         async with CanvasClient(BASE, auth, transport=httpx.MockTransport(canvas)) as client:
-            transport = httpx.MockTransport(gs.handle)
+            transport = httpx.MockTransport(lambda req: canvas(req) if req.url.host == httpx.URL(BASE).host else gs.handle(req))
             if root is None:
                 return await work(client, transport, None)
             with Engine(root, client) as e:
@@ -336,9 +336,8 @@ def test_a_sync_asks_no_more_than_a_person_would(synced: Path, fake: FakeCanvas,
 
     assert run(fake, gs, twice_with_a_sign_in_run_out, root=synced) is None
     assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/", f"/courses/{COURSE}", "/courses/501"]
-    # Not with a token (it can't open tools); and a course you're on the staff of there isn't asked for.
+    # A course you're on the staff of there isn't asked for.
     gs.asked.clear()
-    assert sync(synced, fake, gs, auth="t") is None and gs.asked == []
     gs.home = home_page([("Fall 2026", [box(501, "PHYSICS 7B", "Physics")])], staff=[("Fall 2026", [box(COURSE, "MATH 54", "Linear Algebra")])])
     gs.pages[COURSE] = STAFF_PAGE
     assert sync(synced, fake, gs) is None
@@ -391,7 +390,7 @@ def test_settings_turn_it_on_and_off(synced: Path, app: TestClient, gs: FakeGrad
     """Through the app: turned on, a sync reads Gradescope; turned off, what came from it goes."""
     with app as api:
         info = api.get("/api/gradescope").json()
-        assert (info["on"], info["can"], info["ok_at"], info["courses"]) == (False, True, None, [])
+        assert (info["on"], info["ok_at"], info["courses"]) == (False, None, [])
         assert api.put("/api/gradescope", json={"on": True}).json()["on"] is True
         assert Account.load().gradescope is True
         state = wait_for_sync(api)
@@ -431,25 +430,22 @@ def test_settings_turn_it_on_and_off(synced: Path, app: TestClient, gs: FakeGrad
         assert e.settings.gradescope_courses == {1: COURSE, 2: 501}  # (which is which stays)
 
 
-def test_a_token_turns_it_off(synced: Path, app: TestClient, tmp_path: Path, monkeypatch):
-    """Signed in with an access token (which can't open Gradescope), it's off, as if turned off:
-    what came from it goes, and it can't be turned on."""
-    with app as api:
-        api.put("/api/gradescope", json={"on": True})
-        wait_for_sync(api)
-        assert [h["title"] for h in api.get("/api/search", params={"q": "Lab"}).json()] == ["Lab 1"]
-        monkeypatch.setattr(Account, "token", lambda self: "t")  # (what signing in with one keeps)
-        assert api.post("/api/account/credentials", json={"token": "t"}).json()["auth"] == "token"
-        info = api.get("/api/gradescope").json()
-        assert (info["on"], info["can"], info["courses"]) == (False, False, [])
-        assert Account.load().gradescope is False
-        assert api.get("/api/search", params={"q": "Lab"}).json() == []
-        assert api.put("/api/gradescope", json={"on": True}).status_code == 400
-        assert api.get("/api/gradescope").json()["on"] is False
-    # Left on by a version that let it be (signed in with a token): off when the app starts.
-    server.create_app(Account(BASE, synced, "Test", gradescope=True), "s", prefs_path=tmp_path / "prefs.toml")
-    assert Account.load().gradescope is False
-
+def test_a_token_reads_it_too(root: Path, fake: FakeCanvas, gs: FakeGradescope):
+    """Signed in with an access token: its tool is opened through the one-time link Canvas gives,
+    which signs in whoever follows it."""
+    fake.tabs = [GRADESCOPE]
+    pull(root, fake)
+    gs.pages[COURSE] = student_page([row("Lab 1", score("4.0", "5.0"), 11, 111)])
+    fake.launch_signs_in = True
+    assert sync(root, fake, gs, auth="t") is None
+    assert fake.launches == [{"id": str(TOOL)}] and gs.asked == ["sign-in", f"/courses/{COURSE}", "/"]
+    assert not any("canvas_session" in c for c in gs.cookies)  # (Canvas's sign-in, the link's too, never leaves Canvas)
+    with Engine(root) as e:
+        assert [d.title for d in e.state.documents(1, "assignment", "gradescope")] == ["Lab 1"]
+        assert e.settings.gradescope_courses == {1: COURSE}
+    # A token Canvas doesn't take any more: said.
+    fake.valid_tokens = {"another"}
+    assert sync(root, fake, gs, auth="t") == gradescope.SIGNED_OUT
 
 def test_a_submissions_page_says_how_it_was_graded():
     detail = gradescope.submission_detail(submission_page("4.0", QUESTIONS, "11 Hours, 1 Minute Late", "5.0"))

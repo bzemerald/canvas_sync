@@ -424,13 +424,11 @@ def gradescope_(
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Show your assignments on Gradescope and what they got, read now as a sync reads them
-    (needs a browser's sign-in to Canvas). Nothing is kept."""
+    Nothing is kept."""
 
     async def body(engine: Engine) -> list[tuple[str, dict | str]]:
         client = engine.client
         assert client is not None
-        if client.auth.cookies is None:
-            raise fail("an access token can't open Gradescope: sign in to Canvas with SSO in the app (or `canvas init --cookie`)")
         known = engine.state.courses()
         picked = (pick_courses(known, courses) if courses
                   else [c for c in known if engine.is_selected(c) and c.id not in engine.settings.hidden])
