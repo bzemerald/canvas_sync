@@ -9,7 +9,7 @@ import { t, tn, tx } from "../lib/i18n";
 import { Button, Dialog } from "./Dialog";
 
 /** How to make a Canvas token, when signing in and when replacing one. */
-export const tokenSteps = () => t("In Canvas: Account → Settings → Approved Integrations → “+ New Access Token”. Set “Purpose” to Canvas Sync and paste the token here. Make a new one when it expires.");
+export const tokenSteps = () => t("In Canvas: Account → Settings → Approved Integrations → “+ New Access Token”. Make a new one when it expires.");
 
 /** Sign in in the app's Canvas window: its cookies (an error "cancelled" if it was closed). */
 export const browserSignIn = (site: string, silent = false) => api.canvasLogin(site, t("Sign in to Canvas"), silent);

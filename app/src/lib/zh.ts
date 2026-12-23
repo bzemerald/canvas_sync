@@ -567,7 +567,7 @@ export const zh: Record<string, string> = {
   "None chosen yet": "还没选",
   "e.g. bcourses.berkeley.edu": "例如 bcourses.berkeley.edu",
   "Access token": "访问令牌",
-  "In Canvas: Account → Settings → Approved Integrations → “+ New Access Token”. Set “Purpose” to Canvas Sync and paste the token here. Make a new one when it expires.": "在 Canvas 里点“账户 → 设置 → 已批准的集成 → + 新访问令牌”，“用途”填 Canvas Sync，把令牌粘贴到这里。过期后需要重新生成。",
+  "In Canvas: Account → Settings → Approved Integrations → “+ New Access Token”. Make a new one when it expires.": "在 Canvas 里点“账户 → 设置 → 已批准的集成 → + 新访问令牌”。过期后需要重新生成。",
   "Choose…": "选择…",
   "Course files download here. Choose an empty folder if it's your first time using Canvas Sync.": "课程文件会下载到这里。选一个空文件夹，或者以前用过的同步文件夹。",
   "Signing in…": "正在登录…",
