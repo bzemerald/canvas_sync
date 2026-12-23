@@ -1086,8 +1086,11 @@ function ItemView({ course, kind, id, onLoaded }: {
         <Recording course={course.id} courseName={course.label} it={it} />
       ) : it.html.trim() ? (
         <RichText html={it.html} files={it.files} />
-      ) : (
+      ) : !it.graded && (
         <p className="text-sm text-muted">{t("Nothing written here.")}</p>
+      )}
+      {it.graded && ( // (on Gradescope: how it was graded there, in its own words)
+        <div className={it.html.trim() ? "mt-6 border-t border-line pt-4" : ""}><RichText html={it.graded} files={it.files} /></div>
       )}
       {it.ed && (it.replies ? it.replies.length > 0 : it.ed.replies > 0) && (
         <section className="mt-6 border-t border-line pt-4">

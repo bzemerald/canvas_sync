@@ -18,13 +18,18 @@ DOC_BODY = {"page": "body", "assignment": "description", "announcement": "messag
 
 
 def body(kind: str, raw: dict[str, Any]) -> str:
-    """A document's HTML. A recording's (on Kaltura) is its transcript, a paragraph each. An
-    assignment that's on Gradescope ends with how it was graded there, once that's been read."""
+    """A document's HTML. A recording's (on Kaltura) is its transcript, a paragraph each."""
     if kind == "recording":
         return "".join(f"<p>{escape(text)}</p>" for _, text in raw.get("cues") or [])
-    html = raw.get(DOC_BODY.get(kind, ""), "") or ""
+    return raw.get(DOC_BODY.get(kind, ""), "") or ""
+
+
+def how_graded(kind: str, raw: dict[str, Any]) -> str:
+    """How an assignment that's on Gradescope was graded there, as HTML, once its submission's page
+    has been read ("": not, or nothing to say). Kept apart from its text: it's your grades, which
+    aren't searched, and aren't given to AI apps unless grades are."""
     detail = (raw.get("gradescope") or {}).get("detail") if kind == "assignment" else None
-    return html + graded(detail) if detail else html
+    return graded(detail) if detail else ""
 
 
 def _points(x: float | None) -> str:

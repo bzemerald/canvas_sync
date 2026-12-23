@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .discover import file_refs
 from .layout import Layout, sanitize
 from .courses import course_label, term_label
-from .documents import body, canvas_copy, on_ed, relative_url, together
+from .documents import body, canvas_copy, how_graded, on_ed, relative_url, together
 from .kaltura import poster
 from .state import NEWS_KINDS, FileRecord, State
 from .text import html_to_text
@@ -313,6 +313,7 @@ class CourseContent:
             "replies": thread["replies"] if thread else None,  # (on Ed: its answers and comments, once fetched)
             "cues": raw.get("cues"),  # (a recording's transcript: [seconds in, what's said])
             "html": html,
+            "graded": how_graded(kind, raw),  # (on Gradescope: question by question, once its page was read; else "")
             "files": local,  # Canvas file id -> local copy
             "attachments": [
                 {"id": a["id"], "name": a.get("display_name") or a.get("filename") or str(a["id"]),

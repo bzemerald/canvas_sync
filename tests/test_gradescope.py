@@ -12,9 +12,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from canvas_sync import Engine, content, documents, gradescope, server
+from canvas_sync.access import things_of
+from canvas_sync.agent import create_server
 from canvas_sync.catalog import catalog
 from canvas_sync.api import Auth, CanvasClient
-from canvas_sync.config import Account, Settings, set_gradescope_courses
+from canvas_sync.config import Account, Settings, save_withheld, set_gradescope_courses
 from canvas_sync.models import Course
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
 from fake_gradescope import (COURSE, GRADESCOPE, GS, STAFF_PAGE, TII, TOOL, FakeGradescope, box, home_page, row, score, student_page,
@@ -292,7 +294,8 @@ def test_work_on_both_is_one_assignment(root: Path, fake: FakeCanvas, gs: FakeGr
     assert run(fake, gs, open_lab_1, root=root) is True
     with Engine(root) as e:
         it = content.CourseContent.of(e, 1).item("assignment", "31")
-        assert it["html"].startswith("<p>Write it up.</p><p><strong>Gradescope</strong> 4 / 5</p>")
+        assert it["html"] == "<p>Write it up.</p>" and it["graded"].startswith("<p><strong>Gradescope</strong> 4 / 5</p>")
+        assert content.CourseContent.of(e, 1).item("assignment", "34")["graded"] == ""
         assert (it["score"], it["points"], it["submitted_at"], it["late"]) == (8, 10, "2026-09-23T00:00:00Z", True)
     # Canvas's gone (the course took it down): Gradescope's is itself again.
     fake.assignments = [a for a in fake.assignments if a["id"] != 32]
@@ -454,7 +457,7 @@ def test_opening_an_assignment_reads_its_submissions_page(synced: Path, app: Tes
         # Opened: its page is asked for, that one page (the app is still signed in), and it's shown graded question by question.
         it = api.get("/api/courses/1/items/assignment/gs-11").json()
         assert gs.asked == [LAB_1]
-        assert it["html"].startswith("<p><strong>Gradescope</strong> 4 / 5</p><p><strong>1 · Q1</strong> 2 / 2</p>")
+        assert it["graded"].startswith("<p><strong>Gradescope</strong> 4 / 5</p><p><strong>1 · Q1</strong> 2 / 2</p>") and it["html"] == ""
         assert it["submitted_at"] == "2026-09-23T00:00:00Z"
         # Not again while it stands as it did, through syncs too; nor for one with nothing of yours handed in.
         api.get("/api/courses/1/items/assignment/gs-11")
@@ -462,15 +465,15 @@ def test_opening_an_assignment_reads_its_submissions_page(synced: Path, app: Tes
         api.post("/api/sync", json={})
         wait_for_sync(api)
         gs.asked.clear()
-        assert api.get("/api/courses/1/items/assignment/gs-11").json()["html"].startswith("<p><strong>Gradescope</strong> 4 / 5</p>")
-        assert gs.asked == [] and [h["title"] for h in api.get("/api/search", params={"q": "symbol"}).json()] == ["Lab 1"]
+        assert api.get("/api/courses/1/items/assignment/gs-11").json()["graded"].startswith("<p><strong>Gradescope</strong> 4 / 5</p>")
+        assert gs.asked == [] and api.get("/api/search", params={"q": "symbol"}).json() == []  # (your grades aren't searched)
         # Its score changed (a regrade): asked again when it's next opened.
         gs.pages[COURSE] = gs.pages[COURSE].replace("4.0 / 5.0", "5.0 / 5.0")
         gs.submissions[LAB_1] = submission_page("5.0", QUESTIONS[:1], total="5.0")
         api.post("/api/sync", json={})
         wait_for_sync(api)
         gs.asked.clear()
-        assert "Gradescope</strong> 5 / 5" in api.get("/api/courses/1/items/assignment/gs-11").json()["html"] and gs.asked == [LAB_1]
+        assert "Gradescope</strong> 5 / 5" in api.get("/api/courses/1/items/assignment/gs-11").json()["graded"] and gs.asked == [LAB_1]
         # Gradescope objecting: the assignment opens as it was, and Gradescope is left alone.
         gs.submissions[f"/courses/{COURSE}/assignments/13/submissions/113"] = submission_page(None, QUESTIONS)
         gs.refuses = 429
@@ -479,3 +482,31 @@ def test_opening_an_assignment_reads_its_submissions_page(synced: Path, app: Tes
         gs.asked.clear()
         api.get("/api/courses/1/items/assignment/gs-13")
         assert gs.asked == []
+
+
+def test_ai_apps_are_given_it_as_the_rest(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    """What's read of Gradescope is assignments and grades, shared or withheld as those are."""
+    from mcp import Client
+
+    def tool(name: str, **args):
+        async def go():
+            async with Client(create_server(Account(BASE, synced))) as c:
+                return (await c.call_tool(name, args)).structured_content
+        return asyncio.run(go())
+
+    assert tool("upcoming")["covers"].startswith("Canvas assignments only")  # (Gradescope isn't read: it's for the student to check)
+    gs.submissions[LAB_1] = submission_page("4.0", QUESTIONS, total="5.0")
+
+    async def read_and_open(client, transport, e):
+        async with gradescope.Visit(transport, 0) as visit:
+            await gradescope.sync(e, client, visit=visit)
+            return await gradescope.fetch_detail(e, client, visit, 1, "gs-11")
+
+    assert run(fake, gs, read_and_open, root=synced) is True
+    assert tool("upcoming")["covers"].startswith("Canvas's assignments, and Gradescope's")
+    lab = tool("read", course="1", kind="assignment", id="gs-11")
+    assert (lab["source"], lab["status"], lab["score"]) == ("gradescope", "graded", 4.0) and "2.1 · 2(a) 2 / 3" in lab["content"]
+    # Grades withheld: the assignment, without its score or how it was graded.
+    save_withheld(synced / ".canvas" / "config.toml", things_of(["grades"]))
+    lab = tool("read", course="1", kind="assignment", id="gs-11")
+    assert "score" not in lab and "2 / 3" not in lab["content"] and "grades" in lab["withheld"]

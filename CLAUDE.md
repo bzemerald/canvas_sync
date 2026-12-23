@@ -63,7 +63,8 @@ without the Canvas website or Finder.
     the copy is skipped, `canvas_copy`). What reads `state.documents()` to list, count or index
     goes through `together`. A submission's own page (each question's score) is read when its
     assignment is opened (`fetch_detail`, as Ed's replies are), kept with the document through
-    syncs, and shown as the end of the assignment's text (`documents.graded`).
+    syncs, and shown under the assignment's text, apart from it (`documents.how_graded`: it's
+    grades, so it isn't indexed, and AI apps get it only when grades are shared).
   - `paths.py`: where canvas-sync's own things are in a sync folder (`.canvas`, its config.toml,
     notes), and `under` (whether a path is in a folder).
   - `state.py`: `.canvas/state.db` (SQLite).

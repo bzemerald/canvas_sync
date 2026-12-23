@@ -104,7 +104,8 @@ new version.
   Canvas's, with Gradescope's due date and whether it's handed in, and Canvas's grade once it has one.
   Opening an assignment that's on Gradescope shows how it was graded there: when it was handed
   in, each question's score, and what points were given or taken for (its page is read when you
-  open it, once, and again only after its score changes or a day has passed).
+  open it, once, and again only after its score changes or a day has passed). AI apps are given
+  what's read of Gradescope as assignments and grades, under the permissions those have.
 
 ## 0.4.0 — 2026-11-15
 

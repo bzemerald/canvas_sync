@@ -53,6 +53,7 @@ export interface ItemSummary {
   grade?: string | null;
   tool?: { assignment_id: number; name: string | null }; // handed in on an external tool (Gradescope…)
   gradescope?: { url: string | null }; // Canvas's, and on Gradescope too: where it is there (what it knows is in the rest)
+  graded?: string; // one opened, on Gradescope: how it was graded there, as HTML ("": not known, or nothing to say)
   ed?: EdInfo; // from Ed: where it is there, who wrote it, how it's going
   duration?: number | null; // a recording: how long it is, in seconds
   transcript?: boolean; // a recording: whether what's said in it is written down
