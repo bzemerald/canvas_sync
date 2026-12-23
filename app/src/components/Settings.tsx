@@ -870,7 +870,7 @@ function LauncherKeysRow() {
       label={t("Quick search shortcut")}
       hint={
         <>
-          {off ? t("Turned off: these keys do nothing, in this app or any other. The sidebar's Search still opens the search window.")
+          {off ? t("Turned off: the keys are left to other apps. The sidebar's Search still opens the search window.")
             : t("Press this in any app to open the search window. Click it, then press new keys to change it.")}
           {error && <span className="mt-1 block text-danger">{error}</span>}
         </>
