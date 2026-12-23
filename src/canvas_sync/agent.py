@@ -72,6 +72,8 @@ MODULE_VIEW = {"File": "files", "Page": "pages", "Assignment": "assignments", "Q
                "Discussion": "announcements"}  # the view a module's item is of, by what Canvas calls it
 VIEW_PX = 1568  # a picture's long side: what models that see take without shrinking it again
 VIEW_PAGES = 4  # pages shown a call
+# What a picture the app fetched is, by the type it came as (thumbs.pictures goes by a file's ending).
+PICTURE_KINDS = {"image/svg+xml": ".svg", "image/heic": ".heic"}
 TEXT_MAX = 20_000  # characters of a document or file handed over at a time
 LIST_MAX = 100
 PREVIEW = 160  # characters of a result's start, when only its name matched
@@ -185,7 +187,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         try:
             e = Engine(account.root)
         except NotInitialized:
-            raise ToolError(f"Nothing has been synced to {account.root} yet: sync in Canvas Sync first.")
+            raise ToolError("Nothing has been synced yet: sync in Canvas Sync first.")  # (not where to: that's told only when shared)
         with e:
             yield e
 
@@ -388,17 +390,78 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
             raise ToolError("There's no such file in the sync folder (list_files shows what there is).")
         return path, target
 
+    def marked(it: dict[str, Any]) -> tuple[str, list[dict[str, Any]] | None, list[str]]:
+        """A document with its pictures numbered where they are, "[image 2]": its HTML, its replies
+        (Ed's) the same way, and where each picture is from, in that order."""
+        text, srcs = content.numbered_images(it["html"])
+
+        def of(replies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            out = []
+            for r in replies:
+                said, more = content.numbered_images(r.get("html"), len(srcs))
+                srcs.extend(more)
+                out.append({**r, "html": said, "replies": of(r.get("replies") or [])})
+            return out
+        return text, of(it["replies"]) if it.get("replies") else it.get("replies"), srcs
+
+    def document(e: Engine, may: Scope, course: str, kind: str, id: str | None) -> tuple[Course, dict[str, Any]]:
+        """One of a course's documents, if it's shared: its course, and what the app shows of it."""
+        if kind not in content.KINDS:
+            raise ToolError(f"kind must be one of {', '.join(content.KINDS)} (a file: by its path)")
+        may.need(KIND_VIEW[kind])
+        c = course_of(e, course, may)
+        doc_id = id or (str(c.id) if kind == "syllabus" else None)
+        if doc_id is None:
+            raise ToolError("Which one? Give its id (search or list_items has it).")
+        may.need(*views_of(kind, doc_id))
+        it = content.CourseContent.of(e, c.id).item(kind, doc_id)
+        if it is None:
+            raise ToolError("Not found: not synced yet, or no longer on Canvas.")
+        return c, it
+
     @mcp.tool(annotations=READ, structured_output=False)
-    def view(path: str, page: int = 1, pages: int = 1) -> list[Any]:
-        """Look at a synced file, as pictures: an image, or a PDF's pages (scans, handwriting,
-        figures, slides saved as PDF: what `read` gives no text for, or where how it looks
-        matters). path: relative to the sync folder, as search and list_files give it. page: the
-        first to show (1 is the first); pages: how many, up to 4 a call. Other documents (Word,
-        PowerPoint...) show their first page only, where the computer can draw them: `read` has
-        their text. First what's shown (which pages, of how many), then the pictures."""
+    def view(path: str | None = None, page: int = 1, pages: int = 1, course: str | None = None, kind: str | None = None,
+             id: str | None = None, image: int = 1) -> list[Any]:
+        """Look at something, as pictures. First what's shown, then the pictures.
+
+        A synced file (path, relative to the sync folder, as search and list_files give it): an
+        image, or a PDF's pages (scans, handwriting, figures, slides saved as PDF: what `read`
+        gives no text for, or where how it looks matters). page: the first to show (1 is the
+        first); pages: how many, up to 4 a call. Other documents (Word, PowerPoint...) show their
+        first page only, where the computer can draw them: `read` has their text.
+
+        A picture in an announcement, assignment, page, the syllabus or an Ed post (course + kind
+        + id, and image: which, as `read` numbers them where they are in the text, "[image 2]").
+        Only pictures already on this computer: a synced file, or one Canvas Sync has shown.
+        Nothing is fetched for it; one that isn't here says so, and opening the document in
+        Canvas Sync brings it."""
         try:
             with engine() as e:
                 may = sharing(e)
+                if not path:
+                    if not (course and kind):
+                        raise ToolError("Say which: a file's path, or course + kind + id (+ image) for a picture in a document.")
+                    c, it = document(e, may, course, kind, id)
+                    srcs = marked(it)[2]
+                    if not srcs:
+                        raise ToolError("It has no pictures in it.")
+                    if not 1 <= image <= len(srcs):
+                        raise ToolError(f"There's no image {image}: it has {len(srcs)}.")
+                    here = content.media_here(e.state, e.root, account.base_url, srcs[image - 1])
+                    if here is None:
+                        raise ToolError("That picture isn't on this computer yet, and nothing is fetched from here: "
+                                        "opening the document in Canvas Sync brings its pictures. Tell the student so.")
+                    target, rec, type_ = here
+                    if rec is not None:  # (a synced file, which is shared as files are)
+                        may.need("files")
+                        may.need_course(rec.course_id, rec.path)
+                    try:
+                        shown, _ = pictures(target, 1, 1, VIEW_PX, None if rec is not None else PICTURE_KINDS.get(type_ or "", ".png"))
+                    except ValueError as err:
+                        raise ToolError(f"{str(err).capitalize()}.")
+                    said = {"thing": of_item(kind, c.id, it["id"]).to_dict(), "course": course_label(c, e.settings), "kind": kind,
+                            "title": it["title"], "image": image, "images": len(srcs)}
+                    return [json.dumps(may.note(said), ensure_ascii=False), Image(data=shown[0], format="jpeg")]
                 path, target = shared_file(e, may, path)
                 try:
                     shown, total = pictures(target, page, max(1, min(pages, VIEW_PAGES)), VIEW_PX)
@@ -423,7 +486,8 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         and code; a slide deck slide by slide, its speaker notes apart). Long ones come in parts:
         pass `offset` for the next. A document says where its attachments and linked files are,
         to read them by path; an Ed post has its replies (as of when they were last fetched), and
-        `reply_count`."""
+        `reply_count`. Pictures in a document are marked where they are, "[image 2]" (`images`:
+        how many): `view` shows one."""
         if path:
             with engine() as e:
                 may = sharing(e)
@@ -435,24 +499,15 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 return out
         if not (course and kind):
             raise ToolError("Say which: a file's path, or course + kind + id (as search and list_items give them).")
-        if kind not in content.KINDS:
-            raise ToolError(f"kind must be one of {', '.join(content.KINDS)} (a file: by its path)")
         with engine() as e:
             may = sharing(e)
-            may.need(KIND_VIEW[kind])
-            c = course_of(e, course, may)
-            doc_id = id or (str(c.id) if kind == "syllabus" else None)
-            if doc_id is None:
-                raise ToolError("Which one? Give its id (search or list_items has it).")
-            may.need(*views_of(kind, doc_id))
-            it = content.CourseContent.of(e, c.id).item(kind, doc_id)
-            if it is None:
-                raise ToolError("Not found: not synced yet, or no longer on Canvas.")
-            parts = [html_to_text(it["html"])]
+            c, it = document(e, may, course, kind, id)
+            text, replies, srcs = marked(it)
+            parts = [html_to_text(text)]
             if it.get("graded") and may.allows("grades"):  # (how it was graded on Gradescope: grades)
                 parts.append(html_to_text(it["graded"]))
-            if it.get("replies"):
-                parts += ["Replies:", *_replies(it["replies"])]
+            if replies:
+                parts += ["Replies:", *_replies(replies)]
             files = {a["path"]: a["name"] for a in it["attachments"] if a["path"]}
             files |= {f["path"]: f["name"] for f in it["files"].values() if f["path"] not in files}
             out = brief(e, c, it, may)
@@ -462,6 +517,8 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 if missing:
                     out["attachments_not_synced"] = missing
             out.pop("preview", None)  # (the content is all of it)
+            if srcs:
+                out["images"] = len(srcs)  # (numbered where they are in the text: view shows one)
             if kind == "post" and it.get("replies") is None and (it.get("ed") or {}).get("replies"):
                 out["replies_note"] = "Its replies haven't been fetched yet (opening it in Canvas Sync fetches them)."
             return may.note(out | _page("\n\n".join(p for p in parts if p), offset, max_chars))

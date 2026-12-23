@@ -68,12 +68,13 @@ def thumbnail(root: Path, rel: str, px: int = 256) -> Path | None:
     return out
 
 
-def _render(src: Path, px: int):  # -> PIL.Image.Image
+def _render(src: Path, px: int, kind: str | None = None):  # -> PIL.Image.Image
     from PIL import Image, ImageOps
 
-    if src.suffix.lower() in QUICK_LOOK:
+    kind = (kind or src.suffix).lower()
+    if kind in QUICK_LOOK:
         return _quick_look(src, px)
-    if src.suffix.lower() == ".pdf":
+    if kind == ".pdf":
         import pypdfium2 as pdfium
 
         with PDFIUM_LOCK:
@@ -104,12 +105,12 @@ def _flat(img):  # -> PIL.Image.Image
     return bg
 
 
-def pictures(src: Path, first: int = 1, count: int = 1, px: int = 1568) -> tuple[list[bytes], int]:
+def pictures(src: Path, first: int = 1, count: int = 1, px: int = 1568, kind: str | None = None) -> tuple[list[bytes], int]:
     """A file as pictures to look at (JPEGs, `px` on the long side at most): an image itself; a
     PDF's pages, `count` of them from page `first` (1 is the first); on macOS, what Quick Look
-    draws of the rest (its first page only). With how many pages there are. ValueError: it can't
-    be drawn."""
-    kind = src.suffix.lower()
+    draws of the rest (its first page only). With how many pages there are. `kind`: what it is,
+    as a file's ending says (".png"), for one whose name doesn't. ValueError: it can't be drawn."""
+    kind = (kind or src.suffix).lower()
     if kind not in SUPPORTED:
         raise ValueError("no picture can be made of this kind of file")
     first, imgs = max(first, 1), []
@@ -131,7 +132,7 @@ def pictures(src: Path, first: int = 1, count: int = 1, px: int = 1568) -> tuple
         else:
             total = 1
             if first == 1:
-                imgs.append(_render(src, px))
+                imgs.append(_render(src, px, kind))
     except Exception as err:  # (a broken file, or Quick Look gave nothing)
         raise ValueError("this file couldn't be drawn") from err
     out = []

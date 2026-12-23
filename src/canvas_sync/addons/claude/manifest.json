@@ -31,7 +31,7 @@
   "tools": [
     { "name": "list_courses", "description": "Your courses: code, name, term, what's new, last synced" },
     { "name": "search", "description": "Everything synced, as the app's search finds it; by course, kind, dates, source (Ed)" },
-    { "name": "view", "description": "A synced image, or a PDF's pages, as pictures to look at" },
+    { "name": "view", "description": "A synced image, a PDF's pages, or a picture in a post or announcement, to look at" },
     { "name": "read", "description": "One document's whole text (with Ed replies), a recording's transcript, or a file's, in parts" },
     { "name": "list_items", "description": "One kind of a course's items, as its tab lists them" },
     { "name": "course_overview", "description": "A course at a glance, as its overview in the app" },

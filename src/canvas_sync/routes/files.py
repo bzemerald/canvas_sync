@@ -3,10 +3,9 @@ what syncs (restore, delete, untrack, track, rename)."""
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import asdict
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -16,8 +15,6 @@ from pydantic import BaseModel
 from .. import content
 from ..api import CanvasError
 from ..backend import Backend, ScopeRequest
-from ..discover import FILE_REF
-from ..paths import META_DIR
 from ..thumbs import thumbnail
 
 MEDIA_MAX_BYTES = 25 * 1024 * 1024
@@ -71,19 +68,16 @@ def routes(b: Backend) -> APIRouter:
         fetched (with the Canvas token only for Canvas itself) and cached."""
         account = b.account
         assert account is not None
-        target = urljoin(account.base_url + "/", url)
+        target = content.media_address(account.base_url, url)
         parts = urlsplit(target)
         if parts.scheme not in ("http", "https"):
             raise HTTPException(400, "only web images")
         on_canvas = parts.netloc == urlsplit(account.base_url).netloc
-        if on_canvas and (m := FILE_REF.search(parts.path)) and m[1] in ("", "courses"):
-            with b.engine() as e:
-                rec = e.state.get(int(m[3]))
-            if rec and rec.path and not rec.ignored and (account.root / rec.path).is_file():
-                return FileResponse(account.root / rec.path)
-        cache = account.root / META_DIR / "cache" / "media" / hashlib.sha1(target.encode()).hexdigest()
-        if cache.exists() and cache.with_suffix(".type").exists():
-            return FileResponse(cache, media_type=cache.with_suffix(".type").read_text(encoding="utf-8"))
+        with b.engine() as e:
+            here = content.media_here(e.state, account.root, account.base_url, url)
+        if here:
+            return FileResponse(here[0], media_type=here[2])
+        cache = content.media_cache(account.root, target)
         try:
             if on_canvas:
                 auth = account.auth()

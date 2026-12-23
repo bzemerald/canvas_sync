@@ -10,6 +10,8 @@ what you've already read or handed in on Canvas.
 
 from __future__ import annotations
 
+import hashlib
+import html
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,13 +19,14 @@ from dataclasses import asdict
 from functools import cached_property
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
-from .discover import file_refs
+from .discover import FILE_REF, file_refs
 from .layout import Layout, sanitize
 from .courses import course_label, term_label
 from .documents import body, canvas_copy, how_graded, on_ed, relative_url, together
 from .kaltura import poster
+from .paths import META_DIR
 from .state import NEWS_KINDS, FileRecord, State
 from .text import html_to_text
 from .times import time_of
@@ -83,6 +86,46 @@ def tool_name(url: str | None) -> str | None:
     labels = host.split(".")
     label = labels[-2] if len(labels) >= 2 else ""
     return label.capitalize() if label and label not in HOSTING else None
+
+
+_IMG = re.compile(r"<img\b[^>]*?\bsrc\s*=\s*(?:\"([^\"]*)\"|'([^']*)')[^>]*>", re.I)
+
+
+def numbered_images(source: str | None, before: int = 0) -> tuple[str, list[str]]:
+    """A document's HTML with each picture in it said where it is, "[image 3]" (counted on from
+    `before`), and where each is from: text has no pictures, so one that reads it is told which
+    to look at."""
+    srcs: list[str] = []
+
+    def mark(m: re.Match[str]) -> str:
+        srcs.append(html.unescape(m[1] if m[1] is not None else m[2]))
+        return f" [image {before + len(srcs)}] "
+    return _IMG.sub(mark, source or ""), srcs
+
+
+def media_address(base_url: str, url: str) -> str:
+    """Where a picture in a page is, in full (pages on Canvas say theirs from the site)."""
+    return urljoin(base_url + "/", url)
+
+
+def media_cache(root: Path, address: str) -> Path:
+    """Where a picture fetched to show it is kept (its type beside it, `.type`)."""
+    return root / META_DIR / "cache" / "media" / hashlib.sha1(address.encode()).hexdigest()
+
+
+def media_here(state: State, root: Path, base_url: str, url: str) -> tuple[Path, FileRecord | None, str | None] | None:
+    """A picture in a page, if it's on this computer: the synced Canvas file it is (with its
+    record), or what the app fetched to show it (with its type). None: it was never fetched."""
+    address = media_address(base_url, url)
+    parts = urlsplit(address)
+    if parts.netloc == urlsplit(base_url).netloc and (m := FILE_REF.search(parts.path)) and m[1] in ("", "courses"):
+        rec = state.get(int(m[3]))
+        if rec and rec.path and not rec.ignored and (root / rec.path).is_file():
+            return root / rec.path, rec, None
+    cache = media_cache(root, address)
+    if cache.exists() and cache.with_suffix(".type").exists():
+        return cache, None, cache.with_suffix(".type").read_text(encoding="utf-8")
+    return None
 
 
 def tools(state: State, course_id: int) -> list[dict[str, Any]]:

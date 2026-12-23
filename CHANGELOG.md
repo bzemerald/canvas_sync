@@ -36,7 +36,9 @@ new version.
   before; only apps that open files themselves (Claude Code, say) need it.
 - AI apps can look at a synced image, or a PDF's pages, as pictures (`view`): scans, handwritten
   notes and figures that have no text to read. It needs no path of your computer's, and gives
-  only what's shared.
+  only what's shared. Pictures inside an announcement, assignment, page or Ed post too: what an
+  AI app reads says where each is, and it can look at the ones already on this computer (synced
+  files, and pictures the app has shown); nothing is fetched for it.
 - Courses to share, below it, keeps a whole course from AI apps: each course is its sidebar icon,
   ringed or struck through the same way.
 - Hidden courses (and ones not synced any more) aren't shared with AI apps unless you turn them

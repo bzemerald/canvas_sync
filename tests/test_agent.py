@@ -682,3 +682,51 @@ def test_a_file_is_looked_at_as_pictures(root, course):
     save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
     for path in (f"{COURSE}/Files/scan.pdf", f"./{COURSE}/Files/scan.pdf", f"{COURSE.lower()}/Files/scan.pdf"):
         assert "doesn't share this course" in call(root, "view", path=path)[1], path
+
+
+def test_a_picture_in_a_document_is_looked_at(root, course):
+    """`read` says where a document's pictures are; `view` shows the ones on this computer, and
+    fetches nothing for the rest."""
+    from PIL import Image
+
+    from canvas_sync import content
+
+    def png(color: str) -> bytes:
+        out = io.BytesIO()
+        Image.new("RGB", (40, 20), color).save(out, "PNG")
+        return out.getvalue()
+
+    course.put(303, "diagram.png", png("red"), folder=10)
+    course.announcements[0]["message"] = (
+        '<p>Room 101: <img src="/courses/1/files/303/preview" alt="map"> then '
+        '<img src="https://pics.test/shown.png?a=1&amp;b=2"> and <img src=\'https://pics.test/never.png\'></p>')
+    pull(root, course)
+    shown = content.media_cache(root, "https://pics.test/shown.png?a=1&b=2")  # (as the app keeps what it fetched to show)
+    shown.parent.mkdir(parents=True, exist_ok=True)
+    shown.write_bytes(png("blue"))
+    shown.with_suffix(".type").write_text("image/png")
+
+    doc = {"course": "1", "kind": "announcement", "id": "7"}
+    got = ok(root, "read", **doc)
+    assert got["images"] == 3 and "Room 101: [image 1] then [image 2] and [image 3]" in " ".join(got["content"].split())
+
+    def colour(picture: Any) -> tuple[int, int, int]:
+        return Image.open(io.BytesIO(base64.b64decode(picture.data))).getpixel((5, 5))
+
+    said, pictures = seen(root, **doc)  # (the first, a synced file)
+    assert (said["title"], said["image"], said["images"]) == ("Midterm room", 1, 3) and colour(pictures[0])[0] > 200
+    said, pictures = seen(root, **doc, image=2)  # (one the app has shown)
+    assert said["image"] == 2 and colour(pictures[0])[2] > 200
+    assert str(root) not in json.dumps(said)
+    assert "isn't on this computer yet" in call(root, "view", **doc, image=3)[1]
+    assert "no image 4" in call(root, "view", **doc, image=4)[1]
+    assert "no pictures" in call(root, "view", course="1", kind="assignment", id="10")[1]
+    assert "Say which" in call(root, "view")[1]
+
+    # A picture that's a synced file is shared as files are; the document, as its kind is.
+    withhold(root, "files")
+    assert "doesn't share" in call(root, "view", **doc)[1] and seen(root, **doc, image=2)[0]["image"] == 2
+    withhold(root, "announcements")
+    assert "doesn't share" in call(root, "view", **doc, image=2)[1]
+    save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
+    assert "doesn't share this course" in call(root, "view", **doc, image=2)[1]
