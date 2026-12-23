@@ -7,6 +7,7 @@ import { MainWindow, StartupError } from "./MainWindow";
 import { Setup, firstScreen, keptFlow, onSwitchAccount, type Screen } from "./components/Setup";
 import { WindowControls } from "./components/WindowControls";
 import * as api from "./lib/api";
+import { followAppearance } from "./lib/appearance";
 import { applyLanguage, t, type LangPref } from "./lib/i18n";
 import { loadLauncherKeys } from "./lib/launcherKeys";
 import { ownFrame } from "./lib/window";
@@ -31,8 +32,9 @@ export default function App() {
     }, (e) => setError(String(e.message ?? e)));
 
   useEffect(() => {
-    // The language this window loaded with was remembered here; the backend's is the one chosen.
-    void api.prefs().then((p) => applyLanguage(p.language), () => {});
+    // The language and the look this window loaded with were remembered here; the backend's are
+    // the ones chosen.
+    void api.prefs().then((p) => (followAppearance(p), applyLanguage(p.language)), () => {});
     const off = listen<{ language: LangPref }>("prefs-changed", ({ payload }) => applyLanguage(payload.language));
     let forget: (() => void) | undefined;
     if (!isLauncher) {

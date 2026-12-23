@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { DragGhost } from "./components/DragGhost";
 import "./index.css";
+import "./lib/appearance"; // (light or dark, and the colors, before anything is drawn)
 import { followPointer } from "./lib/pointing";
 
 // The window that carries a dragged thing past the main window's edge is just that copy.

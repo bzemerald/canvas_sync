@@ -147,6 +147,12 @@ without the Canvas website or Finder.
   - `src/lib/useLoaded.ts`: what's loaded, remembered by key; `reload(...keys)` says what
     changed (nothing named: everything, as after a sync), and what follows those keys
     (`useLoaded(…, { follow: true })`, `useReloads`) loads again. No `version` props.
+  - `src/lib/schemes.ts`: the color schemes, three colors each, light and dark (the page, the text,
+    the accent); `src/index.css` makes every other color from those, the same way in each (and again
+    wherever the three are set on an element: `data-scheme`, a scheme's sample in Settings).
+    `src/lib/appearance.ts`: light or dark (or as the system is) and the scheme, put on `<html>` as a
+    window loads (`data-mode`, the three), kept in app.toml, told to the other windows when changed.
+    `schemes.test.ts`: every scheme reads (contrast), with index.css's own numbers.
   - `src/lib/update.ts`: Check for updates (Tauri's updater, from GitHub's releases; checks by itself
     in a release build). `src/lib/changelog.ts`: CHANGELOG.md, built in (`?raw`; vite.config.ts
     allows it), and whether the app was just updated (`useUpdated`); `ChangelogDialog.tsx`.
@@ -202,6 +208,10 @@ without the Canvas website or Finder.
   - No Chinese in the code outside zh.ts, except data (words students type, a language's own
     name): `i18n-ignore` on a line exempts it from the check.
 - **Comments are short and plain:** what something is, or why. Match the file's density.
+- **Colors are the tokens** (index.css: `bg-bg`, `text-muted`, `border-line`, `bg-accent`...), never
+  a hex or a Tailwind palette color in a component: that's what lets a scheme change them all. But
+  for what's the same whatever the scheme: a video's controls (on black), a brand's mark, a course's
+  own color. A new token is made from the three (`--base`, `--ink`, `--accent`), not given a value.
 - **Things and places** (the model everything is built on):
   - A *thing* is `{type, ...}`: course, folder, file, doc (announcement / assignment / page; post,
     on Ed; Ed's ids are `ed-<id>`), module, tool, link, search (a smart folder is a search pinned),
@@ -254,9 +264,9 @@ without the Canvas website or Finder.
       the hidden courses they're shown all the same. (Rows that say more than a thing are another
       version's: not read, and left as they are.)
   - Notes typed on an overview: `<sync folder>/.canvas/notes/<course>/<id>.md`.
-  - `~/.config/canvas-sync/app.toml`: app prefs (language, auto sync, the default `tabs` and
-    `overview`: views of no course). Tests must never touch the real one (conftest.py points
-    `CANVAS_SYNC_HOME` elsewhere).
+  - `~/.config/canvas-sync/app.toml`: app prefs (language, `appearance` and `color_scheme`, auto
+    sync, the default `tabs` and `overview`: views of no course). Tests must never touch the real
+    one (conftest.py points `CANVAS_SYNC_HOME` elsewhere).
   - The Canvas token is in the keychain; so is Ed's (`edstem:<region>`), its region and your name
     there in `~/.config/canvas-sync/config.toml`.
 

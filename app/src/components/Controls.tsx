@@ -12,15 +12,15 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: 
       onClick={() => onChange(!on)}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-accent" : "bg-line"}`}
     >
-      <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${on ? "left-4.5" : "left-0.5"}`} />
+      <span className={`absolute top-0.5 size-4 rounded-full shadow transition-all ${on ? "left-4.5 bg-on-accent" : "left-0.5 bg-white"}`} />
     </button>
   );
 }
 
-/** One of a few, all in sight: the chosen one stands out. */
+/** One of a few, all in sight: the chosen one stands out. (A choice's name can have an icon in it.) */
 export function Segmented<T extends string | number>({ value, options, onChange, disabled }: {
   value: T | null;
-  options: readonly (readonly [T, string])[];
+  options: readonly (readonly [T, React.ReactNode])[];
   onChange: (v: T) => void;
   disabled?: boolean;
 }) {
@@ -28,7 +28,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
     <div role="radiogroup" className="inline-flex max-w-full flex-wrap rounded-lg bg-chip p-0.5">
       {options.map(([v, label]) => (
         <button key={v} role="radio" aria-checked={v === value} disabled={disabled} onClick={() => v !== value && onChange(v)}
-          className={`rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50 ${
+          className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-sm transition-colors disabled:opacity-50 ${
             v === value ? "bg-panel text-fg shadow-sm ring-1 ring-line" : "text-fg-soft hover:text-fg"}`}>
           {label}
         </button>

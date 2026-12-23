@@ -29,6 +29,8 @@ MOVE_WAIT = 30.0  # seconds a move waits for what's being answered (a slow thumb
 class PrefsRequest(BaseModel):
     """What to change; what's left out stays."""
     language: str | None = None
+    appearance: str | None = None  # system | light | dark
+    color_scheme: str | None = None
     auto_sync: int | None = None
     sync_on_launch: bool | None = None
     launcher_key: str | None = None  # "": the usual
@@ -87,7 +89,8 @@ def routes(b: Backend) -> APIRouter:
     @r.get("/prefs")
     def get_prefs() -> dict[str, Any]:
         p = b.prefs()
-        out: dict[str, Any] = {"language": p.language, "auto_sync": p.auto_sync, "sync_on_launch": p.sync_on_launch,
+        out: dict[str, Any] = {"language": p.language, "appearance": p.appearance, "color_scheme": p.color_scheme,
+                               "auto_sync": p.auto_sync, "sync_on_launch": p.sync_on_launch,
                                "launcher_key": p.launcher_key}
         if b.account is not None and not b.missing():
             with b.engine() as e:

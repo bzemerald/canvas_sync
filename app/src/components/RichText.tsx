@@ -124,7 +124,7 @@ export function RichText({ html, files, className = "" }: {
     <div
       ref={box}
       onClick={onClick}
-      className={`prose prose-sm prose-neutral dark:prose-invert max-w-none selectable prose-a:text-accent prose-img:rounded ${className}`}
+      className={`prose prose-sm max-w-none selectable prose-a:text-accent prose-img:rounded ${className}`}
       // Sanitized above.
       dangerouslySetInnerHTML={{ __html: safe }}
     />

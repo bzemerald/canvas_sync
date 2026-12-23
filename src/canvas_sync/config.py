@@ -665,6 +665,8 @@ def set_course_listed(path: Path, course_id: int, *, sync: bool) -> None:
 
 LANGUAGES = ("system", "zh", "en")
 AUTO_SYNC_MINUTES = (0, 30, 60, 180, 360, 1440)  # 0: off
+APPEARANCES = ("system", "light", "dark")
+COLOR_SCHEME = re.compile(r"[a-z][a-z0-9-]*")  # one of the app's (lib/appearance.ts); one it doesn't have is its usual
 # The search window's keys: modifiers, then a key as the browser's KeyboardEvent.code names it.
 LAUNCHER_KEY = re.compile(r"((Control|Alt|Shift|Super)\+)+\w+")
 
@@ -676,6 +678,8 @@ class AppPrefs:
     sync_on_launch: bool = True  # sync when the app starts (unless it just did)
     meaning: bool = False        # search by meaning, too (meaning.py: an English model, downloaded)
     launcher_key: str = ""       # what opens the search window, e.g. "Super+Shift+Space"; "": ⌘⇧Space / Ctrl+Shift+Space
+    appearance: str = "system"   # system | light | dark
+    color_scheme: str = "classic"  # the app's colors: one of its schemes (lib/appearance.ts)
     # The default arrangement of a course's tabs and overview, for courses not arranged for
     # themselves: their views (of no course in particular). []: the usual.
     tabs: list[Entry] = field(default_factory=list)
@@ -693,6 +697,8 @@ class AppPrefs:
         language = data.get("language", d.language)
         auto_sync = data.get("auto_sync", d.auto_sync)
         launcher_key = data.get("launcher_key", d.launcher_key)
+        appearance = data.get("appearance", d.appearance)
+        color_scheme = data.get("color_scheme", d.color_scheme)
         old = old_defaults(data)  # (tab_order, hidden_tabs, overview_order, overview_hidden)
 
         def default(place: str) -> list[Entry]:
@@ -700,6 +706,8 @@ class AppPrefs:
             return mine or old.get(place, [])
         return cls(
             language=language if language in LANGUAGES else d.language,
+            appearance=appearance if appearance in APPEARANCES else d.appearance,
+            color_scheme=color_scheme if isinstance(color_scheme, str) and COLOR_SCHEME.fullmatch(color_scheme) else d.color_scheme,
             auto_sync=auto_sync if auto_sync in AUTO_SYNC_MINUTES else d.auto_sync,
             sync_on_launch=bool(data.get("sync_on_launch", d.sync_on_launch)),
             meaning=bool(data.get("meaning", d.meaning)),
@@ -732,6 +740,10 @@ class AppPrefs:
     def save(self, path: Path | None = None) -> None:
         if self.language not in LANGUAGES:
             raise ConfigError(f"language must be one of {LANGUAGES}")
+        if self.appearance not in APPEARANCES:
+            raise ConfigError(f"appearance must be one of {APPEARANCES}")
+        if not COLOR_SCHEME.fullmatch(self.color_scheme):
+            raise ConfigError("color_scheme is a scheme's name, e.g. classic")
         if self.auto_sync not in AUTO_SYNC_MINUTES:
             raise ConfigError(f"auto_sync must be one of {AUTO_SYNC_MINUTES} (minutes)")
         if self.launcher_key and not LAUNCHER_KEY.fullmatch(self.launcher_key):
@@ -744,6 +756,8 @@ class AppPrefs:
         doc = tomlkit.document()
         doc.add(tomlkit.comment("The canvas-sync desktop app's preferences (set in its Settings)."))
         doc["language"] = self.language
+        doc["appearance"] = self.appearance
+        doc["color_scheme"] = self.color_scheme
         doc["auto_sync"] = self.auto_sync
         doc["sync_on_launch"] = self.sync_on_launch
         doc["meaning"] = self.meaning

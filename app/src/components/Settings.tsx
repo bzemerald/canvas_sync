@@ -1,19 +1,21 @@
-// Settings: the account, syncing, Ed, search, AI apps, language. One page to scroll, left to
+// Settings: the account, syncing, Ed, search, AI apps, how it looks, language. One page to scroll, left to
 // right as a form: what a setting is called, then what it's changed with, all its choices in
 // sight; its parts under headings, with a bar that stays at the top to go to each (and says where
 // the page is). Preferences are this computer's (app.toml, via the backend); which courses sync
 // is the sync folder's (its config.toml), shared with the CLI.
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, RefreshCw } from "lucide-react";
+import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
+import { chooseAppearance, useAppearance, type Mode } from "../lib/appearance";
 import { shortDate } from "../lib/dates";
 import { edSaying, friendly } from "../lib/errors";
 import { t, tn } from "../lib/i18n";
 import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from "../lib/launcherKeys";
 import { fileManager, isMac } from "../lib/keys";
+import { SCHEMES, type Scheme } from "../lib/schemes";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
 import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
@@ -28,6 +30,11 @@ import { Segmented, Toggle } from "./Controls";
 
 const AUTO_SYNC: [number, string][] = [
   [0, t("Never")], [30, t("30 min")], [60, t("1 hour")], [180, t("3 hours")], [360, t("6 hours")], [1440, t("1 day")],
+];
+const MODES: [Mode, React.ReactNode][] = [
+  ["system", <><Monitor className="size-3.5" />{t("Same as the system")}</>],
+  ["light", <><Sun className="size-3.5" />{t("Light")}</>],
+  ["dark", <><Moon className="size-3.5" />{t("Dark")}</>],
 ];
 const BAR = 45; // the bar's height: a part gone to stops just under it
 
@@ -90,9 +97,16 @@ export function Settings({ account, sync, onSync, onAccount }: {
   const last = sync?.running ? null : sync?.last_synced ?? sync?.finished_at ?? null;
   const parts: [string, string][] = [
     ["account", t("Account")], ["sync", t("Sync")], ...(account?.set_up ? [["ed", "Ed"] as [string, string]] : []),
-    ["search", t("Search")], ...(account?.set_up ? [["ai", t("AI assistants")] as [string, string]] : []), ["general", t("General")],
+    ["search", t("Search")], ...(account?.set_up ? [["ai", t("AI assistants")] as [string, string]] : []),
+    ["appearance", t("Appearance")], ["general", t("General")],
   ];
   const { scroller, at, go } = useParts(parts.map(([id]) => id));
+  const look = useAppearance();
+  /** How the app looks: shown at once, in every window, and kept. */
+  const lookLike = (change: { mode?: Mode; scheme?: string }) => {
+    chooseAppearance(change);
+    void update({ ...(change.mode && { appearance: change.mode }), ...(change.scheme && { color_scheme: change.scheme }) });
+  };
   return (
     <div ref={scroller} className="no-bounce min-h-0 flex-1 overflow-y-auto">
       <nav className="sticky top-0 z-10 flex gap-6 border-b border-line bg-bg px-8">
@@ -161,6 +175,19 @@ export function Settings({ account, sync, onSync, onAccount }: {
         </Section>
 
         {account?.set_up && <AssistantSection />}
+
+        <Section id="appearance" title={t("Appearance")}>
+          <Row label={t("Theme")}>
+            <Segmented value={look.mode} options={MODES} onChange={(mode) => lookLike({ mode })} />
+          </Row>
+          <Row label={t("Color scheme")}>
+            <div role="radiogroup" className="grid w-full grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-3">
+              {SCHEMES.map((s) => (
+                <SchemeCard key={s.id} scheme={s} dark={look.dark} chosen={s.id === look.scheme} onChoose={() => lookLike({ scheme: s.id })} />
+              ))}
+            </div>
+          </Row>
+        </Section>
 
         <Section id="general" title={t("General")}>
           <Row label={t("Language")}>
@@ -408,6 +435,27 @@ function Who({ name, where, children }: { name: string; where: React.ReactNode; 
       </div>
       {children}
     </div>
+  );
+}
+
+/** A color scheme, to choose: its name, a word on it, and its colors as they'd be now (light or
+ * dark): the page, a chip on it, the accent, what's selected. Made as the app makes them
+ * (index.css, `data-scheme`). */
+function SchemeCard({ scheme, dark, chosen, onChoose }: { scheme: Scheme; dark: boolean; chosen: boolean; onChoose: () => void }) {
+  const { base, ink, accent } = dark ? scheme.dark : scheme.light;
+  return (
+    <button role="radio" aria-checked={chosen} onClick={onChoose}
+      className={`rounded-lg border bg-sidebar px-3.5 py-3 text-left transition-colors ${chosen ? "border-accent ring-1 ring-accent" : "border-line hover:border-muted"}`}>
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{scheme.name}</span>
+        {chosen && <CheckCircle2 className="size-4 shrink-0 text-accent" />}
+      </span>
+      <span className="mt-0.5 block truncate text-xs text-muted">{scheme.about}</span>
+      <span data-scheme={scheme.id} style={{ "--base": base, "--ink": ink, "--accent": accent } as React.CSSProperties}
+        className="mt-3 flex h-4 overflow-hidden rounded border border-line">
+        {["bg-bg", "bg-chip", "bg-accent", "bg-selected"].map((c) => <span key={c} className={`flex-1 ${c}`} />)}
+      </span>
+    </button>
   );
 }
 

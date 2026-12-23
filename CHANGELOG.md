@@ -83,6 +83,10 @@ new version.
   is renewed quietly if it can be, and otherwise the sidebar's top says so (click to sign in).
 - Signing in checks your school's address first: a page about Canvas (canvas.it.umich.edu, say)
   is swapped for the Canvas it links to, instead of a sign-in window that says "Access Denied".
+- Settings → Appearance: a theme (light, dark, or the same as the system) and a color scheme for
+  the whole app (Classic, Graphite, Ocean, Mint, Clay, Iris). Every window changes as you choose,
+  the search window too. A scheme is a few colors that all the others are made from, so everything
+  follows it: the sidebar, what's selected, buttons, badges, the pages you read.
 
 ## 0.4.0 — 2026-11-15
 

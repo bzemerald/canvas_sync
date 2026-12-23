@@ -1,5 +1,6 @@
 // Talks to the Python backend (`canvas serve`) that the shell starts for us.
 import { invoke } from "@tauri-apps/api/core";
+import type { Mode } from "./appearance";
 import type { LangPref } from "./i18n";
 import { slots } from "./slots";
 import type { Placed, Shown, ViewName } from "./things";
@@ -268,6 +269,8 @@ export interface SyncState {
 /** The app's preferences (this computer's), and which courses the sync folder syncs. */
 export interface Prefs {
   language: LangPref;
+  appearance: Mode; // light, dark, or as the system is
+  color_scheme: string; // a scheme's id (schemes.ts)
   auto_sync: number; // minutes between automatic syncs; 0: off
   sync_on_launch: boolean;
   launcher_key: string; // what opens the search window (launcherKeys.ts); "": the usual

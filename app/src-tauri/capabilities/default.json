@@ -18,6 +18,7 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-set-fullscreen",
+    "core:app:allow-set-app-theme",
     "updater:default",
     "process:allow-restart"
   ]
