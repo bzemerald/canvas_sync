@@ -15,7 +15,7 @@
       "interface": {
         "displayName": "Canvas Sync",
         "shortDescription": "Find course work and materials",
-        "longDescription": "Connects Claude to the Canvas Sync app, allowing it to search and read your synced courses",
+        "longDescription": "Connects ChatGPT to the Canvas Sync app, allowing it to search and read your synced courses",
         "developerName": "Gavin",
         "category": "Education",
         "capabilities": [],

@@ -16,7 +16,9 @@ saying so: the assistant can tell the student it isn't shared, not that there's 
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .documents import on_ed
@@ -82,7 +84,8 @@ def choose(s: Settings, views: Iterable[str] | None = None,
     """What config.toml keeps (`withheld`, `shared`) for these views and courses not shared (None:
     as they are). A course turned is written down only where that isn't how it would be anyway
     (shared, unless put away); one left as it was stays as written, so what was chosen for it
-    outlasts hiding it and showing it again."""
+    outlasts hiding it and showing it again. Only what this version goes by (views of no course,
+    courses): the rest of what's written there is config.py's to keep (`save_withheld`)."""
     was = set(withheld_courses(unshared(s)))
     now = was if courses is None else set(courses)
     off = set(withheld_courses(s.withheld))
@@ -99,6 +102,15 @@ def choose(s: Settings, views: Iterable[str] | None = None,
             [course_thing(c) for c in sorted(on)])
 
 
+def _same(path: Path) -> tuple[int, int] | None:
+    """What the disk knows a file or folder by (None: nothing there, or it doesn't say)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino) if st.st_ino else None
+
+
 class Refused(Exception):
     """What was asked for isn't shared with AI apps (the message says what, and where that's set)."""
 
@@ -106,13 +118,33 @@ class Refused(Exception):
 class Scope:
     """What one call may give. What it had to leave out is kept (`note` puts it in the result)."""
 
-    def __init__(self, withheld: Iterable[Thing], dirs: dict[int, str] | None = None):
-        """`dirs`: each course's folder in the sync folder (a withheld course's is withheld)."""
+    def __init__(self, withheld: Iterable[Thing], dirs: dict[int, str] | None = None, root: Path | None = None):
+        """`dirs`: each course's folder in the sync folder (a withheld course's is withheld).
+        `root`: the sync folder, to tell a path that gets into one another way (a link to it, or
+        to something in it)."""
         withheld = list(withheld)
         self.withheld = frozenset(withheld_views(withheld))
         self.courses = frozenset(withheld_courses(withheld))
         self.dirs = [d for c, d in (dirs or {}).items() if c in self.courses]
+        self.root = root
+        self._folders: set[tuple[int, int]] | None = None  # the withheld folders, as the disk tells them apart
         self.kept: set[str] = set()
+
+    def _withheld(self, path: str) -> bool:
+        """Whether a path (written as the folder has it: `paths.as_on_disk`) is in a course that
+        isn't shared, as written or as where it really is."""
+        if any(under(path, d) for d in self.dirs):
+            return True
+        if self.root is None or not self.dirs:
+            return False
+        if self._folders is None:
+            self._folders = {i for d in self.dirs if (i := _same(self.root / d)) is not None}
+        top, real = Path(os.path.realpath(self.root)), Path(os.path.realpath(self.root / path))
+        return any(_same(p) in self._folders for p in (real, *real.parents) if p != top and top in p.parents)
+
+    def over(self, path: str) -> bool:
+        """Whether a folder has a course that isn't shared somewhere in it."""
+        return any(d != path and under(d, path) for d in self.dirs)
 
     def course(self, course_id: int | None) -> bool:
         """Whether a course is shared; one that isn't counts as left out."""
@@ -123,14 +155,14 @@ class Scope:
 
     def path(self, path: str) -> bool:
         """Whether a path in the sync folder isn't in a course that's not shared."""
-        if any(under(path, d) for d in self.dirs):
+        if self._withheld(path):
             self.kept.add(COURSES)
             return False
         return True
 
     def need_course(self, course_id: int | None = None, path: str | None = None) -> None:
         """For a call about one course (or a path, maybe in one): refused if it isn't shared."""
-        if course_id in self.courses or (path is not None and any(under(path, d) for d in self.dirs)):
+        if course_id in self.courses or (path is not None and self._withheld(path)):
             raise Refused(f"The student doesn't share this course with AI apps ({WHERE} → Courses to share "
                           "changes that). Tell them so: don't say there's nothing in it.")
 

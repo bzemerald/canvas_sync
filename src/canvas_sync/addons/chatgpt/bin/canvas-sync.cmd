@@ -8,8 +8,13 @@ set "home=%CANVAS_SYNC_HOME%"
 if not defined home set "home=%USERPROFILE%\.config\canvas-sync"
 set "program="
 set "args="
-rem (The program, then its arguments, a line each.)
-if exist "%home%\mcp-command.txt" for /f "usebackq delims=" %%L in ("%home%\mcp-command.txt") do call :line "%%L"
+rem (The program, then its arguments, a line each. A line goes to :line in a variable, not as
+rem its argument: call reads what it's given a second time, and a percent sign or a caret in a
+rem path wouldn't survive.)
+if exist "%home%\mcp-command.txt" for /f "usebackq delims=" %%L in ("%home%\mcp-command.txt") do (
+  set "next=%%L"
+  call :line
+)
 if defined program if exist "%program%" goto run
 set "args= mcp"
 set "program=%LOCALAPPDATA%\Canvas Sync\backend\canvas.exe"
@@ -24,5 +29,6 @@ exit /b 1
 exit /b %errorlevel%
 
 :line
-if not defined program (set "program=%~1") else (set "args=%args% "%~1"")
+rem (Each argument within its own quotes, so an ampersand or a parenthesis in it is only text.)
+if not defined program (set "program=%next%") else (set args=%args% "%next%")
 exit /b 0

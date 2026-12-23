@@ -79,6 +79,7 @@ def test_chatgpts_plugin(tmp_path: Path, platform: str):
     assert plugin["$schema"].rsplit("/", 2)[1] == mcp["$schema"].rsplit("/", 2)[1]  # (one version of the format)
     assert codex["interface"] == plugin["extensions"]["com.openai"]["interface"] and codex["skills"] == "./skills"
     assert skill.startswith("---\nname: canvas-sync\n")  # (a skill is named as its folder)
+    assert "Claude" not in json.dumps(plugin) and "ChatGPT" in plugin["extensions"]["com.openai"]["interface"]["longDescription"]
 
     server = mcp["mcpServers"]["canvas-sync"]
     assert set(server) == {"type", "command", "args", "cwd"} and server["type"] == "stdio"
@@ -146,6 +147,25 @@ def test_chatgpts_plugin_starts_the_app_that_said_where_it_is(said: Path, tmp_pa
     got = subprocess.run([server["command"], *args], input=json.dumps(HELLO) + "\n", cwd=root,
                          capture_output=True, text=True, timeout=60)
     assert json.loads(got.stdout.splitlines()[0])["result"]["serverInfo"]["name"] == "the-app-that-said", got.stderr
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows's launcher")
+def test_chatgpts_plugin_on_windows_starts_an_app_whose_path_cmd_could_misread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Spaces, &, parentheses, ^, % and letters past ASCII, in the app's home and in what it says
+    starts it: all only text to the launcher."""
+    odd = tmp_path / "R&D (a^b) 100% é 课"
+    odd.mkdir()
+    shutil.copy(Path(__file__).parent / "said_app.py", odd / "said app.py")
+    assistants.point(odd / "home", sys.executable, [str(odd / "said app.py"), "an argument", "50%", "a&b", "mcp"])
+    monkeypatch.setenv("CANVAS_SYNC_HOME", str(odd / "home"))
+    root = unpacked(assistants.package(app("codex"), tmp_path), tmp_path / "the plugin")
+    server = json.loads((root / "mcp.json").read_text())["mcpServers"]["canvas-sync"]
+    args = [a.replace("${PLUGIN_ROOT}", str(root)) for a in server["args"]]
+    said = "\n".join(json.dumps(m) for m in (HELLO, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})) + "\n"
+    got = subprocess.run([server["command"], *args], input=said, cwd=root, capture_output=True, text=True, timeout=60)
+    first, tools = (json.loads(line)["result"] for line in got.stdout.splitlines()[:2])
+    assert first["serverInfo"]["name"] == "the-app-that-said", got.stderr
+    assert tools["tools"][1]["name"] == "an argument 50% a&b mcp", got.stderr
 
 
 # -- What older versions added to the apps' config files ------------------------------------------

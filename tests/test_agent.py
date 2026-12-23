@@ -285,7 +285,9 @@ def test_what_isnt_shared_is_left_out_and_said_so(root, course):
     # ...and anything else leaves it out, and says what it left out.
     o = ok(root, "course_overview", course="1")
     assert not {"grade", "recently_graded", "new_files"} & set(o) and o["due_soon"] and o["announcements"]
-    assert not {"grades", "files"} & set(o["counts"]) and "total" not in o["new"]
+    assert not {"grades", "files"} & set(o["counts"])
+    assert o["new"]["total"] == everything["new"]["total"] - everything["new"]["files"] > 0  # (of what's shared)
+    assert ok(root, "list_courses")["courses"][0]["new"] == o["new"]["total"]
     assert "grades" in o["withheld"] and "files" in o["withheld"] and "announcements" not in o["withheld"]
     found = ok(root, "search", query="hw 6")
     assert [r["kind"] for r in found["results"]] == ["assignment"] and "files" in found["withheld"]
@@ -445,12 +447,15 @@ def test_a_course_that_isnt_shared(root, course):
     top = ok(root, "list_files", folder="Fall 2026")
     assert top["entries"] == [] and "some courses" in top["withheld"]  # (its folder isn't listed)
     # Asked for by name, or by a path in it: refused, saying it isn't shared.
-    for name, args in (("course_overview", {"course": "221"}), ("grades", {"course": "1"}), ("modules", {"course": "1"}),
+    for name, args in (("course_overview", {"course": "math 221"}), ("grades", {"course": "1"}), ("modules", {"course": "1"}),
                        ("list_items", {"course": "1", "kind": "assignment"}), ("search", {"query": "hw", "course": "1"}),
                        ("read", {"course": "1", "kind": "assignment", "id": "10"}), ("list_files", {"course": "1"}),
                        ("list_files", {"folder": f"{COURSE}/Files"}), ("read", {"path": f"{COURSE}/Files/hw6.pdf"})):
         failed, said = call(root, name, **args)
         assert failed and "doesn't share this course" in said and "Courses to share" in said, (name, args)
+    # A part of what it's called matches nothing: guessing at names doesn't tell which courses there are.
+    for part in ("221", "math", "linear"):
+        assert "No course matches" in call(root, "grades", course=part)[1], part
 
     # The app keeps courses and views apart: changing one leaves the other.
     with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
@@ -459,3 +464,144 @@ def test_a_course_that_isnt_shared(root, course):
         got = api.put("/api/assistants/access", json={"courses": []}).json()
         assert got["courses"] == [] and got["withheld"] == ["grades"]
     assert ok(root, "list_courses")["courses"] and call(root, "grades", course="1")[0]  # (shared again, but for its grades)
+
+
+def other_ways(root: Path, path: str) -> list[str]:
+    """`path` written other ways that are the same file: what a client might send, by accident or not."""
+    term, rest = path.split("/", 1)
+    ways = [f"./{path}", f"{term}/./{rest}", f"{term}//{rest}", f"{term}/../{path}", f"{term}/x/../{rest}",
+            f".%2F{path}", f"{root}/{term}/../{path}"]
+    if (root / path.swapcase()).exists():  # (a disk that takes one case for another: macOS, Windows)
+        ways += [path.swapcase(), path.lower(), f"./{path.upper()}"]
+    return ways
+
+
+@pytest.mark.parametrize("put_away", ["withheld", "hidden"])
+def test_a_course_that_isnt_shared_isnt_reached_by_a_path_written_another_way(root, course, put_away):
+    synced(root, course)
+    files = root / COURSE / "Files"
+    (files / "mine.txt").write_text("my own notes")  # (not Canvas's: state.db knows nothing of it)
+    (root / "Elsewhere").mkdir()
+    (root / "Elsewhere" / "lec.txt").write_text("shared")
+    if put_away == "hidden":
+        with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+            assert api.post("/api/courses/1/hide", json={"hidden": True}).status_code == 200
+    else:
+        save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
+
+    for file in (f"{COURSE}/Files/hw6.pdf", f"{COURSE}/Files/mine.txt"):
+        for path in [file, *other_ways(root, file)]:
+            failed, said = call(root, "read", path=path)
+            assert failed and "doesn't share this course" in said, path
+    for folder in (COURSE, f"{COURSE}/Files"):
+        for path in [folder, *other_ways(root, folder)]:
+            failed, said = call(root, "list_files", folder=path)
+            assert failed and "doesn't share this course" in said, path
+    # Its term's folder, however that's written: the course isn't in it (and it has nothing else).
+    for path in ["", ".", "Fall 2026", "./Fall 2026", "Fall 2026/.", "Fall 2026//", "fall 2026", "FALL 2026/"]:
+        if not (root / path).exists():
+            continue
+        got = ok(root, "list_files", **({"folder": path} if path else {}))
+        assert "MATH 221" not in str(got["entries"]) and "Fall 2026" not in str(got["entries"]), path
+    assert [x["name"] for x in ok(root, "list_files")["entries"]] == ["Elsewhere"]
+
+    # A link to it from somewhere shared (or to something in it) is in it all the same.
+    try:
+        (root / "Elsewhere" / "course").symlink_to(root / COURSE, target_is_directory=True)
+        (root / "Elsewhere" / "hw.pdf").symlink_to(files / "hw6.pdf")
+    except OSError:  # (Windows without the right to make links)
+        return
+    for path in ("Elsewhere/course/Files/hw6.pdf", "Elsewhere/course/Files/mine.txt", "Elsewhere/hw.pdf"):
+        failed, said = call(root, "read", path=path)
+        assert failed and "doesn't share this course" in said, path
+    assert "doesn't share this course" in call(root, "list_files", folder="Elsewhere/course")[1]
+    assert [x["name"] for x in ok(root, "list_files", folder="Elsewhere")["entries"]] == ["lec.txt"]
+    assert ok(root, "read", path="./Elsewhere//lec.txt") | {"thing": 0} == {
+        "thing": 0, "path": "Elsewhere/lec.txt", "content": "shared", "offset": 0, "total_chars": 6}
+
+
+def test_a_path_is_given_back_as_the_folder_has_it(root, course):
+    synced(root, course)
+    for path in other_ways(root, f"{COURSE}/Files/hw6.pdf"):
+        got = ok(root, "read", path=path)
+        assert got["path"] == f"{COURSE}/Files/hw6.pdf" and got["course"] == "MATH 221", path
+    for path in other_ways(root, f"{COURSE}/Files"):
+        got = ok(root, "list_files", folder=path)
+        assert got["folder"] == f"{COURSE}/Files" and f"{COURSE}/Files/hw6.pdf" in [x["path"] for x in got["entries"]], path
+    assert "outside the sync folder" in call(root, "read", path="../x")[1]
+
+
+def test_a_modules_items_with_nothing_here_are_of_their_views_too(root, course):
+    course.put(300, "lec1.pdf", make_pdf("Lecture 1"), folder=10)
+    course.module(1, "Week 1", [
+        {"id": 21, "type": "File", "title": "lec1.pdf", "content_id": 300, "html_url": f"{BASE}/courses/1/modules/items/21"},
+        {"id": 22, "type": "File", "title": "secret-solutions.pdf", "content_id": 999, "html_url": f"{BASE}/courses/1/modules/items/22"},
+        {"id": 23, "type": "Quiz", "title": "Quiz 1", "content_id": 5, "html_url": f"{BASE}/courses/1/modules/items/23"},
+        {"id": 24, "type": "Page", "title": "A page not synced", "page_url": "gone", "html_url": f"{BASE}/courses/1/modules/items/24"},
+        {"id": 25, "type": "Assignment", "title": "HW 6", "content_id": 10, "html_url": f"{BASE}/courses/1/modules/items/25"},
+        {"id": 26, "type": "Discussion", "title": "A discussion", "content_id": 77, "html_url": f"{BASE}/courses/1/modules/items/26"},
+        {"id": 27, "type": "ExternalUrl", "title": "The textbook", "external_url": "https://example.com/book"},
+    ])
+    synced(root, course)
+    titles = lambda: [it["title"] for it in ok(root, "modules", course="1")["modules"][0]["items"]]  # noqa: E731
+    assert len(titles()) == 7
+    withhold(root, "files")
+    assert "lec1.pdf" not in titles() and "secret-solutions.pdf" not in titles() and "Quiz 1" in titles()
+    withhold(root, "files", "assignments", "pages", "announcements")
+    got = ok(root, "modules", course="1")
+    assert [it["title"] for it in got["modules"][0]["items"]] == ["The textbook"]
+    assert all(v in got["withheld"] for v in ("files", "assignments", "pages", "announcements"))
+
+
+def test_a_word_taken_for_another_is_said_only_with_something_shared(root, course):
+    synced(root, course)
+    assert ok(root, "search", query="diagonalise")["corrected"]  # (in hw6.pdf: "diagonalize")
+    withhold(root, "files")
+    got = ok(root, "search", query="diagonalise")
+    assert got["results"] == [] and "corrected" not in got
+
+
+def test_whats_on_ed_isnt_counted_when_ed_isnt_shared(root, course):
+    synced(root, course)
+    with Engine(root) as e:
+        e.state.db.execute("""INSERT INTO documents VALUES (1, 'announcement', 'ed-9', 'On Ed', '', ?, 'ed')""", (
+            '{"title": "On Ed", "message": "<p>x</p>", "posted_at": "2026-10-20T00:00:00Z", "source": "ed",'
+            ' "ed": {"replies": 0, "answered": false, "staff_answered": false, "pinned": false, "staff": true}}',))
+        e.state.commit()
+    assert ok(root, "course_overview", course="1")["counts"]["announcements"] == 2
+    withhold(root, "ed")
+    o = ok(root, "course_overview", course="1")
+    assert o["counts"]["announcements"] == 1 and "ed" not in o["counts"] and "ed" not in o["new"]
+
+
+def test_a_terms_folder_says_nothing_of_a_course_that_isnt_shared(root, course):
+    synced(root, course)
+    (root / "Fall 2026" / "Mine").mkdir()
+    (root / "Fall 2026" / "Mine" / "a.txt").write_text("abc")
+    term = lambda: next(x for x in ok(root, "list_files")["entries"] if x["name"] == "Fall 2026")  # noqa: E731
+    assert term()["bytes"] > 3
+    save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
+    assert "bytes" not in term()  # (how big the course is isn't said)
+    assert [x["name"] for x in ok(root, "list_files", folder="Fall 2026")["entries"]] == ["Mine"]
+
+
+def test_rows_this_version_doesnt_go_by_stay_and_do_nothing(root, course):
+    """A view of one course, a document: another version's to withhold. Not gone by here, and kept."""
+    synced(root, course)
+    config = root / ".canvas" / "config.toml"
+    config.write_text(config.read_text() + '''
+[assistant]
+withheld = [
+    {type = "view", view = "grades", course = 1},
+    {type = "doc", course = 1, kind = "assignment", id = "10"},
+]
+''')
+    rows = [{"type": "view", "view": "grades", "course": 1}, {"type": "doc", "course": 1, "kind": "assignment", "id": "10"}]
+    assert not call(root, "grades", course="1")[0] and not call(root, "read", course="1", kind="assignment", id="10")[0]
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        assert api.get("/api/assistants/access").json() | {"views": 0} == {"views": 0, "withheld": [], "courses": []}
+        assert api.put("/api/assistants/access", json={"withheld": ["files"], "courses": [1]}).status_code == 200
+        kept = tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"]
+        assert all(r in kept for r in rows) and len(kept) == 4, kept
+        assert api.put("/api/assistants/access", json={"withheld": [], "courses": []}).status_code == 200
+        assert tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"] == rows
