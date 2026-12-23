@@ -16,8 +16,8 @@ new version.
 - Settings says how you're signed in to Canvas: with SSO, or with an access token.
 - Signing in to Canvas starts on the sign-in page (SSO), now the first of the two ways; an access
   token is the other.
-- Signed in with an access token, a course with recordings still has its Recordings tab, which
-  asks you to sign in with SSO (or opens them in your browser).
+- Signed in with an access token, a course that may have recordings still has its Recordings tab,
+  which asks you to sign in with SSO to see if it does (or opens them in your browser).
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
   and no longer writes to their settings files.

@@ -514,7 +514,7 @@ export const zh: Record<string, string> = {
   "Ed post": "Ed 帖子",
   "Recording": "录课",
   "Recordings": "录课",
-  "Sign in with SSO to see this course's recordings": "用 SSO 登录后就能看到这门课的录课",
+  "Sign in with SSO to see if this course has recordings": "用 SSO 登录后就能知道这门课有没有录课",
   "Sign in with SSO…": "用 SSO 登录…",
   "Sign in with SSO to play this video.": "用 SSO 登录后就能播放这个视频。",
   "To get new recordings and play videos:": "想同步新的录课、播放视频：",

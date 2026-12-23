@@ -764,7 +764,7 @@ function GalleryLocked({ course, tool, onSignIn }: { course: number; tool: numbe
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 pb-10 text-center">
       <span className="flex size-12 items-center justify-center rounded-full bg-chip text-muted"><Lock className="size-5" /></span>
-      <h2 className="text-base font-medium">{t("Sign in with SSO to see this course's recordings")}</h2>
+      <h2 className="text-base font-medium">{t("Sign in with SSO to see if this course has recordings")}</h2>
       <div className="mt-1 flex flex-wrap justify-center gap-2">
         <Button primary onClick={onSignIn}>{t("Sign in with SSO…")}</Button>
         <Button disabled={pending === "gallery"} onClick={() => launch("gallery", { tool_id: tool })}>{t("Open in your browser")}</Button>
