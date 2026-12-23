@@ -13,7 +13,9 @@ import * as api from "../lib/api";
 import type { CatalogEntry, Course, DocKind, Grades, Item, ItemSummary, LaunchTarget, ModuleItem, Overview, Reply, Total } from "../lib/api";
 import { courseUrl, fileUrl } from "../lib/canvas";
 import type { Spare } from "../lib/navigation";
+import { useVideoDownload } from "../lib/downloads";
 import { dragEdge, edgeCursor } from "../lib/edge";
+import { fileNameOf } from "../lib/filenames";
 import { usePref } from "../lib/prefs";
 import { useLoaded } from "../lib/useLoaded";
 import { clock, shortDate, untilDue } from "../lib/dates";
@@ -648,10 +650,10 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
   }, [all, narrowing.scores, course.id]);
 
   // Nothing chosen yet: the newest announcement, the next assignment, the front page (or the best match).
-  // (A recording that's open stays open while the list is searched, if it's among what's found:
-  // it may be playing, and the best match would take its place.)
+  // (A recording that's open stays open while it's in the list, searched or not: it may be
+  // playing, and the best match, or a new one a sync brought, would take its place.)
   const open = useRef<string | null>(null);
-  const stays = of === "recording" && searching && list?.some((x) => x.id === open.current) ? open.current : null;
+  const stays = of === "recording" && list?.some((x) => x.id === open.current) ? open.current : null;
   const current = selected ?? stays ?? list?.[0]?.id ?? null;
   useEffect(() => {
     if (!searching) open.current = current;
@@ -666,9 +668,11 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
   // The list's edge is dragged to make it wider or narrower (every list's: it's one width).
   const [listWide, setListWide] = usePref("list.width", LIST);
   const listWidth = Math.min(LIST_MOST, Math.max(LIST_LEAST, listWide));
+  // (What's read beside it keeps READER_LEAST, in a window too narrow for the width chosen: `listMost`, as it's drawn too.)
   const resizeList = (e: React.PointerEvent) => dragEdge(e, {
-    from: listWidth, least: LIST_LEAST, most: Math.min(LIST_MOST, (listEl.current?.parentElement?.clientWidth ?? Infinity) - READER_LEAST),
-    onMove: (w) => listEl.current && (listEl.current.style.width = `${w}px`), onEnd: setListWide,
+    from: listEl.current?.offsetWidth ?? listWidth, least: LIST_LEAST,
+    most: Math.max(LIST_LEAST, Math.min(LIST_MOST, (listEl.current?.parentElement?.clientWidth ?? Infinity) - READER_LEAST)),
+    onMove: (w) => listEl.current && (listEl.current.style.width = `${w}px`), onEnd: (w) => setListWide(Math.max(LIST_LEAST, Math.round(w))),
   });
 
   // Keys, like a mail client's: ↑ ↓ (Home, End) go through the list; space pages through what's open.
@@ -680,6 +684,9 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
   }, [of]);
   const onKeyDown = (ev: React.KeyboardEvent) => {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || (ev.target as HTMLElement).closest("select")) return;
+    // A recording's player has these: Space plays and pauses; full screen, the arrows are its volume.
+    const player = of === "recording" ? document.querySelector("[data-player]") : null;
+    if (player && (ev.key === " " || player.hasAttribute("data-full"))) return;
     if (ev.key === " ") {
       pane.current?.scrollBy({ top: (ev.shiftKey ? -0.85 : 0.85) * pane.current.clientHeight, behavior: "smooth" });
       ev.preventDefault();
@@ -715,7 +722,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
       <ul ref={listEl} tabIndex={0} data-keys onKeyDown={onKeyDown}
         // A row clicked: the list keeps the keys (a row's own would click it again).
         onFocus={(e) => e.target !== listEl.current && (e.target as HTMLElement).closest("[data-item]") && listEl.current?.focus({ preventScroll: true })}
-        style={{ width: listWidth }} className="focus-quiet shrink-0 overflow-y-auto border-r border-line p-2" aria-label={t("List")}>
+        style={{ width: listWidth, maxWidth: listMost }} className="focus-quiet shrink-0 overflow-y-auto border-r border-line p-2" aria-label={t("List")}>
         {searching && !narrowing.loading && <li><FilterNote n={list?.length ?? 0} box={box} narrowing={narrowing} /></li>}
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
@@ -748,6 +755,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
 const LIST = 320; // px wide a list starts as; dragged by its edge, from LIST_LEAST to LIST_MOST (twice that)
 const LIST_LEAST = 200, LIST_MOST = 2 * LIST;
 const READER_LEAST = 320; // px the list always leaves what's read beside it
+const listMost = `max(${LIST_LEAST}px, 100% - ${READER_LEAST}px)`; // as wide as a list is drawn, whatever was chosen
 
 function ListRow({ it, thing, active, onClick }: { it: ItemSummary; thing: Shown; active: boolean; onClick: () => void }) {
   const props = useThing();
@@ -826,7 +834,8 @@ function EdList({ course, list, current, onSelect, rows }: {
     resized.observe(scroller);
     return () => (scroller.removeEventListener("scroll", see), resized.disconnect());
   }, [shown.length, tall]);
-  rows.current = {
+  // (In a layout effect, not as it's drawn: put back when the effects run again, as when it came.)
+  const handle: Rows = {
     ids: shown.map((p) => p.id),
     reveal: (i) => {
       const scroller = above.current?.parentElement;
@@ -837,7 +846,10 @@ function EdList({ course, list, current, onSelect, rows }: {
       else if (top + tall > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + tall - scroller.clientHeight;
     },
   };
-  useEffect(() => () => void (rows.current = null), [rows]);
+  useLayoutEffect(() => {
+    rows.current = handle;
+    return () => void (rows.current = null);
+  });
   const [a, b] = [Math.min(range[0], shown.length), Math.min(range[1], shown.length)];
 
   return (
@@ -1117,20 +1129,29 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   // Not for a while after you scroll it yourself (you're reading elsewhere).
   const top = useRef<HTMLDivElement>(null), said = useRef<HTMLOListElement>(null);
   const yours = useRef(0); // when you last scrolled
+  // Any scrolling is yours (the wheel, the scrollbar, keys) but the following itself, which is
+  // its own from when it starts until it's been still a moment.
+  const own = useRef(0); // the timer that ends the following's own scrolling (0: it isn't scrolling)
+  const following = () => (clearTimeout(own.current), void (own.current = window.setTimeout(() => void (own.current = 0), 200)));
   useEffect(() => {
     const scroller = top.current?.closest(".overflow-y-auto");
     if (!scroller) return;
     const scrolled = () => void (yours.current = Date.now());
+    const moved = () => (own.current ? following() : scrolled());
     scroller.addEventListener("wheel", scrolled, { passive: true });
     scroller.addEventListener("touchmove", scrolled, { passive: true });
-    return () => (scroller.removeEventListener("wheel", scrolled), scroller.removeEventListener("touchmove", scrolled));
+    scroller.addEventListener("scroll", moved, { passive: true });
+    return () => {
+      scroller.removeEventListener("wheel", scrolled), scroller.removeEventListener("touchmove", scrolled), scroller.removeEventListener("scroll", moved);
+      clearTimeout(own.current);
+    };
   }, []);
   useEffect(() => {
     const row = said.current?.children[saying], scroller = top.current?.closest(".overflow-y-auto");
     if (!row || !scroller || !top.current || !playing.current || sought || pageSought || Date.now() - yours.current < FOLLOWS_AGAIN) return; // (not while you're looking for something in it)
     // (Under where the video stays once the page is scrolled: at the top of what scrolls.)
     const by = row.getBoundingClientRect().top - (scroller.getBoundingClientRect().top + top.current.offsetHeight);
-    if (Math.abs(by) > 2) scroller.scrollBy({ top: by, behavior: "smooth" });
+    if (Math.abs(by) > 2) (following(), scroller.scrollBy({ top: by, behavior: "smooth" }));
   }, [saying]);
   const onError = () => {
     if (!player.current || resume.current !== null) return setFailed(true); // (asked again already)
@@ -1167,38 +1188,43 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   // "[Dec 1] ELENG 64, LEC 001 (Fall 2026)": when it was, then what it's called (without what a file's name can't have).
   const fileName = () => {
     const when = it.date ? `[${new Date(it.date).toLocaleDateString(locale, { month: "short", day: "numeric" })}] ` : "";
-    return `${when}${it.title}`.replace(/[/\\:]/g, "-");
+    return fileNameOf(`${when}${it.title}`);
   };
+  /** Where to keep a file, asked of the system (null: nowhere, which is said if it couldn't be asked). */
+  const whereTo = (kind: string, extension: string) =>
+    save({ defaultPath: `${fileName()}.${extension}`, filters: [{ name: kind, extensions: [extension] }] })
+      .catch(() => (setNote(t("Couldn't ask where to save it")), null));
+  // (With its times it's asked of Kaltura, which can take a while: said meanwhile, and let go of when this is left.)
+  const [saving, setSaving] = useState(false);
+  const left = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const leaving = (left.current = new AbortController());
+    return () => leaving.abort();
+  }, []);
   const download = async (format: "txt" | "srt") => {
-    const path = await save({ defaultPath: `${fileName()}.${format}`, filters: [{ name: format === "txt" ? t("Plain text") : t("Captions (SRT)"), extensions: [format] }] }).catch(() => null);
+    const path = await whereTo(format === "txt" ? t("Plain text") : t("Captions (SRT)"), format);
     if (!path) return;
-    api.saveTranscript(course, it.id, path, format).then(() => setNote(t("Saved")), () => setNote(t("Couldn't save the transcript")));
+    setSaving(true);
+    const gone = left.current?.signal;
+    api.saveTranscript(course, it.id, path, format, gone).then(() => setNote(t("Saved")), () => gone?.aborted || setNote(t("Couldn't save the transcript")))
+      .finally(() => gone?.aborted || setSaving(false));
   };
   // Download video: a menu of the qualities, each with how big it is, then where to keep it.
   // What's watched is what's fetched: both videos when they're side by side, else the main one.
   const [watched, setWatched] = useState<number[]>([0]);
-  const [fetching, setFetching] = useState<{ id: string; done: number; total: number } | null>(null);
+  // (Kept outside this, lib/downloads.ts: it goes on when the recording is left, and is found again coming back.)
+  const video = useVideoDownload(course, it.id);
+  const fetching = video.fetching;
   const fetchVideo = async (height: number) => {
-    const path = await save({ defaultPath: `${fileName()}.mp4`, filters: [{ name: t("Video"), extensions: ["mp4"] }] }).catch(() => null);
-    if (!path) return;
-    try {
-      const { id } = await api.downloadRecording(course, it.id, path, height, watched);
-      setFetching({ id, done: 0, total: 0 });
-    } catch {
-      setNote(t("Couldn't download the video"));
-    }
+    const path = await whereTo(t("Video"), "mp4");
+    if (path) void video.start(path, height, watched);
   };
   useEffect(() => {
-    if (!fetching) return;
-    const timer = setTimeout(() => {
-      api.downloadState(fetching.id).then((s) => {
-        if (s.state === "running") return setFetching({ id: fetching.id, done: s.done, total: s.total });
-        setFetching(null);
-        setNote(s.state === "done" ? t("Saved") : s.state === "stopped" ? "" : t("Couldn't download the video"));
-      }, () => (setFetching(null), setNote(t("Couldn't download the video"))));
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [fetching]);
+    if (!video.ended) return;
+    setNote(video.ended === "done" ? t("Saved") : video.ended === "stopped" ? "" : t("Couldn't download the video"));
+    video.told();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video.ended]);
   const chooseQuality = (x: number, y: number) => {
     const mine = (media?.videos ?? []).filter((_, i) => watched.includes(i));
     if (!mine[0]) return;
@@ -1258,7 +1284,7 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
             <Spinning />
           </div>
         )}
-        {/* The recording's tools, which stay with the video. (Not made yet: they do nothing.) */}
+        {/* The recording's tools, which stay with the video. */}
         <div data-no-mark className="mt-2 flex h-6 items-center gap-1">
           {cues.length > 0 && (
             seeking === null ? (
@@ -1279,17 +1305,17 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
           )}
           {seeking !== null && sought && matches === 0 && <span className="px-1 text-xs text-muted">{t("Not found")}</span>}
           <span className="flex-1" />
-          {note && <span className="px-2 text-xs text-muted">{note}</span>}
+          {(saving || note) && <span className="px-2 text-xs text-muted">{saving ? t("Saving…") : note}</span>}
           {fetching ? (
             <span className="flex items-center gap-1 pl-2 text-xs text-fg-soft">
               <span className="tabular-nums">{t("Downloading")} {fetching.total ? `${Math.floor((fetching.done / fetching.total) * 100)}%` : "…"}</span>
-              <button onClick={() => void api.stopDownload(fetching.id)} title={t("Stop")} aria-label={t("Stop")} className="rounded p-1 hover:bg-chip"><X className="size-3.5" /></button>
+              <button onClick={video.stop} title={t("Stop")} aria-label={t("Stop")} className="rounded p-1 hover:bg-chip"><X className="size-3.5" /></button>
             </span>
           ) : (
             <button onClick={downloading("video")} disabled={!media} className={`${tool} disabled:opacity-50`}><Download className="size-3.5" aria-hidden />{t("Download video")}</button>
           )}
           {cues.length > 0 && (
-            <button onClick={downloading("transcript")} className={tool}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
+            <button onClick={downloading("transcript")} disabled={saving} className={`${tool} disabled:opacity-50`}><Download className="size-3.5" aria-hidden />{t("Download transcript")}</button>
           )}
         </div>
       </div>

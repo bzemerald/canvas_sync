@@ -323,7 +323,10 @@ export const isFolderMissing = (e: unknown) => e instanceof ApiError && e.messag
 // behind them: a course's page said Loading… for as long, though all it needed was here. So they
 // go two at a time (with the pictures of files, components/Thumb.tsx, that leaves the rest a
 // connection, always), and take a `signal`: left behind (the page moved on), they're let go of.
+// A page's pictures are a sort of their own (`PICTURES`): a document takes its turn with them,
+// and isn't behind every picture of a page that has many.
 const afar = slots(2);
+const PICTURES = "pictures";
 
 /** A request to the backend, as this app (it takes no one else's). */
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -441,11 +444,16 @@ export type DownloadState = { state: "running" | "done" | "failed" | "stopped"; 
  * the file you chose (the second goes beside it, " (2)"). */
 export const downloadRecording = (course: number, id: string, path: string, height: number, videos: number[]) =>
   post<{ id: string; paths: string[] }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/download`, { path, height, videos });
+/** A recording's downloads the backend has running (or that ended since it was last asked). */
+export const recordingDownloads = (course: number, recording: string) =>
+  api<(DownloadState & { id: string })[]>(`/courses/${course}/recordings/${encodeURIComponent(recording)}/downloads`);
 export const downloadState = (id: string) => api<DownloadState>(`/downloads/${id}`);
 export const stopDownload = (id: string) => api<{ ok: boolean }>(`/downloads/${id}`, { method: "DELETE" });
 /** Write a recording's transcript to a file you chose: as text, or as SRT (with its times). */
-export const saveTranscript = (course: number, id: string, path: string, format: "txt" | "srt") =>
-  post<{ path: string }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/transcript`, { path, format });
+export const saveTranscript = (course: number, id: string, path: string, format: "txt" | "srt", signal?: AbortSignal) => {
+  const ask = () => api<{ path: string }>(`/courses/${course}/recordings/${encodeURIComponent(id)}/transcript`, { method: "POST", body: JSON.stringify({ path, format }), signal });
+  return format === "srt" ? afar(ask, signal) : ask(); // (with its times, it's asked of Kaltura)
+};
 export const grades = (course: number) => api<Grades>(`/courses/${course}/grades`);
 /** Mark new files seen: these, and those in these folders ("": all of them). */
 export const markPathsSeen = (files: string[], folders: string[] = []) => post("/seen/paths", { files, folders });
@@ -457,7 +465,7 @@ export type NewsView = Exclude<keyof NewCounts, "total">;
 export const markSeen = (course: number, of?: NewsView) => post<NewCounts>(`/courses/${course}/seen`, { views: of ? [of] : null });
 
 /** An image in a page (needs the Canvas login, or is on another site), as an object URL. */
-export const media = (url: string, signal?: AbortSignal) => afar(() => blob(`/media?${new URLSearchParams({ url })}`, signal), signal);
+export const media = (url: string, signal?: AbortSignal) => afar(() => blob(`/media?${new URLSearchParams({ url })}`, signal), signal, PICTURES);
 /** `choosing`: signed in to a folder that has never synced, so which courses sync is asked first.
  * `folder_missing`: the sync folder isn't where it was (`root`). */
 export const health = () =>
@@ -647,8 +655,10 @@ export const checkAccount = () => api<{ ok: boolean; user?: string; error?: stri
 /** What signs in to Canvas: an access token, or the cookies of signing in in the app's Canvas window. */
 export type Credentials = { token: string } | { cookies: Record<string, string> };
 /** Where the Canvas typed is (`url`), before signing in there: that address, where it sends you,
- * or (`linked`) the Canvas a page about it links to. Errors: "not a Canvas site", "can't reach the site". */
-export const findCanvas = (url: string) => post<{ url: string; linked: boolean }>("/account/site", { url });
+ * or (`linked`) the Canvas a page about it links to; an address that asks for a sign-in before it
+ * says anything comes back as typed (signing in there tells). Errors: "not a Canvas site", "can't reach the site". */
+export const findCanvas = (url: string, signal?: AbortSignal) => // (the address is asked, and maybe a page it links to)
+  afar(() => api<{ url: string; linked: boolean }>("/account/site", { method: "POST", body: JSON.stringify({ url }), signal }), signal);
 /** Sign in (or switch account / school): checks the sign-in, then starts a sync (a folder that has never synced: once its courses are chosen). */
 export const setUp = (url: string, cred: Credentials, root?: string) => post<AccountInfo>("/account/setup", { url, ...cred, root });
 /** The sync folder went missing: where it is now (`isNew` false), or an empty one to sync into anew. */

@@ -52,4 +52,21 @@ describe("slots", () => {
     a.end();
     await after;
   });
+
+  it("gives each sort waiting its turn, so one isn't behind all of another", async () => {
+    const inSlot = slots(1), running: string[] = [];
+    const [a, p1, p2, p3, doc] = ["a", "p1", "p2", "p3", "doc"].map((n) => job(running, n));
+    const all = [inSlot(a!.run, undefined, "pictures"), inSlot(p1!.run, undefined, "pictures"), inSlot(p2!.run, undefined, "pictures"),
+      inSlot(p3!.run, undefined, "pictures"), inSlot(doc!.run)];
+    const jobs: Record<string, ReturnType<typeof job>> = { a: a!, p1: p1!, p2: p2!, p3: p3!, doc: doc! };
+    const order: string[] = [];
+    for (let n = 0; n < 5; n++) {
+      await tick();
+      expect(running).toHaveLength(1);
+      order.push(running[0]!);
+      jobs[running[0]!]!.end();
+    }
+    await Promise.all(all);
+    expect(order).toEqual(["a", "p1", "doc", "p2", "p3"]); // (the document after one picture, not after all three)
+  });
 });

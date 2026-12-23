@@ -548,6 +548,8 @@ export const zh: Record<string, string> = {
   "Search transcript": "搜索文字稿",
   "Not found": "没找到",
   "Download video": "下载视频",
+  "Seek": "进度",
+  "Couldn't ask where to save it": "没能询问保存位置",
   "Download transcript": "下载文字稿",
   "Before you download": "下载之前",
   "Canvas Sync only makes this convenient. Whether you may download a recording or its transcript, and what you may do with the copy, is for your course's and your school's policies to say. If you're not sure, ask your instructor.": "Canvas Sync 只是让这件事更方便。录像和文字稿能不能下载、下载后能用来做什么，由课程和学校的规定决定。拿不准的话，先问问老师。",

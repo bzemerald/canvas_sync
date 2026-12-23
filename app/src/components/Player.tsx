@@ -5,7 +5,7 @@
 import { TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeftRight, Captions, CaptionsOff, Check, Columns2, LoaderCircle, Maximize, Maximize2, Minimize, Pause, PictureInPicture2, Play, Square, Volume2, VolumeX, X } from "lucide-react";
-import { type CSSProperties, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent as KeyEvent, type PointerEvent, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
 import { FIRST, SETTLE, STUCK, follow, learn, stuck } from "../lib/follow";
@@ -55,6 +55,7 @@ function fitted(place: Box, ratio: number): Box {
 
 const layoutIcon = (l: Layout) => (l === "side" ? Columns2 : l === "inset" ? PictureInPicture2 : Square);
 const layoutName = (l: Layout) => (l === "side" ? t("Side by side") : l === "inset" ? t("Picture in picture") : t("One video"));
+const HELD = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyJ", "KeyL"]); // the keys that go on while held (the rest do it once)
 const typingIn = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 /** Over a video's place while it's on its way: a turning circle in the middle. */
@@ -235,7 +236,9 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const carried = useRef<{ at: number; playing: boolean } | null>(null);
   const sharpen = (height: number) => {
     const m = main.current;
-    if (m && height !== quality) carried.current = { at: m.currentTime, playing: !m.paused && !m.ended };
+    // (Only when it is another address: the quality kept may be one this video doesn't come in.)
+    const address = (h: number) => rendition(videos[0] ?? [], h)?.url;
+    if (m && address(height) !== address(quality)) carried.current = { at: m.currentTime, playing: !m.paused && !m.ended };
     setQuality(height);
   };
   const carry = () => {
@@ -262,7 +265,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
       seek(seconds);
       void main.current?.play().catch(() => {});
     },
-    time: () => main.current?.currentTime ?? 0,
+    time: () => carried.current?.at ?? main.current?.currentTime ?? 0, // (where it's going on from, if the new address never got there)
   }));
 
   // Full screen: the window's, with the player over all of it. (Not the web view's own, which a
@@ -278,17 +281,18 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     wasFull.current = full;
     host.className = full ? "fixed inset-0 z-[100] overflow-hidden" : "absolute inset-0";
     (full ? document.body : slot.current)?.appendChild(host);
-    if (!full) host.getAnimations().forEach((a) => a.cancel()); // (the one that shrank it there)
+    if (!full) (host.getAnimations().forEach((a) => a.cancel()), (leaving.current = false)); // (the one that shrank it there)
     if (from) host.animate([{ ...boxOf(from), borderRadius: "8px" }, { ...WINDOW, borderRadius: "0px" }], MOVE); // (out of its place on the page)
   }, [full, host]);
   useEffect(() => () => host.remove(), [host]);
   const ours = useRef(false); // the window went full screen for this
+  const leaving = useRef(false);
+  const unmounted = useRef(false); // the player isn't there any more
   const quit = () => {
     setFull(false);
     if (ours.current) void getCurrentWindow().setFullscreen(false).catch(() => {});
     ours.current = false;
   };
-  const leaving = useRef(false);
   const leave = () => {
     // Back into its place on the page first, then the window out of full screen.
     const to = slot.current?.getBoundingClientRect();
@@ -298,9 +302,11 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     // (It stays as it ends until it's back in its place: let go, it would be over the whole window again for a moment.)
     const shrink = host.animate([{ ...WINDOW, borderRadius: "0px" }, { ...boxOf(to), borderRadius: "8px" }], { ...MOVE, fill: "forwards" });
     shrink.onfinish = () => ((leaving.current = false), quit());
+    shrink.oncancel = () => void (leaving.current = false); // (the window left full screen by itself meanwhile)
   };
   const enter = async () => {
     const w = getCurrentWindow();
+    let took = false;
     try {
       if (!(await w.isFullscreen())) {
         const resized = new Promise<void>((done) => {
@@ -308,6 +314,8 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           setTimeout(done, 400);
         });
         await w.setFullscreen(true);
+        took = true;
+        if (unmounted.current) throw new Error("left");
         ours.current = true;
         await resized; // (so the player grows from where the page has it in the larger window)
         const frame = () => new Promise((done) => requestAnimationFrame(done));
@@ -315,6 +323,8 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
         await frame();
       }
     } catch { /* over the window as it is, then */ }
+    // (Left while the window was on its way: the window goes back, and there's no player to fill it.)
+    if (unmounted.current) return void (took && void w.setFullscreen(false).catch(() => {}));
     setFull(true);
   };
   const leaveRef = useRef(quit);
@@ -330,7 +340,10 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     }, () => {}));
     return () => void off.then((f) => f());
   }, [full]);
-  useEffect(() => () => leaveRef.current(), []); // (gone elsewhere while full screen)
+  useEffect(() => {
+    unmounted.current = false;
+    return () => ((unmounted.current = true), leaveRef.current()); // (gone elsewhere while full screen)
+  }, []);
   // The window closed: the app goes on without it (lib.rs hides it), and so would what's
   // playing, heard with nothing to show where from. It stops. (Not for a window only behind
   // others: a lecture can be listened to.) Listened to as it is: `onCloseRequested` would close the window.
@@ -342,8 +355,13 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   // Keys, while a recording is open and nothing is being typed.
   const onKey = useRef((_: KeyboardEvent) => {});
   onKey.current = (e) => {
-    if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
+    if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const el = e.target instanceof HTMLElement ? e.target : null;
+    const slider = el instanceof HTMLInputElement && el.type === "range"; // (the volume's: only the keys that move it are its own)
+    if (slider ? /^(Arrow|Home|End|Page)/.test(e.code) : typingIn(el)) return;
     if (document.querySelector("[role=menu], [role=dialog]")) return;
+    // A button the keys got to is pressed by Space, as anywhere. (One the pointer pressed isn't: Space plays.)
+    if (e.code === "Space" && el?.closest("button, a[href], [role=button]")?.matches(":focus-visible")) return;
     const does: Record<string, () => void> = {
       Space: toggle, KeyK: toggle,
       ArrowLeft: () => skip(-STEP), ArrowRight: () => skip(STEP),
@@ -353,13 +371,16 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
       Comma: () => faster(-1), Period: () => faster(1),
       KeyF: () => (full ? leave() : void enter()),
       KeyS: nextLayout,
+      KeyX: () => two && setSwapped(!swapped),
       KeyC: caption,
       ...(full ? { Escape: leave } : {}),
     };
     const run = does[e.code];
     if (!run) return;
     e.preventDefault();
-    if (e.target instanceof HTMLElement && e.target.tagName === "BUTTON") e.target.blur(); // (or Space presses it too)
+    if (e.repeat && !HELD.has(e.code)) return; // (held, it would go in and out of full screen, play and pause)
+    // (Or Space presses the button too. One of the player's gives the focus to the player, which keeps the keys.)
+    if (el?.tagName === "BUTTON") root.current?.contains(el) ? root.current.focus({ preventScroll: true }) : el.blur();
     run();
     wake();
   };
@@ -376,17 +397,52 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     sleep.current = window.setTimeout(() => setAwake(false), IDLE);
   };
   useEffect(() => () => clearTimeout(sleep.current), []);
+  useEffect(() => {
+    if (playing) wake(); // (started from elsewhere, a time in the transcript: the controls go once it's been left alone)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing]);
   const shown = awake || !playing || !!menu;
 
-  // The menus (speed, layout): closed by a press anywhere else, or Esc.
+  // Full screen, the keys are the player's: it takes the focus, Tab stays inside it, and what had
+  // the focus has it back after.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!full) return;
+    const was = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    root.current?.focus({ preventScroll: true });
+    return () => void (was?.isConnected && was.focus({ preventScroll: true }));
+  }, [full]);
+  const tabbing = (e: KeyEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab" || !full) return;
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button, input, [tabindex='0']")].filter((el) => el.offsetParent !== null);
+    const first = all[0], last = all.at(-1), at = document.activeElement;
+    if (!first || !last) return e.preventDefault();
+    if (e.shiftKey ? at === first || at === e.currentTarget : at === last) (e.preventDefault(), (e.shiftKey ? last : first).focus());
+  };
+
+  // The menus (speed, layout): closed by a press anywhere else, Esc or Tab. Open, one has the
+  // focus (on what's chosen), ↑ ↓ go through it, and its button has the focus back after.
   useEffect(() => {
     if (!menu) return;
+    const items = () => [...host.querySelectorAll<HTMLElement>("[role=menu] button")];
+    const opener = host.querySelector<HTMLElement>("[aria-expanded=true]");
+    (host.querySelector<HTMLElement>("[role=menu] [aria-checked=true]") ?? items()[0])?.focus({ preventScroll: true });
     const press = (e: Event) => !(e.target as Element).closest?.("[data-menu]") && setMenu(null);
-    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), setMenu(null));
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Tab") return void (e.preventDefault(), setMenu(null));
+      const all = items(), i = all.indexOf(document.activeElement as HTMLElement), n = all.length;
+      const to = e.key === "ArrowDown" ? (i + 1) % n : e.key === "ArrowUp" ? (Math.max(i, 0) - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      all[to]?.focus({ preventScroll: true });
+    };
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("keydown", key, true);
-    return () => (window.removeEventListener("pointerdown", press, true), window.removeEventListener("keydown", key, true));
-  }, [menu]);
+    return () => {
+      window.removeEventListener("pointerdown", press, true), window.removeEventListener("keydown", key, true);
+      if (!document.activeElement || document.activeElement === document.body) opener?.focus({ preventScroll: true }); // (what had it is gone)
+    };
+  }, [menu, host]);
 
   // The small video: dragged, it goes anywhere in the large one; pressed, they swap.
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
@@ -528,15 +584,16 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const shape = two && layout === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
   const LayoutIcon = layoutIcon(layout);
   const popup = "absolute right-0 bottom-full mb-1 overflow-y-auto rounded-lg bg-black/85 py-1 text-xs shadow-lg ring-1 ring-white/15";
-  const choice = "flex w-full items-center gap-2 whitespace-nowrap py-1.5 pr-4 pl-2.5 text-left text-white hover:bg-white/15";
+  const choice = "flex w-full items-center gap-2 whitespace-nowrap py-1.5 pr-4 pl-2.5 text-left text-white outline-none hover:bg-white/15 focus-visible:bg-white/15";
   return (
     <div ref={slot} className={`relative max-h-[45vh] w-full overflow-hidden rounded-lg bg-black ${shape}`}>{createPortal(
-    <div data-no-mark data-no-drag onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)}
-      className={`group/player relative size-full select-none overflow-hidden bg-black ${shown ? "" : "cursor-none"}`}>
+    <div ref={root} tabIndex={-1} data-player data-full={full || undefined} data-no-mark data-no-drag
+      onPointerMove={wake} onPointerLeave={() => playing && setAwake(false)} onFocus={wake} onKeyDown={tabbing}
+      className={`group/player relative size-full select-none overflow-hidden bg-black outline-none ${shown ? "" : "cursor-none"}`}>
       {urls.slice(0, 2).map((url, i) => (
         <div key={i} ref={(el) => void (places.current[i] = el)} className={where[i]} style={isSmall(i) ? smallAt : undefined} {...(isSmall(i) ? smallOne : {})}
           onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
-          title={isSmall(i) ? t("Click to swap, drag to move") : undefined}>
+          title={isSmall(i) ? `${t("Click to swap, drag to move")} (X)` : undefined}>
           {i === 0 ? (
             <video ref={main} src={url} poster={posters[0] ?? undefined} preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(0, e.currentTarget), carry(), told(), onReady())} onError={onError}
@@ -564,7 +621,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
       ))}
       {two && layout === "side" && (
         // Between the two side by side, with the pointer on either's picture: the other way round.
-        <button onClick={() => setSwapped(!swapped)} title={t("Swap sides")}
+        <button onClick={() => setSwapped(!swapped)} title={`${t("Swap sides")} (X)`}
           className={`absolute top-1/2 left-1/2 z-10 -translate-1/2 rounded-full bg-black/60 text-white opacity-0 ring-1 ring-white/30 transition-opacity hover:bg-black/85 ${shown ? "hover:opacity-100 group-has-[[data-picture]:hover]/player:opacity-100" : ""} ${full ? "p-2.5" : "p-1.5"}`}>
           <ArrowLeftRight className={full ? "size-6" : "size-4"} />
         </button>
@@ -581,7 +638,10 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
         </div>
       )}
       <div className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pt-8 pb-1 transition-opacity ${shown ? "*:pointer-events-auto" : "opacity-0"}`}>
-        <div {...bar} data-bar className="group relative flex h-3 cursor-pointer items-center px-1">
+        <div {...bar} data-bar role="slider" tabIndex={0} aria-label={t("Seek")} aria-valuemin={0} aria-valuemax={Math.round(length)}
+          aria-valuenow={Math.round(time)} aria-valuetext={`${clock(time)} / ${clock(length)}`}
+          onKeyDown={(e) => (e.key === "Home" ? seek(0) : e.key === "End" ? seek(length) : undefined)} // (← → are the player's own, wherever the focus is)
+          className="group relative flex h-3 cursor-pointer items-center rounded px-1 outline-none focus-visible:ring-1 focus-visible:ring-white/70">
           <div className="relative h-1 w-full rounded-full bg-white/25 group-hover:h-1.5">
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${length ? (loaded / length) * 100 : 0}%` }} />
             <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${length ? (time / length) * 100 : 0}%` }} />
@@ -624,7 +684,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           <button onClick={() => setMuted(!muted)} title={`${muted ? t("Unmute") : t("Mute")} (M)`} className={button}>
             {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
           </button>
-          <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} tabIndex={-1} aria-label={t("Volume")}
+          <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} aria-label={t("Volume")}
             onChange={(e) => (setVolume(Number(e.target.value)), setMuted(Number(e.target.value) === 0))}
             onPointerUp={(e) => e.currentTarget.blur()} className="h-1 w-16 accent-white" />
           <span className="ml-2 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
