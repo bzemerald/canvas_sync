@@ -102,6 +102,9 @@ new version.
   Gradescope, and you select which course of yours each is. Work that's on Gradescope with its
   grade on Canvas under the same name (or nearly: "Midterm 1" and "MT1") is one assignment:
   Canvas's, with Gradescope's due date and whether it's handed in, and Canvas's grade once it has one.
+  Opening an assignment that's on Gradescope shows how it was graded there: when it was handed
+  in, each question's score, and what points were given or taken for (its page is read when you
+  open it, once, and again only after its score changes or a day has passed).
 
 ## 0.4.0 — 2026-11-15
 

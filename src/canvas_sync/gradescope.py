@@ -49,6 +49,7 @@ TOOL_LABEL = "gradescope"  # what its tool is called in a course's menu
 MAX_STEPS = 10
 GAP = 1.5  # seconds between one thing asked of Gradescope and the next (a page, a sign-in)
 REST = timedelta(hours=6)  # how long Gradescope is left alone after it objected
+AGAIN = timedelta(days=1)  # how long what a submission's page said is taken as it is (then it's asked again, when opened)
 FRESH = 60.0  # seconds a sign-in is new for: signed out within them, something's wrong (not just time)
 # What a form on the way has (LTI 1.3's, 1.1's): only those are sent on, as a browser's script
 # sends them. A form that asks you something (to link an account, say) is left alone.
@@ -219,6 +220,49 @@ def courses_there(page: str) -> list[dict[str, Any]] | None:
     return out
 
 
+def _number(x: Any) -> float | None:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def submission_detail(page: str) -> dict[str, Any] | None:
+    """What your submission's page says of it: {submitted_at, lateness (in Gradescope's words; None:
+    on time), score, out_of, questions: [{n ("2.1"), title, score, out_of, marks}]}; `marks`: what
+    was given or taken, [points, what for] each (the rubric's items applied, then the grader's
+    adjustments and comments). No scores (None) and no marks until the grades are shown. None: the
+    page doesn't have it (it's some other page)."""
+    m = re.search(r'data-react-class="AssignmentSubmissionViewer"[^>]*\bdata-react-props="([^"]*)"', page)
+    try:
+        props = json.loads(html.unescape(m[1])) if m else None
+        if not isinstance(props, dict):
+            return None
+        shown = bool(props.get("grades_visible"))
+        mine, about = props.get("assignment_submission") or {}, props.get("assignment") or {}
+        asked = {q["id"]: q for q in props.get("questions") or []}
+        answered = {a["question_id"]: a for a in props.get("question_submissions") or []}
+        applied: dict[int, list[dict[str, Any]]] = {}
+        for item in sorted(props.get("rubric_items") or [], key=lambda i: i.get("position") or 0):
+            if item.get("present"):
+                applied.setdefault(item["question_id"], []).append(item)
+        questions = []
+        for qid in props.get("inorder_leaf_question_ids") or sorted(asked, key=lambda i: str(asked[i].get("full_index"))):
+            q, a = asked.get(qid), answered.get(qid) or {}
+            if q is None:
+                continue
+            sign = -1 if q.get("scoring_type") == "negative" else 1
+            marks = [[sign * (_number(i.get("weight")) or 0), i.get("description") or ""] for i in applied.get(qid, [])]
+            marks += [[_number(x.get("points")) or 0, x.get("comments") or ""] for x in a.get("evaluations") or []
+                      if x.get("comments") or _number(x.get("points"))]
+            questions.append({"n": str(q.get("full_index") or ""), "title": q.get("title") or "", "score": _number(a.get("score")) if shown else None,
+                              "out_of": _number(q.get("weight")), "marks": marks if shown else []})
+        return {"submitted_at": _utc(mine.get("created_at")), "lateness": mine.get("lateness_in_words") or None,
+                "score": _number(mine.get("score")) if shown else None, "out_of": _number(about.get("total_points")), "questions": questions}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def read(page: str, course_id: int, url: str) -> dict[str, Any]:
     """What a course's page on Gradescope says: {course (its id there), name, term, url, staff
     (you're on its staff: its page lists everyone's work, to grade, and nothing of yours),
@@ -359,6 +403,59 @@ def document(course: int, there: dict[str, Any], a: dict[str, Any], taken: set[s
     return Document(course, "assignment", doc_id, a["title"] or doc_id, a["released"] or "", raw)
 
 
+def _with_detail(raw: dict[str, Any], detail: dict[str, Any]) -> None:
+    """What a submission's page said, put in its document: its questions (documents.body shows
+    them), and when it was handed in."""
+    raw["gradescope"]["detail"] = detail
+    if detail.get("submitted_at"):
+        raw["submission"]["submitted_at"] = detail["submitted_at"]
+
+
+def _detailed(e: Engine, course: int, doc_id: str) -> Document | None:
+    """The document on Gradescope whose submission's page is to be asked for, for one opened
+    (itself, or the Canvas assignment it's the same work as): None when there's no submission
+    of yours, or its page was asked not long ago and it stands as it did."""
+    d = e.state.document(course, "assignment", doc_id)
+    if d is not None and d.source != SOURCE:
+        d = next((x for x in e.state.documents(course, "assignment", SOURCE) if x.raw["gradescope"].get("on_canvas") == doc_id), None)
+    if d is None or d.source != SOURCE or "/submissions/" not in (d.raw.get("html_url") or ""):
+        return None
+    had = d.raw["gradescope"].get("detail")
+    asked = time_of(had.get("at")) if had else None
+    stands = had and had.get("of") == [d.raw["submission"].get("workflow_state"), d.raw["submission"].get("score")]
+    return None if stands and asked and datetime.now(timezone.utc) - asked < AGAIN else d
+
+
+def wants_detail(e: Engine, course: int, doc_id: str) -> bool:
+    """Whether opening this assignment asks Gradescope for its submission's page (`fetch_detail`)."""
+    return _detailed(e, course, doc_id) is not None and not resting(e.state)
+
+
+async def fetch_detail(e: Engine, client: CanvasClient, visit: Visit, course: int, doc_id: str) -> bool:
+    """An assignment's submission on Gradescope as its page has it now (each question's score, and
+    what for), when it's opened: one page, asked as the rest is (`visit`). Whether it was got; when
+    Gradescope can't be asked, or says nothing of it, it stays as it was."""
+    d = _detailed(e, course, doc_id)
+    if d is None or resting(e.state):
+        return False
+    if visit.door is None:  # (the app has just started: through this course's tool, or another's)
+        doors = [(c, tool) for c, tool in read_courses(e) if tool is not None]
+        visit.door = next((x for x in doors if x[0] == course), doors[0] if doors else None)
+    try:
+        page = await visit.page(client, httpx.URL(d.raw["html_url"]).path, accept="text/html")
+    except GradescopeError as err:
+        if err.reason == REFUSED:
+            e.state.record_source(SOURCE, REFUSED)
+            e.state.commit()
+        return False
+    detail = (submission_detail(page.text) if page.is_success else None) or {"questions": []}
+    stamp = {"at": datetime.now(timezone.utc).isoformat(), "of": [d.raw["submission"].get("workflow_state"), d.raw["submission"].get("score")]}
+    _with_detail(d.raw, detail | stamp)
+    e.state.update_document(d)
+    e.state.commit()
+    return True
+
+
 def resting(state: State, now: datetime | None = None) -> datetime | None:
     """Until when Gradescope is left alone, after it objected (None: it isn't)."""
     src = state.source(SOURCE)
@@ -419,6 +516,10 @@ def _keep(e: Engine, course: int, there: dict[str, Any], now: datetime) -> None:
     docs = [document(course, there, a, taken, now) for a in there["assignments"]]
     for n, canvas_id in on_canvas(e, course, [d.title for d in docs]).items():
         docs[n].raw["gradescope"]["on_canvas"] = canvas_id
+    had = {d.id: d.raw["gradescope"].get("detail") for d in e.state.documents(course, "assignment", SOURCE)}
+    for d in docs:  # (what its submission's page said stays with it, until it's opened again: `_detailed`)
+        if had.get(d.id):
+            _with_detail(d.raw, had[d.id])
     first = not e.state.has_documents(course, SOURCE)
     e.state.save_documents(course, docs, SOURCE)
     e.state.record_arrivals(course, [(d.kind, d.id, d.raw["unlock_at"]) for d in docs], first=first)

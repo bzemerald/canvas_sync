@@ -11,16 +11,24 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from canvas_sync import Engine, content, gradescope, server
+from canvas_sync import Engine, content, documents, gradescope, server
 from canvas_sync.catalog import catalog
 from canvas_sync.api import Auth, CanvasClient
 from canvas_sync.config import Account, Settings, set_gradescope_courses
 from canvas_sync.models import Course
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
 from fake_gradescope import (COURSE, GRADESCOPE, GS, STAFF_PAGE, TII, TOOL, FakeGradescope, box, home_page, row, score, student_page,
-                             text, times)
+                             submission_page, text, times)
 
 SSO = Auth(cookies={"canvas_session": "s"})
+
+
+LAB_1 = f"/courses/{COURSE}/assignments/11/submissions/111"
+QUESTIONS = [
+    {"id": 1, "n": "1", "title": "Q1", "weight": "2.0", "score": "2.0", "items": [("2.0", "All correct", True), ("0.0", "No attempt", False)]},
+    {"id": 2, "n": "2.1", "title": "2(a)", "weight": "3.0", "score": "2.0", "negative": True,
+     "items": [("0.5", "Units <missing>", True), ("3.0", "Blank", False)], "evaluations": [("-0.5", "Leaving symbol in"), ("0.0", None)]},
+]
 
 
 @pytest.fixture
@@ -238,7 +246,7 @@ def test_work_on_both_is_one_assignment(root: Path, fake: FakeCanvas, gs: FakeGr
                 "submission_types": ["online_text_entry"], "submission": sub, "description": "", **more}
 
     fake.tabs = [GRADESCOPE]
-    fake.assignments = [canvas(31, "Lab 1", 8), canvas(32, "MT1", points=80), canvas(33, "Lab 2"), canvas(34, "Worksheet 1", 3),
+    fake.assignments = [canvas(31, "Lab 1", 8, description="<p>Write it up.</p>"), canvas(32, "MT1", points=80), canvas(33, "Lab 2"), canvas(34, "Worksheet 1", 3),
                         canvas(35, "Quiz 1"), canvas(36, "Quiz 01")]
     pull(root, fake)
     due = times("2026-08-27 11:47:00 -0700", "2026-09-22 18:17:00 -0700")
@@ -273,6 +281,19 @@ def test_work_on_both_is_one_assignment(root: Path, fake: FakeCanvas, gs: FakeGr
         named = [x["name"] for x in catalog(e) if x.get("kind") == "assignment"]
         assert named.count("Lab 1") == 1 and "Midterm 1" not in named and named.count("Quiz 1") == 2
         assert course.item("assignment", "31")["due_at"] == "2026-09-23T01:17:00Z"
+
+    # Opened (as Canvas's): what Canvas wrote, then how it was graded on Gradescope, and when it was handed in.
+    async def open_lab_1(client, transport, e):
+        async with gradescope.Visit(transport, 0) as visit:
+            assert gradescope.wants_detail(e, 1, "31") and not gradescope.wants_detail(e, 1, "34")
+            return await gradescope.fetch_detail(e, client, visit, 1, "31")
+
+    gs.submissions[f"/courses/{COURSE}/assignments/11/submissions/111"] = submission_page("4.0", QUESTIONS, total="5.0")
+    assert run(fake, gs, open_lab_1, root=root) is True
+    with Engine(root) as e:
+        it = content.CourseContent.of(e, 1).item("assignment", "31")
+        assert it["html"].startswith("<p>Write it up.</p><p><strong>Gradescope</strong> 4 / 5</p>")
+        assert (it["score"], it["points"], it["submitted_at"], it["late"]) == (8, 10, "2026-09-23T00:00:00Z", True)
     # Canvas's gone (the course took it down): Gradescope's is itself again.
     fake.assignments = [a for a in fake.assignments if a["id"] != 32]
     pull(root, fake)
@@ -344,8 +365,9 @@ def test_when_gradescope_objects_it_is_left_alone(synced: Path, fake: FakeCanvas
     assert sync(synced, fake, gs) is None and gs.asked == ["sign-in", f"/courses/{COURSE}", "/", "/courses/501"]
 
 
-def test_settings_turn_it_on_and_off(synced: Path, fake: FakeCanvas, gs: FakeGradescope, tmp_path: Path, monkeypatch):
-    """Through the app: turned on, a sync reads Gradescope; turned off, what came from it goes."""
+@pytest.fixture
+def app(synced: Path, fake: FakeCanvas, gs: FakeGradescope, tmp_path: Path, monkeypatch) -> TestClient:
+    """The app's API over the two courses, signed in to Canvas with SSO; Gradescope not turned on."""
     real = httpx.AsyncClient
     fake.valid_sessions = {"s"}
 
@@ -359,9 +381,12 @@ def test_settings_turn_it_on_and_off(synced: Path, fake: FakeCanvas, gs: FakeGra
     monkeypatch.setattr(Account, "token", lambda self: SSO.secret())
     monkeypatch.setattr(Account, "set_auth", lambda self, auth: None)
     monkeypatch.setattr(gradescope, "GAP", 0)
-    account = Account(BASE, synced, "Test")
-    app = server.create_app(account, "s", prefs_path=tmp_path / "prefs.toml")
-    with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
+    return TestClient(server.create_app(Account(BASE, synced, "Test"), "s", prefs_path=tmp_path / "prefs.toml"), headers={"Authorization": "Bearer s"})
+
+
+def test_settings_turn_it_on_and_off(synced: Path, app: TestClient, gs: FakeGradescope):
+    """Through the app: turned on, a sync reads Gradescope; turned off, what came from it goes."""
+    with app as api:
         info = api.get("/api/gradescope").json()
         assert (info["on"], info["can"], info["ok_at"], info["courses"]) == (False, True, None, [])
         assert api.put("/api/gradescope", json={"on": True}).json()["on"] is True
@@ -401,3 +426,56 @@ def test_settings_turn_it_on_and_off(synced: Path, fake: FakeCanvas, gs: FakeGra
     with Engine(synced) as e:
         assert e.state.documents(source="gradescope") == [] and e.state.gradescope_courses() == []
         assert e.settings.gradescope_courses == {1: COURSE, 2: 501}  # (which is which stays)
+
+
+def test_a_submissions_page_says_how_it_was_graded():
+    detail = gradescope.submission_detail(submission_page("4.0", QUESTIONS, "11 Hours, 1 Minute Late", "5.0"))
+    assert detail == {"submitted_at": "2026-09-23T00:00:00Z", "lateness": "11 Hours, 1 Minute Late", "score": 4.0, "out_of": 5.0, "questions": [
+        {"n": "1", "title": "Q1", "score": 2.0, "out_of": 2.0, "marks": [[2.0, "All correct"]]},  # (what was applied; given, where the question counts up)
+        {"n": "2.1", "title": "2(a)", "score": 2.0, "out_of": 3.0, "marks": [[-0.5, "Units <missing>"], [-0.5, "Leaving symbol in"]]},  # (taken, where it counts down)
+    ]}
+    assert documents.graded(detail) == (
+        "<p><strong>Gradescope</strong> 4 / 5 · 11 Hours, 1 Minute Late</p>"
+        "<p><strong>1 · Q1</strong> 2 / 2</p><ul><li>+2 All correct</li></ul>"
+        "<p><strong>2.1 · 2(a)</strong> 2 / 3</p><ul><li>−0.5 Units &lt;missing&gt;</li><li>−0.5 Leaving symbol in</li></ul>")
+    # Handed in, not graded yet (or the grades aren't shown): when, and nothing more.
+    waiting = gradescope.submission_detail(submission_page(None, QUESTIONS))
+    assert (waiting["submitted_at"], waiting["score"], [q["score"] for q in waiting["questions"]]) == ("2026-09-23T00:00:00Z", None, [None, None])
+    assert documents.graded(waiting) == ""
+    assert gradescope.submission_detail("<p>Some other page</p>") is None
+
+
+def test_opening_an_assignment_reads_its_submissions_page(synced: Path, app: TestClient, gs: FakeGradescope):
+    gs.submissions[LAB_1] = submission_page("4.0", QUESTIONS, total="5.0")
+    with app as api:
+        api.put("/api/gradescope", json={"on": True})
+        wait_for_sync(api)
+        gs.asked.clear()
+        # Opened: its page is asked for, that one page (the app is still signed in), and it's shown graded question by question.
+        it = api.get("/api/courses/1/items/assignment/gs-11").json()
+        assert gs.asked == [LAB_1]
+        assert it["html"].startswith("<p><strong>Gradescope</strong> 4 / 5</p><p><strong>1 · Q1</strong> 2 / 2</p>")
+        assert it["submitted_at"] == "2026-09-23T00:00:00Z"
+        # Not again while it stands as it did, through syncs too; nor for one with nothing of yours handed in.
+        api.get("/api/courses/1/items/assignment/gs-11")
+        api.get("/api/courses/1/items/assignment/gs-12")
+        api.post("/api/sync", json={})
+        wait_for_sync(api)
+        gs.asked.clear()
+        assert api.get("/api/courses/1/items/assignment/gs-11").json()["html"].startswith("<p><strong>Gradescope</strong> 4 / 5</p>")
+        assert gs.asked == [] and [h["title"] for h in api.get("/api/search", params={"q": "symbol"}).json()] == ["Lab 1"]
+        # Its score changed (a regrade): asked again when it's next opened.
+        gs.pages[COURSE] = gs.pages[COURSE].replace("4.0 / 5.0", "5.0 / 5.0")
+        gs.submissions[LAB_1] = submission_page("5.0", QUESTIONS[:1], total="5.0")
+        api.post("/api/sync", json={})
+        wait_for_sync(api)
+        gs.asked.clear()
+        assert "Gradescope</strong> 5 / 5" in api.get("/api/courses/1/items/assignment/gs-11").json()["html"] and gs.asked == [LAB_1]
+        # Gradescope objecting: the assignment opens as it was, and Gradescope is left alone.
+        gs.submissions[f"/courses/{COURSE}/assignments/13/submissions/113"] = submission_page(None, QUESTIONS)
+        gs.refuses = 429
+        assert api.get("/api/courses/1/items/assignment/gs-13").json()["title"] == "Homework 10"
+        assert api.get("/api/gradescope").json()["resting_until"]
+        gs.asked.clear()
+        api.get("/api/courses/1/items/assignment/gs-13")
+        assert gs.asked == []

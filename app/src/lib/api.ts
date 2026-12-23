@@ -422,7 +422,8 @@ export const edItems = (course: number) => api<ItemSummary[]>(`/courses/${course
 /** One in full. Opening it marks it seen. */
 export const item = (course: number, kind: DocKind, id: string, signal?: AbortSignal) => {
   const ask = () => api<Item>(`/courses/${course}/items/${kind}/${encodeURIComponent(id)}`, { signal });
-  return id.startsWith("ed-") ? afar(ask, signal) : ask(); // (one on Ed comes with its replies, fetched)
+  // (One on Ed comes with its replies, fetched; an assignment may come with how it was graded on Gradescope.)
+  return id.startsWith("ed-") || kind === "assignment" ? afar(ask, signal) : ask();
 };
 /** What playing a recording takes (asked each time: the addresses don't last). `videos`: its video,
  * then its second's, if it has one (the screen beside the camera); `captions`: line by line

@@ -18,10 +18,33 @@ DOC_BODY = {"page": "body", "assignment": "description", "announcement": "messag
 
 
 def body(kind: str, raw: dict[str, Any]) -> str:
-    """A document's HTML. A recording's (on Kaltura) is its transcript, a paragraph each."""
+    """A document's HTML. A recording's (on Kaltura) is its transcript, a paragraph each. An
+    assignment that's on Gradescope ends with how it was graded there, once that's been read."""
     if kind == "recording":
         return "".join(f"<p>{escape(text)}</p>" for _, text in raw.get("cues") or [])
-    return raw.get(DOC_BODY.get(kind, ""), "") or ""
+    html = raw.get(DOC_BODY.get(kind, ""), "") or ""
+    detail = (raw.get("gradescope") or {}).get("detail") if kind == "assignment" else None
+    return html + graded(detail) if detail else html
+
+
+def _points(x: float | None) -> str:
+    return "–" if x is None else f"{x:g}"
+
+
+def graded(detail: dict[str, Any]) -> str:
+    """How a submission was graded on Gradescope (gradescope.submission_detail), as HTML: the
+    total there and how late, in its words; then each question, with what was given or taken and
+    what for. In numbers and Gradescope's own words: nothing to translate."""
+    questions = [q for q in detail.get("questions") or [] if q.get("score") is not None]
+    if not questions and detail.get("score") is None and not detail.get("lateness"):
+        return ""
+    total = f" {_points(detail.get('score'))} / {_points(detail.get('out_of'))}" if detail.get("score") is not None else ""
+    out = [f"<p><strong>Gradescope</strong>{total}{' · ' + escape(detail['lateness']) if detail.get('lateness') else ''}</p>"]
+    for q in questions:
+        name = " · ".join(escape(x) for x in dict.fromkeys([q.get("n"), q.get("title")]) if x)
+        marks = "".join(f"<li>{'+' if m[0] > 0 else '−' if m[0] < 0 else ''}{abs(m[0]):g}{' ' + escape(m[1]) if m[1] else ''}</li>" for m in q.get("marks") or [])
+        out.append(f"<p><strong>{name}</strong> {_points(q['score'])} / {_points(q.get('out_of'))}</p>" + (f"<ul>{marks}</ul>" if marks else ""))
+    return "".join(out)
 
 
 def relative_url(url: str | None) -> str | None:
@@ -75,8 +98,12 @@ def _with_gradescope(raw: dict[str, Any], there: dict[str, Any]) -> dict[str, An
         out[when] = raw.get(when) or there.get(when)
     # (Not handed in on Canvas, whatever it says: opened from Canvas if that's how it's reached.)
     out["submission_types"] = [t for t in raw.get("submission_types") or [] if t == "external_tool"]
-    if not _graded(raw):
-        out["submission"] = there.get("submission")
+    mine, theirs = raw.get("submission") or {}, there.get("submission") or {}
+    if _graded(raw):  # (when it was handed in, and whether late, are still Gradescope's to say)
+        out["submission"] = {**mine, "submitted_at": mine.get("submitted_at") or theirs.get("submitted_at"),
+                             "late": mine.get("late") or theirs.get("late")}
+    else:
+        out["submission"] = theirs
         if _graded(there):
             out["points_possible"] = there.get("points_possible")
     out["gradescope"] = {**(there.get("gradescope") or {}), "url": there.get("html_url")}

@@ -4,6 +4,8 @@ up to look like the real ones, only as far as gradescope.py reads them."""
 
 from __future__ import annotations
 
+import html
+import json
 import re
 from urllib.parse import parse_qs
 
@@ -70,6 +72,25 @@ def home_page(student: list[tuple[str, list[str]]], staff: list[tuple[str, list[
                   '<button class="js-createNewCourse tiiBtn actionBar--action" type="button">Create Course</button></div>')
 
 
+def submission_page(score: str | None, questions: list[dict], lateness: str | None = None, total: str = "10.0") -> str:
+    """A submission's page: what its viewer is given. `questions`: {id, n, title, weight, score,
+    negative, items: [(weight, what for, applied)], evaluations: [(points, comment)]}."""
+    props = {
+        "assignment": {"id": 11, "title": "Lab 1", "total_points": total},
+        "assignment_submission": {"id": 111, "created_at": "2026-09-22T17:00:00.000000-07:00", "lateness_in_words": lateness, **({"score": score} if score else {})},
+        "grades_visible": score is not None,
+        "inorder_leaf_question_ids": [q["id"] for q in questions],
+        "questions": [{"id": q["id"], "type": "FreeResponseQuestion", "title": q.get("title", ""), "full_index": q["n"], "weight": q["weight"],
+                       "scoring_type": "negative" if q.get("negative") else "positive"} for q in reversed(questions)],
+        "question_submissions": [{"question_id": q["id"], **({"score": q["score"], "evaluations": [{"points": p, "comments": c} for p, c in q.get("evaluations", [])]}
+                                                             if score else {})} for q in questions],
+        "rubric_items": [{"id": 10 * q["id"] + i, "question_id": q["id"], "weight": w, "description": what, "present": applied, "position": i}
+                         for q in questions for i, (w, what, applied) in enumerate(q.get("items", []))],
+    }
+    return ('<div data-react-class="AssignmentSubmissionViewer" data-react-props="' + html.escape(json.dumps(props)) + '"></div>'
+            '<div data-react-class="SessionTimeoutManager" data-react-props="{}"></div>')
+
+
 STAFF_PAGE = ('<header class="courseHeader"><h1 class="courseHeader--title">MATH 54</h1></header>'
               '<section class="courseDashboard"><div data-react-class="AssignmentsTable" data-react-props="{}"></div></section>')
 
@@ -83,6 +104,7 @@ class FakeGradescope:
         self.lands: str | None = None  # where a launch ends instead of on the course
         self.gradescope_tool = True  # False: the tool's page opens something else
         self.refuses: int | None = None  # the status a course's page is refused with
+        self.submissions: dict[str, str] = {}  # each submission's page, by its path
         self.posts: list[str] = []  # every form sent to Turnitin and Gradescope, by where
         self.asked: list[str] = []  # what was asked of Gradescope: "sign-in", or a course's page
         self.cookies: list[str] = []  # every Cookie header sent to them
@@ -142,6 +164,10 @@ class FakeGradescope:
                 if self.refuses:
                     return httpx.Response(self.refuses, html="<p>Slow down</p>")
                 return httpx.Response(200, html=self.pages[int(m[1])])
+            if path in self.submissions:
+                self.asked.append(path)
+                assert req.headers.get("accept") == "text/html"  # (asked otherwise, it answers with something else)
+                return httpx.Response(self.refuses or 200, html=self.submissions[path])
             if path == "/auth/lti/link":  # (an account to link: a form that asks you something)
                 return httpx.Response(200, html='<form action="/auth/lti/link" method="post"><input name="email"><input name="password"></form>')
         return httpx.Response(404)

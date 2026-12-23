@@ -61,7 +61,9 @@ without the Canvas website or Finder.
     An assignment there that Canvas has too (named as the same work: `on_canvas`) is Canvas's
     wherever documents are read (`documents.together`: Canvas's takes what Gradescope knows;
     the copy is skipped, `canvas_copy`). What reads `state.documents()` to list, count or index
-    goes through `together`.
+    goes through `together`. A submission's own page (each question's score) is read when its
+    assignment is opened (`fetch_detail`, as Ed's replies are), kept with the document through
+    syncs, and shown as the end of the assignment's text (`documents.graded`).
   - `paths.py`: where canvas-sync's own things are in a sync folder (`.canvas`, its config.toml,
     notes), and `under` (whether a path is in a folder).
   - `state.py`: `.canvas/state.db` (SQLite).

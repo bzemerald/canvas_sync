@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from pathlib import Path
@@ -12,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import content, ed, kaltura, notes
+from .. import content, ed, gradescope, kaltura, notes
 from ..api import CanvasError
 from ..backend import Backend, SyncRequest
 from ..config import save_course_place, save_pinned, save_sidebar_order, set_course_icon, set_courses_syncing
@@ -75,6 +76,8 @@ class SidebarRequest(BaseModel):
     terms: list[str] | None = None    # the terms in order (Canvas's names for them)
     courses: list[int] | None = None  # course ids in order
 
+
+DETAIL_WAIT = 20.0  # seconds an assignment waits for its page on Gradescope before it's shown as it was
 
 def routes(b: Backend) -> APIRouter:
     r = APIRouter()
@@ -155,6 +158,14 @@ def routes(b: Backend) -> APIRouter:
         with b.engine() as e:
             if content.on_ed(kind, doc_id) and account.ed_region and (ed_token := account.ed_token()):
                 await ed.fetch_replies(e, ed_token, account.ed_region, course_id, kind, doc_id)
+            # One on Gradescope comes with how it was graded there, question by question (its page, asked for when it's opened).
+            if (kind == "assignment" and account.gradescope and (auth := account.auth()) and auth.cookies is not None
+                    and gradescope.wants_detail(e, course_id, doc_id)):
+                try:
+                    async with b.canvas(auth) as client:
+                        await asyncio.wait_for(gradescope.fetch_detail(e, client, b.gradescope, course_id, doc_id), DETAIL_WAIT)
+                except (asyncio.TimeoutError, httpx.HTTPError, CanvasError):
+                    pass  # (it's shown as it was)
             found = content.CourseContent.of(e, course_id).item(kind, doc_id)
             if found is not None:
                 e.state.mark_seen(course_id, [(kind, doc_id)])
