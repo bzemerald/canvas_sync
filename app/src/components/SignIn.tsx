@@ -56,7 +56,7 @@ export function SignInForm({ another, seed, onProgress, submitLabel, onDone, onC
 }) {
   const [step, setStep] = useState<Step>(seed?.step ?? "folder");
   const [url, setUrl] = useState(seed?.url ?? "");
-  const [how, setHow] = useState<"browser" | "token">(seed?.how ?? "token");
+  const [how, setHow] = useState<"browser" | "token">(seed?.how ?? "browser");
   const [token, setToken] = useState("");
   const [root, setRoot] = useState(seed?.root ?? "~/Canvas");
   useEffect(() => onProgress?.({ step, url, how, root }), [step, url, how, root]);
@@ -164,7 +164,8 @@ export function SignInForm({ another, seed, onProgress, submitLabel, onDone, onC
 
 type How = "browser" | "token";
 
-/** How to sign in: a token pasted, or the school's sign-in page in a window. */
+/** How to sign in: the school's sign-in page in a window (first, and what's chosen to begin
+ * with), or a token pasted. */
 function AuthChoice({ how, setHow, token, setToken, site }: {
   how: How;
   setHow: (h: How) => void;
@@ -176,7 +177,7 @@ function AuthChoice({ how, setHow, token, setToken, site }: {
     <div>
       <span className="mb-1 block font-medium">{t("Sign in with")}</span>
       <div className="flex rounded-md border border-line p-0.5" role="radiogroup">
-        {([["token", t("Access token")], ["browser", t("Sign-in page")]] as const).map(([k, label]) => (
+        {([["browser", t("Sign-in page (SSO)")], ["token", t("Access token")]] as const).map(([k, label]) => (
           <button key={k} type="button" role="radio" aria-checked={how === k} onClick={() => setHow(k)}
             className={`flex-1 rounded px-2 py-1 text-xs ${how === k ? "bg-selected font-medium text-accent" : "text-muted hover:text-fg"}`}>
             {label}
@@ -216,7 +217,7 @@ export function SignInDialog({ account, onDone, onClose }: {
   onDone: (account: AccountInfo) => void;
   onClose: () => void;
 }) {
-  const [how, setHow] = useState<How>(account.auth === "session" ? "browser" : "token");
+  const [how, setHow] = useState<How>("browser");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

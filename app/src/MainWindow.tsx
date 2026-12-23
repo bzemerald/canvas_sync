@@ -10,7 +10,7 @@ import { FileBrowser, canRename, parentOf, type ViewMode } from "./components/Fi
 import { type Finder, FinderContext, FoundHere, type How, actionsFor, rememberCourse, useCatalog } from "./components/Found";
 import { Marked } from "./components/Marked";
 import {
-  CourseDoc, CourseGrades, CourseModules, CourseReader, CourseTabs, NewTab, useOverview,
+  CourseDoc, CourseGrades, CourseModules, CourseReader, CourseTabs, NewTab, SsoSignIn, useOverview,
 } from "./components/CourseView";
 import { CourseOverview, LinksPage, NoteEditor } from "./components/Overview";
 import { DeleteDialog } from "./components/DeleteDialog";
@@ -1085,7 +1085,6 @@ export function MainWindow() {
           onSeen={seenChanged}
           box={box}
           syncing={!!sync?.running}
-          onBrowserSignIn={() => void signInOnPage()}
         />
       );
     }
@@ -1158,6 +1157,7 @@ export function MainWindow() {
   return (
     <ThingsContext.Provider value={things}>
     <FinderContext.Provider value={finder}>
+    <SsoSignIn.Provider value={() => void signInOnPage()}>
     <div className="flex h-screen bg-bg text-fg">
       {/* Put away, the sidebar isn't there: its button, back and forward start the toolbar (below). */}
       {narrow && (
@@ -1494,6 +1494,7 @@ export function MainWindow() {
         />
       )}
     </div>
+    </SsoSignIn.Provider>
     </FinderContext.Provider>
     </ThingsContext.Provider>
   );

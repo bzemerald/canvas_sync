@@ -6,7 +6,7 @@ import {
   AppWindow, BookOpen, ClipboardList,
   Download, Megaphone, Plus, Search, X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
@@ -64,6 +64,10 @@ export function useItemOpener(course: number) {
   };
   return { activate, pending };
 }
+
+/** Signing in on the sign-in page (SSO) in the token's place, as the window does it: for what a
+ * token can't read (a course's recordings), wherever that's said. */
+export const SsoSignIn = createContext<() => void>(() => {});
 
 /** The views of a course with something in them (the rest aren't shown as tabs). Recordings
  * too when they're there but can't be read (`locked_gallery`): the tab says what it takes. */
@@ -617,7 +621,7 @@ export function CourseDoc({ course, kind, id, onSeen }: {
 }
 
 /** A list on the left, the selected item on the right, like a mail client. */
-export function CourseReader({ course, of, selected, onSelect, onSeen, box, syncing, onBrowserSignIn }: {
+export function CourseReader({ course, of, selected, onSelect, onSeen, box, syncing }: {
   course: Course;
   of: DocKind | "ed"; // what it lists
   selected: string | null;
@@ -625,8 +629,8 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
   onSeen: () => void;
   box: SearchBox; // the list shows what matches, best first (by name, and the text inside)
   syncing: boolean; // a sync is running (an empty list may not stay so)
-  onBrowserSignIn: () => void; // sign in on the sign-in page, in the token's place
 }) {
+  const ssoSignIn = useContext(SsoSignIn);
   // Recordings the sign-in can't read (a token's): the gallery they're in.
   const overview = useOverview(course.id);
   const lockedGallery = of === "recording" ? overview?.locked_gallery ?? null : null;
@@ -708,7 +712,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
     );
   }
   if (lockedGallery !== null && list?.length === 0 && !searching) {
-    return <GalleryLocked course={course.id} tool={lockedGallery} onSignIn={onBrowserSignIn} />;
+    return <GalleryLocked course={course.id} tool={lockedGallery} onSignIn={ssoSignIn} />;
   }
   return (
     <div className="flex min-h-0 flex-1">
@@ -722,8 +726,8 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {lockedGallery !== null && !!list?.length && (
           // (Read before, with a sign-in on the sign-in page: still listed, but nothing new comes and none plays.)
           <li className="mb-2 rounded-md bg-chip px-2.5 py-2 text-xs leading-relaxed text-muted">
-            {t("With an access token, new recordings aren't synced and videos can't be played.")}{" "}
-            <button onClick={onBrowserSignIn} className="text-accent hover:underline">{t("Open the sign-in page…")}</button>
+            {t("To get new recordings and play videos:")}{" "}
+            <button onClick={ssoSignIn} className="text-accent hover:underline">{t("Sign in with SSO…")}</button>
           </li>
         )}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
@@ -753,20 +757,17 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
 }
 
 /** In place of a course's recordings when the sign-in is a token: its menu has a Media Gallery,
- * which only a sign-in on the sign-in page opens. Signing in that way (a sync then reads them),
- * or the gallery itself, in the browser. */
+ * which only a sign-in on the sign-in page (SSO) opens. It says only what to do: sign in that way
+ * (a sync then reads them), or see them in the browser, in the gallery itself. */
 function GalleryLocked({ course, tool, onSignIn }: { course: number; tool: number; onSignIn: () => void }) {
   const { launch, pending } = useLaunch(course);
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 pb-10 text-center">
       <span className="flex size-12 items-center justify-center rounded-full bg-chip text-muted"><Lock className="size-5" /></span>
-      <h2 className="text-base font-medium">{t("Recordings can't be read with an access token")}</h2>
-      <p className="max-w-md text-sm leading-relaxed text-muted">
-        {t("This course has a Media Gallery, where lecture recordings usually are. It only opens for someone signed in on your school's sign-in page: sign in that way, and the recordings and their transcripts are synced here.")}
-      </p>
+      <h2 className="text-base font-medium">{t("Sign in with SSO to see this course's recordings")}</h2>
       <div className="mt-1 flex flex-wrap justify-center gap-2">
-        <Button primary onClick={onSignIn}>{t("Open the sign-in page…")}</Button>
-        <Button disabled={pending === "gallery"} onClick={() => launch("gallery", { tool_id: tool })}>{t("Open Media Gallery in your browser")}</Button>
+        <Button primary onClick={onSignIn}>{t("Sign in with SSO…")}</Button>
+        <Button disabled={pending === "gallery"} onClick={() => launch("gallery", { tool_id: tool })}>{t("Open in your browser")}</Button>
       </div>
     </div>
   );
@@ -1104,6 +1105,9 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   const asked = useRef(0);
   const request = useRef<AbortController | null>(null); // (it can take long: let go of when it's left)
   const cues = it.cues ?? [];
+  // A token's sign-in doesn't get the video: what's said in its place is how to (not Try again).
+  const locked = useOverview(course)?.locked_gallery != null;
+  const ssoSignIn = useContext(SsoSignIn);
 
   const ask = () => {
     const mine = ++asked.current;
@@ -1262,8 +1266,9 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
       <div ref={top} data-covers className="sticky top-0 z-10 -mx-2 bg-bg px-2 pb-2 pt-1">
         {failed ? (
           <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
-            <span>{t("The video can't be played right now.")}</span>
-            <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
+            <span>{locked ? t("Sign in with SSO to play this video.") : t("The video can't be played right now.")}</span>
+            {locked ? <button onClick={ssoSignIn} className="text-accent hover:underline">{t("Sign in with SSO…")}</button>
+              : <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>}
           </div>
         ) : media ? (
           <Player videos={media.videos} captions={media.captions} previews={media.previews} slices={media.slices}
