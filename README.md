@@ -43,15 +43,18 @@
 3. **Sign in to Canvas.** The app asks for three things:
    - **Your school's Canvas address**, the one in your browser when you use Canvas
      (e.g. `bcourses.berkeley.edu`).
-   - **An access token**, which lets the app read Canvas as you. In Canvas, click **Account →
-     Settings**, scroll to *Approved Integrations*, click **+ New Access Token**, set
-     *Purpose* to `Canvas Sync`, and copy the long code it shows (it's only shown once) into the
-     app. After its expiration date, you'll need to make a new token.
+   - **How to sign in.** The first way is your school's sign-in page (SSO), in a window of the
+     app. The other is an access token: in Canvas, click **Account → Settings**, scroll to
+     *Approved Integrations*, click **+ New Access Token**, and copy the long code it shows (it's
+     only shown once) into the app. After its expiration date, you'll need to make a new token.
    - **A folder** for your course files, e.g. a new folder called `Canvas` in your home folder.
 4. If your Mac asks whether Canvas Sync may use your keychain, click **Always Allow**. That's
-   where it keeps the token.
+   where it keeps the sign-in.
 5. *(Optional)* Ed Discussion: turn on **Enable Ed Discussion** in Settings. It signs in through Canvas (a course with Ed Discussion in its menu); nothing to type.
-6. *(Optional)* AI assistants: the last steps of setting up (or Settings → AI assistants, any time) give you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
+6. *(Optional)* Gradescope: turn on **Enable Gradescope** in Settings, and each course's assignments there show up in the course with what they got. It's off until you turn it on because Gradescope's terms don't allow apps to read it; the app asks no more than you would (a page at a time, and it leaves Gradescope alone for hours if it objects).
+7. *(Optional)* AI assistants: the last steps of setting up (or Settings → AI assistants, any time) give you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
+
+A course with a Media Gallery (Kaltura) has a Recordings tab: lectures play in the app beside their transcripts, and what's said in them is found by search.
 
 The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app starts and every hour (both can be changed in Settings).
 
@@ -76,6 +79,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 | `index` | update the search index (runs after every `pull`) |
 | `open [COURSE]` | open in Finder |
 | `serve [--port N]` | the local API the desktop app uses |
+| `gradescope [COURSE…] [--json]` | each course's assignments on Gradescope and what they got, read on the spot (only with Gradescope turned on in the app) |
 | `mcp` | your courses for an AI assistant, over MCP (see below) |
 | `addon APP [--to FOLDER] [--platform P]` | the file to install in an AI app to use `mcp`: `claude` (an extension, .mcpb) or `chatgpt` (a plugin, .zip) |
 
@@ -163,7 +167,7 @@ cd app && npm install        # and Rust, from https://rustup.rs
 npm run tauri dev            # the app starts .venv/bin/canvas serve itself
 ```
 
-The first launch asks for your Canvas address, an access token and the sync folder. The app then syncs on launch and every hour (you can change both in Settings). See [app/README.md](app/README.md) for how the shell and backend fit together.
+The first launch asks for your Canvas address, how to sign in (your school's sign-in page, or an access token) and the sync folder. The app then syncs on launch and every hour (you can change both in Settings). See [app/README.md](app/README.md) for how the shell and backend fit together.
 
 To build the app as a standalone, in `app/`:
 
@@ -189,7 +193,7 @@ again after a rebuild.
     index.db                        ← the search index
     originals/                      ← pristine copies (APFS clones: ~no extra space)
 ~/.config/canvas-sync/
-  config.toml                       ← which Canvas, which sync folder; your Ed region
+  config.toml                       ← which Canvas, which sync folder, whose account; Ed and Gradescope on or off
   app.toml                          ← the app's preferences, the default tabs and overview
 ```
 

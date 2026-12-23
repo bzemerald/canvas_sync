@@ -138,7 +138,7 @@ without the Canvas website or Finder.
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/Settings.tsx`: Settings, one page read as a form: what a setting is called on the
     left, what changes it beside it with its choices in sight (no dropdown or dialog for a few
-    choices: `Controls.tsx` has the switch, the segmented choice, the slider); parts under headings
+    choices: `Controls.tsx` has the switch, the segmented choice); parts under headings
     with a line between, and a bar that stays at the top to go to each. A dialog is for what's
     confirmed or done in steps.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
@@ -172,7 +172,8 @@ without the Canvas website or Finder.
     the accent); `src/index.css` makes every other color from those, the same way in each (and again
     wherever the three are set on an element: `data-scheme`, a scheme's sample in Settings).
     `src/lib/appearance.ts`: light or dark (or as the system is) and the scheme, put on `<html>` as a
-    window loads (`data-mode`, the three), kept in app.toml, told to the other windows when changed.
+    window loads (`data-mode`, the three), kept in app.toml, told to the other windows when changed
+    (`public/appearance.js` puts on what was last chosen before the first paint).
     `schemes.test.ts`: every scheme reads (contrast), with index.css's own numbers.
   - `src/components/BrandIcon.tsx`: the mark of another site or app (Canvas, Ed, Gradescope, Claude, ChatGPT),
     before its name in Settings.
@@ -237,9 +238,9 @@ without the Canvas website or Finder.
   own color. A new token is made from the three (`--base`, `--ink`, `--accent`), not given a value.
 - **Things and places** (the model everything is built on):
   - A *thing* is `{type, ...}`: course, folder, file, doc (announcement / assignment / page; post,
-    on Ed; Ed's ids are `ed-<id>`), module, tool, link, search (a smart folder is a search pinned),
+    on Ed; recording, on Kaltura; Ed's ids are `ed-<id>`, Gradescope's `gs-<id>`), module, tool, link, search (a smart folder is a search pinned),
     note, view (one of a course's views: overview, modules, announcements, ed (what it has on
-    Ed), assignments, grades, files, syllabus, pages, tools = Tools and links, canvas). Same
+    Ed), assignments, grades, files, syllabus, pages, recordings, tools = Tools and links, canvas). Same
     fields in config.toml, the API and the app.
   - `post` is a kind, a thread on Ed that isn't an announcement. The `ed` view is where things are
     from (`on_ed` in content.py, `fromEd` in the app: an announcement or post whose id starts `ed-`), not a kind: what's new
@@ -291,8 +292,8 @@ without the Canvas website or Finder.
   - `~/.config/canvas-sync/app.toml`: app prefs (language, `appearance` and `color_scheme`, auto
     sync, the default `tabs` and `overview`: views of no course). Tests must never touch the real
     one (conftest.py points `CANVAS_SYNC_HOME` elsewhere).
-  - The Canvas token is in the keychain; so is the sign-in to Ed (`edstem-session:<region>`), its region and your name
-    there in `~/.config/canvas-sync/config.toml`.
+  - The Canvas token is in the keychain; so is the sign-in to Ed (`edstem-session:<region>`), its region
+    in `~/.config/canvas-sync/config.toml` (with whose Canvas account it is: `user_id`).
 
 ## Checking the app's UI
 
