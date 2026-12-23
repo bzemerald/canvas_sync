@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import content, notes
 from .courses import code_keys, course_label, normalized
-from .documents import canvas_copy
+from .documents import canvas_copy, together
 from .search import DEFAULT_ABBREVIATIONS
 from .things import DOC_KINDS, VIEWS, Entry, Thing, course_thing, view
 from .urls import course_url, document_url, file_url, module_url, view_url
@@ -45,7 +45,7 @@ def catalog(e: Engine) -> list[dict[str, Any]]:
 
     # Courses, and the views each has something in.
     has: dict[int, set[str]] = {c.id: {"overview", "files", "tools", "canvas"} for c in courses}
-    documents, modules = e.state.documents(), e.state.module_names()
+    documents, modules = together(e.state.documents()), e.state.module_names()
     for d in documents:
         if d.course_id in has:
             has[d.course_id].add({"announcement": "announcements", "assignment": "assignments", "page": "pages",

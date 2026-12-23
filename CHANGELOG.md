@@ -99,7 +99,9 @@ new version.
   no more than you would ask: one sign-in a sync, a page at a time, and it's left alone for hours
   if it objects. Read-only. `canvas gradescope` (the command line) shows the same, read on the spot.
   A course whose menu doesn't open Gradescope can be read too: Settings lists your courses on
-  Gradescope, and you select which course of yours each is.
+  Gradescope, and you select which course of yours each is. Work that's on Gradescope with its
+  grade on Canvas under the same name (or nearly: "Midterm 1" and "MT1") is one assignment:
+  Canvas's, with Gradescope's due date and whether it's handed in, and Canvas's grade once it has one.
 
 ## 0.4.0 — 2026-11-15
 

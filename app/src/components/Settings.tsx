@@ -397,7 +397,7 @@ function GradescopeSection({ syncing }: { syncing: boolean }) {
           <>
             {t("Each course's assignments on Gradescope show up in the course, with what they got and when they're due. Gradescope is opened through Canvas, as you open it from a course's menu. Read-only: nothing is handed in or changed.")}
             <span className="mt-1 block">
-              {t("Gradescope's terms don't allow apps to read it, so turning this on is your call. Canvas Sync asks no more of it than you would: it signs in once a sync, reads one page at a time, and stops for hours if Gradescope objects.")}
+              {t("Gradescope's terms don't allow apps to read it, so turning this on is your call. Canvas Sync asks no more of it than you would: it stays signed in, reads one page at a time, and stops for hours if Gradescope objects.")}
             </span>
             {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
               : state.on && <span className="mt-1 block text-fg-soft">{syncing ? t("Syncing…") : state.ok_at ? t("Last read {when}", { when: shortDate(state.ok_at) }) : t("The next sync reads it.")}</span>}

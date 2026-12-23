@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from canvas_sync import Engine, content, gradescope, server
+from canvas_sync.catalog import catalog
 from canvas_sync.api import Auth, CanvasClient
 from canvas_sync.config import Account, Settings, set_gradescope_courses
 from canvas_sync.models import Course
@@ -226,6 +227,58 @@ def test_a_course_is_one_you_chose_there(synced: Path, fake: FakeCanvas, gs: Fak
     with Engine(synced) as e:
         e.state.save_tabs(1, [])
     assert sync(synced, fake, gs) == gradescope.NO_DOOR
+
+
+def test_work_on_both_is_one_assignment(root: Path, fake: FakeCanvas, gs: FakeGradescope):
+    """A course puts the work on Gradescope and its grade on Canvas, under the same name or nearly:
+    it's one assignment, Canvas's, with what Gradescope knows."""
+    def canvas(i: int, name: str, score: float | None = None, points: float = 10, **more) -> dict:
+        sub = {"workflow_state": "graded", "score": score, "grade": str(score)} if score is not None else {"workflow_state": "unsubmitted"}
+        return {"id": i, "name": name, "html_url": f"{BASE}/courses/1/assignments/{i}", "points_possible": points, "due_at": None,
+                "submission_types": ["online_text_entry"], "submission": sub, "description": "", **more}
+
+    fake.tabs = [GRADESCOPE]
+    fake.assignments = [canvas(31, "Lab 1", 8), canvas(32, "MT1", points=80), canvas(33, "Lab 2"), canvas(34, "Worksheet 1", 3),
+                        canvas(35, "Quiz 1"), canvas(36, "Quiz 01")]
+    pull(root, fake)
+    due = times("2026-08-27 11:47:00 -0700", "2026-09-22 18:17:00 -0700")
+    gs.pages[COURSE] = student_page([
+        row("Lab 1", score("4.0", "5.0", late=True), 11, 111, due),      # graded on both: Canvas's grade is the one, scaled as the course has it
+        row("Midterm 1", score("55.0", "80.0"), 12, 112),                # by another name; Canvas has no grade yet: Gradescope's
+        row("Lab 2", text("Submitted"), 13, 113, due),                   # handed in, which only Gradescope knows
+        row("Final", score("104.0", "120.0"), 14, 114),                  # only on Gradescope
+        row("Quiz 1", score("9.0", "10.0"), 15, 115),                    # Canvas has two it could be: left apart
+        row("Lab 2 Self-grading", text("No Submission"), 16),            # (not Lab 2)
+    ])
+    assert sync(root, fake, gs) is None
+    with Engine(root) as e:
+        e.reindex()
+        course = content.CourseContent.of(e, 1)
+        listed = {a["title"]: a for a in course.items("assignment")}
+        assert sorted(a["title"] for a in course.items("assignment")) == [
+            "Final", "Lab 1", "Lab 2", "Lab 2 Self-grading", "MT1", "Quiz 01", "Quiz 1", "Quiz 1", "Worksheet 1"]
+        lab1, mt1, lab2 = listed["Lab 1"], listed["MT1"], listed["Lab 2"]
+        assert (lab1["id"], lab1["status"], lab1["score"], lab1["points"], lab1["due_at"]) == ("31", "graded", 8, 10, "2026-09-23T01:17:00Z")
+        assert (mt1["id"], mt1["status"], mt1["score"], mt1["points"]) == ("32", "graded", 55.0, 80.0)
+        assert (lab2["id"], lab2["status"], lab2["due_at"]) == ("33", "submitted", "2026-09-23T01:17:00Z")
+        # Canvas's own, with where it is on Gradescope; not handed in on Canvas, whatever Canvas says.
+        assert lab1["url"] == "/courses/1/assignments/31" and lab1["gradescope"] == {"url": f"{GS}/courses/{COURSE}/assignments/11/submissions/111"}
+        assert "source" not in lab1 and lab1["submission_types"] == []
+        assert "gradescope" not in listed["Worksheet 1"] and listed["Worksheet 1"]["submission_types"] == ["online_text_entry"]
+        assert (listed["Final"]["id"], listed["Final"]["source"]) == ("gs-14", "gradescope")
+        # Once everywhere: the page's count, Grades, search, what search goes to by name.
+        assert course.overview()["counts"]["assignments"] == 9
+        assert sorted(a["title"] for a in course.grades()["assignments"]).count("Lab 1") == 1
+        assert [(h.title, h.source) for h in e.search("Lab 1")][:1] == [("Lab 1", "canvas")] and [h.title for h in e.search("Midterm")] == ["MT1"]
+        named = [x["name"] for x in catalog(e) if x.get("kind") == "assignment"]
+        assert named.count("Lab 1") == 1 and "Midterm 1" not in named and named.count("Quiz 1") == 2
+        assert course.item("assignment", "31")["due_at"] == "2026-09-23T01:17:00Z"
+    # Canvas's gone (the course took it down): Gradescope's is itself again.
+    fake.assignments = [a for a in fake.assignments if a["id"] != 32]
+    pull(root, fake)
+    with Engine(root) as e:
+        listed = {a["title"]: a for a in content.CourseContent.of(e, 1).items("assignment")}
+        assert "MT1" not in listed and listed["Midterm 1"]["id"] == "gs-12"
 
 
 def test_a_sync_asks_no_more_than_a_person_would(synced: Path, fake: FakeCanvas, gs: FakeGradescope, monkeypatch):

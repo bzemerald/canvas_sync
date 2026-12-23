@@ -529,7 +529,7 @@ export const zh: Record<string, string> = {
   "Gradescope refused to answer, so it's left alone until {when}.": "Gradescope 拒绝了请求，{when} 之前不会再去读它。",
   "Read when syncing": "同步时读取",
   "Each course's assignments on Gradescope show up in the course, with what they got and when they're due. Gradescope is opened through Canvas, as you open it from a course's menu. Read-only: nothing is handed in or changed.": "每门课在 Gradescope 上的作业会出现在课程里，带着得分和截止时间。Gradescope 是经 Canvas 打开的，和你从课程菜单点进去一样。只读：不会替你提交或改动任何东西。",
-  "Gradescope's terms don't allow apps to read it, so turning this on is your call. Canvas Sync asks no more of it than you would: it signs in once a sync, reads one page at a time, and stops for hours if Gradescope objects.": "Gradescope 的条款不允许应用读取它，所以开不开由你决定。Canvas Sync 对它的访问不会比你本人更多：每次同步只登录一次，一次读一页，Gradescope 一旦拒绝就停几个小时。",
+  "Gradescope's terms don't allow apps to read it, so turning this on is your call. Canvas Sync asks no more of it than you would: it stays signed in, reads one page at a time, and stops for hours if Gradescope objects.": "Gradescope 的条款不允许应用读取它，所以开不开由你决定。Canvas Sync 对它的访问不会比你本人更多：保持登录不反复登录，一次读一页，Gradescope 一旦拒绝就停几个小时。",
   "Last read {when}": "上次读取 {when}",
   "The next sync reads it.": "下次同步时读取。",
   "None of the courses you sync opens Gradescope from its menu, so there's no way to sign in to it.": "你同步的课程里没有一门能从菜单打开 Gradescope，所以没有办法登录它。",

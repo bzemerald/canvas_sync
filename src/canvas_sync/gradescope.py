@@ -36,6 +36,7 @@ from . import __version__, lti
 from .api import CanvasClient, signed_out
 from .config import set_gradescope_courses
 from .models import Document
+from .search import DEFAULT_ABBREVIATIONS, same_series
 from .times import time_of
 
 if TYPE_CHECKING:
@@ -352,7 +353,8 @@ def document(course: int, there: dict[str, Any], a: dict[str, Any], taken: set[s
         },
         "html_url": str(httpx.URL(there["url"]).join(a["url"])) if a["url"] else there["url"],
         "source": SOURCE,
-        "gradescope": {"course": there["course"], "assignment": a["id"]},
+        # (on_canvas: the Canvas assignment that's the same work, if one is: `on_canvas`, documents.together)
+        "gradescope": {"course": there["course"], "assignment": a["id"], "on_canvas": None},
     }
     return Document(course, "assignment", doc_id, a["title"] or doc_id, a["released"] or "", raw)
 
@@ -382,9 +384,41 @@ def read_courses(e: Engine, courses: list[int] | None = None) -> list[tuple[int,
             if (courses is None or c.id in courses) and e.is_selected(c) and c.id not in e.settings.hidden]
 
 
+def _numbered(title: str) -> tuple[str, int] | None:
+    """What a title is when it's a numbered thing and nothing more: "MT1" is mt 1, "Homework #3"
+    homework 3; not "HW3 Self-grading"."""
+    words = re.findall(r"[^\W\d_]+|\d+", title.casefold())
+    if 2 <= len(words) <= 3 and words[-1].isdigit() and not any(w.isdigit() for w in words[:-1]):
+        return " ".join(words[:-1]), int(words[-1])
+    return None
+
+
+def same_work(a: str, b: str, abbreviations: dict[str, list[str]]) -> bool:
+    """Whether two titles name the same piece of work: the same words, or the same numbered thing
+    as search reads them ("MT1" and "Midterm 1")."""
+    if re.findall(r"[^\W_]+", a.casefold()) == re.findall(r"[^\W_]+", b.casefold()):
+        return True
+    x, y = _numbered(a), _numbered(b)
+    return bool(x and y and x[1] == y[1] and same_series(x[0], y[0], abbreviations))
+
+
+def on_canvas(e: Engine, course: int, titles: list[str]) -> dict[int, str]:
+    """Which of a course's assignments on Gradescope (`titles`, by place in the list) Canvas has
+    too, and as which of its own: named as the same work (`same_work`), one for one. (Courses put
+    work on Gradescope and its grade on Canvas, often scaled, under the same name or nearly.)"""
+    abbreviations = {**DEFAULT_ABBREVIATIONS, **e.settings.abbreviations}
+    canvas = e.state.documents(course, "assignment", "canvas")
+    pairs = [(n, d.id) for n, title in enumerate(titles) for d in canvas if same_work(title, d.title, abbreviations)]
+    once = lambda xs: {x for x in xs if xs.count(x) == 1}  # noqa: E731
+    theirs, ours = once([n for n, _ in pairs]), once([i for _, i in pairs])
+    return {n: i for n, i in pairs if n in theirs and i in ours}
+
+
 def _keep(e: Engine, course: int, there: dict[str, Any], now: datetime) -> None:
     taken: set[str] = set()
     docs = [document(course, there, a, taken, now) for a in there["assignments"]]
+    for n, canvas_id in on_canvas(e, course, [d.title for d in docs]).items():
+        docs[n].raw["gradescope"]["on_canvas"] = canvas_id
     first = not e.state.has_documents(course, SOURCE)
     e.state.save_documents(course, docs, SOURCE)
     e.state.record_arrivals(course, [(d.kind, d.id, d.raw["unlock_at"]) for d in docs], first=first)

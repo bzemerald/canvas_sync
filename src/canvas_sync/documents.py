@@ -1,12 +1,16 @@
 """What a course's documents (announcements, assignments, pages, the syllabus, posts on Ed,
-recordings on Kaltura) are, from what Canvas, Ed and Kaltura say of them (`raw`): where their text is, where they are on the web, and
-which are from Ed."""
+recordings on Kaltura, assignments on Gradescope) are, from what Canvas and the others say of
+them (`raw`): where their text is, where they are on the web, which are from Ed, and which are
+the same thing in two places."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from html import escape
 from typing import Any
 from urllib.parse import urlsplit
+
+from .models import Document
 
 # By kind, where a document's HTML is in what its API gave.
 DOC_BODY = {"page": "body", "assignment": "description", "announcement": "message", "syllabus": "syllabus_body",
@@ -47,8 +51,52 @@ def on_ed(kind: str, doc_id: str) -> bool:
 
 
 def canvas_copy(kind: str, raw: dict[str, Any]) -> bool:
-    """What staff put on Ed that's one of the course's Canvas announcements too, as an announcement
-    or a post: on Ed it's listed as itself; elsewhere, and in search, it's Canvas's. (A student's
-    question with the same title is just that.)"""
+    """What's one of the course's Canvas documents too, so it's listed, counted and found as
+    Canvas's. What staff put on Ed that's a Canvas announcement, as an announcement or a post
+    (on Ed it's listed as itself; a student's question with the same title is just that). And an
+    assignment on Gradescope that Canvas has as well (`together`: Canvas's says what it knows)."""
+    if kind == "assignment":
+        return bool(raw.get("source") and (raw.get("gradescope") or {}).get("on_canvas"))
     ed = raw.get("ed") or {}
     return bool(ed.get("on_canvas")) and (kind == "announcement" or bool(ed.get("staff")))
+
+
+def _graded(raw: dict[str, Any]) -> bool:
+    s = raw.get("submission") or {}
+    return bool(s.get("excused")) or (s.get("workflow_state") == "graded" and (s.get("score") is not None or s.get("grade") is not None))
+
+
+def _with_gradescope(raw: dict[str, Any], there: dict[str, Any]) -> dict[str, Any]:
+    """A Canvas assignment with what Gradescope knows of it: when it's due, where Canvas doesn't
+    say; and where you are with it (it's handed in there), until Canvas has a grade for it, which
+    is then the one that counts (a course may scale Gradescope's)."""
+    out = dict(raw)
+    for when in ("due_at", "unlock_at", "lock_at"):
+        out[when] = raw.get(when) or there.get(when)
+    # (Not handed in on Canvas, whatever it says: opened from Canvas if that's how it's reached.)
+    out["submission_types"] = [t for t in raw.get("submission_types") or [] if t == "external_tool"]
+    if not _graded(raw):
+        out["submission"] = there.get("submission")
+        if _graded(there):
+            out["points_possible"] = there.get("points_possible")
+    out["gradescope"] = {**(there.get("gradescope") or {}), "url": there.get("html_url")}
+    return out
+
+
+def together(docs: list[Document]) -> list[Document]:
+    """Documents as stored, with those that are the same thing in two places put together: an
+    assignment on Canvas takes what its copy on Gradescope knows (the copy says which it is:
+    gradescope.sync). The copy stays, as one (`canvas_copy`); unless Canvas's is gone, and then
+    it's itself again."""
+    there = {(d.course_id, d.raw["gradescope"]["on_canvas"]): d for d in docs if canvas_copy("assignment", d.raw) and d.kind == "assignment"}
+    if not there:
+        return docs
+    canvas = {(d.course_id, d.id) for d in docs if d.kind == "assignment" and not d.raw.get("source")}
+    out = []
+    for d in docs:
+        if d.kind == "assignment" and not d.raw.get("source") and (d.course_id, d.id) in there:
+            d = replace(d, raw=_with_gradescope(d.raw, there[(d.course_id, d.id)].raw))
+        elif d.kind == "assignment" and canvas_copy("assignment", d.raw) and (d.course_id, d.raw["gradescope"]["on_canvas"]) not in canvas:
+            d = replace(d, raw={**d.raw, "gradescope": {**d.raw["gradescope"], "on_canvas": None}})
+        out.append(d)
+    return out

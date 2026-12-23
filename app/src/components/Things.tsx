@@ -133,6 +133,9 @@ export function onTheWeb(url: string): string {
   return /(^|\.)edstem\.org$/.test(host) ? t("Open in Ed") : t("Open in your browser");
 }
 
+/** Where an item is from besides Canvas, for its tag: an assignment of Canvas's that's on Gradescope too says Gradescope. */
+export const fromWhere = (it: { source?: string; gradescope?: unknown }) => it.source ?? (it.gradescope ? "gradescope" : undefined);
+
 /** Where a document came from, when not Canvas: a small tag beside its title. */
 export function SourceTag({ source }: { source?: string }) {
   if (source !== "ed" && source !== "gradescope") return null;

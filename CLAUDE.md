@@ -58,6 +58,10 @@ without the Canvas website or Finder.
     asks Gradescope something goes through `Visit` (the app keeps one, signed in from sync to
     sync: `Backend.gradescope`). Which course each is there: `[gradescope.courses]`, found by
     opening the course's tool, or chosen in Settings from your courses there (state.db).
+    An assignment there that Canvas has too (named as the same work: `on_canvas`) is Canvas's
+    wherever documents are read (`documents.together`: Canvas's takes what Gradescope knows;
+    the copy is skipped, `canvas_copy`). What reads `state.documents()` to list, count or index
+    goes through `together`.
   - `paths.py`: where canvas-sync's own things are in a sync folder (`.canvas`, its config.toml,
     notes), and `under` (whether a path is in a folder).
   - `state.py`: `.canvas/state.db` (SQLite).

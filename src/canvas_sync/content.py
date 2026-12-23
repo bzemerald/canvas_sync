@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from .discover import file_refs
 from .layout import Layout, sanitize
 from .courses import course_label, term_label
-from .documents import body, canvas_copy, on_ed, relative_url
+from .documents import body, canvas_copy, on_ed, relative_url, together
 from .kaltura import poster
 from .state import NEWS_KINDS, FileRecord, State
 from .text import html_to_text
@@ -121,8 +121,8 @@ def submission(assignment: dict[str, Any]) -> dict[str, Any]:
         status = "submitted"
     elif s.get("missing"):
         status = "missing"
-    elif set(assignment.get("submission_types") or []) & NATIVE_SUBMISSIONS or assignment.get("source") == "gradescope":
-        status = "unsubmitted"  # (whoever takes it in would know: Canvas, or Gradescope of its own)
+    elif set(assignment.get("submission_types") or []) & NATIVE_SUBMISSIONS or "gradescope" in assignment:
+        status = "unsubmitted"  # (whoever takes it in would know: Canvas, or Gradescope for what's handed in there)
     else:
         status = None
     return {
@@ -159,6 +159,8 @@ def _summary(course_id: int, kind: str, doc_id: str, title: str, raw: dict[str, 
             "submission_types": raw.get("submission_types") or [],
             **submission(raw),
         }
+        if raw.get("gradescope") and not raw.get("source"):  # Canvas's, and on Gradescope too (documents.together)
+            out["gradescope"] = {"url": raw["gradescope"]["url"]}
         if "external_tool" in out["submission_types"]:  # handed in on Gradescope etc.: open it there
             tag = raw.get("external_tool_tag_attributes") or {}
             out["tool"] = {"assignment_id": int(doc_id), "name": tool_name(tag.get("url"))}
@@ -174,7 +176,7 @@ def _still_new(kind: str, raw: dict[str, Any]) -> bool:
     if kind in ("announcement", "post"):  # read on Canvas (or Ed); or a copy of a Canvas announcement
         return raw.get("read_state") != "read" and not canvas_copy(kind, raw)
     if kind == "assignment":
-        return submission(raw)["status"] not in HANDED_IN
+        return submission(raw)["status"] not in HANDED_IN and not canvas_copy(kind, raw)
     return True
 
 
@@ -228,7 +230,7 @@ class CourseContent:
 
     @cached_property
     def docs(self) -> list[Doc]:
-        return [(d.kind, d.id, d.title, d.raw) for d in self.state.documents(self.id)]
+        return [(d.kind, d.id, d.title, d.raw) for d in together(self.state.documents(self.id))]
 
     def docs_of(self, kind: str) -> list[Doc]:
         return [d for d in self.docs if d[0] == kind]
@@ -298,16 +300,16 @@ class CourseContent:
 
     def item(self, kind: str, doc_id: str) -> dict[str, Any] | None:
         """One item in full: its summary, its HTML, and the local copies of files it refers to."""
-        d = self.state.document(self.id, kind, doc_id)
-        if d is None:
+        found = next((d for d in self.docs if d[0] == kind and d[1] == doc_id), None)
+        if found is None:
             return None
-        raw = d.raw
+        _, _, title, raw = found
         html = body(kind, raw)
         attached = [a for a in raw.get("attachments") or [] if a.get("id")]
         refs = list(dict.fromkeys([*file_refs(html, self.id), *(a["id"] for a in attached)]))
         local = _local_files(self.state, self.root, refs)
         thread = (raw.get("ed") or {}).get("thread")
-        return _summary(self.id, d.kind, d.id, d.title, raw, self._is_new(kind, d.id, raw)) | {
+        return _summary(self.id, kind, doc_id, title, raw, self._is_new(kind, doc_id, raw)) | {
             "replies": thread["replies"] if thread else None,  # (on Ed: its answers and comments, once fetched)
             "cues": raw.get("cues"),  # (a recording's transcript: [seconds in, what's said])
             "html": html,
@@ -327,7 +329,8 @@ class CourseContent:
         count = {k: sum(d[0] == k and not canvas_copy(k, d[3]) for d in docs) for k in KINDS}
         syllabus = next((raw for k, _, _, raw in docs if k == "syllabus"), None)
 
-        assignments = [_summary(self.id, k, i, t, raw, i in new["assignment"]) for k, i, t, raw in docs if k == "assignment"]
+        assignments = [_summary(self.id, k, i, t, raw, i in new["assignment"]) for k, i, t, raw in docs
+                       if k == "assignment" and not canvas_copy(k, raw)]
         upcoming = sorted(
             (a for a in assignments if (due := time_of(a["due_at"])) and now - timedelta(hours=12) <= due <= now + timedelta(days=21)),
             key=lambda a: a["due_at"],
@@ -381,7 +384,7 @@ class CourseContent:
     def grades(self) -> dict[str, Any]:
         """Your total as Canvas computes it, and each assignment's grade, latest due first."""
         new = self.news["assignment"]
-        out = [_summary(self.id, k, i, t, raw, i in new) for k, i, t, raw in self.docs_of("assignment")
+        out = [_summary(self.id, k, i, t, raw, i in new) for k, i, t, raw in self.docs_of("assignment") if not canvas_copy(k, raw)
                if raw.get("grading_type") != "not_graded"]
         dated = sorted((a for a in out if a["due_at"]), key=lambda a: a["due_at"], reverse=True)
         return {"total": _total(self.state, self.id), "assignments": dated + [a for a in out if not a["due_at"]]}

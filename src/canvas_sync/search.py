@@ -25,7 +25,7 @@ from rapidfuzz.distance import DamerauLevenshtein
 
 from .config import Settings
 from .courses import code_keys, course_label, normalized
-from .documents import body, canvas_copy
+from .documents import body, canvas_copy, together
 from .layout import Layout
 from .models import Course
 from .state import State
@@ -458,7 +458,7 @@ class Index:
                 content_stamp=f"{st.st_size}:{st.st_mtime_ns}{READ_AGAIN.get(local.suffix.lower(), '')}" if st else "",
                 body=(lambda p=local: extract(p)) if st else (lambda: ""),
             )
-        for d in state.documents():
+        for d in together(state.documents()):
             raw, cid, kind = d.raw, d.course_id, d.kind
             html = body(kind, raw)
             ed = raw.get("ed") or {}

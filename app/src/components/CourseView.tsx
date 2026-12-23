@@ -32,7 +32,7 @@ import { formatSize } from "./FileBrowser";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
-import { SourceTag, ThingIcon, onTheWeb, opensHint, pinItem, sections, thingName, useThing, useThings } from "./Things";
+import { SourceTag, ThingIcon, fromWhere, onTheWeb, opensHint, pinItem, sections, thingName, useThing, useThings } from "./Things";
 import { locale, t, tn } from "../lib/i18n";
 import { shortcut, tabCommand } from "../lib/keys";
 
@@ -372,7 +372,7 @@ const ON_GRADESCOPE: Record<string, string> = {
 export function SubmissionBadges({ a, quiet = false }: { a: ItemSummary; quiet?: boolean }) {
   const score = scoreText(a);
   const shown = a.status && a.status !== "graded" && !(quiet && a.status === "unsubmitted") ? STATUS[a.status] : null;
-  const s = shown && a.status && a.source === "gradescope" && ON_GRADESCOPE[a.status] ? { ...shown, hint: ON_GRADESCOPE[a.status] } : shown;
+  const s = shown && a.status && fromWhere(a) === "gradescope" && ON_GRADESCOPE[a.status] ? { ...shown, hint: ON_GRADESCOPE[a.status] } : shown;
   return (
     <>
       {score && <span title={t("Grades")} className="rounded bg-ok-soft px-1.5 text-[11px] whitespace-nowrap text-ok tabular-nums">{score}</span>}
@@ -428,7 +428,7 @@ export function AssignmentRow({ a, course, onClick }: { a: ItemSummary; course: 
       <div className="flex items-center gap-2">
         {a.new && <NewDot label={t("New assignment")} />}
         <span className={`truncate ${a.new ? "font-medium" : ""}`}>{a.title}</span>
-        <SourceTag source={a.source} />
+        <SourceTag source={fromWhere(a)} />
         <span className="ml-auto flex shrink-0 items-center gap-1.5"><SubmissionBadges a={a} quiet /><Due iso={a.due_at} /></span>
       </div>
     </Row>
@@ -969,7 +969,7 @@ function AssignmentList({ course, list, current, onSelect }: { course: number; l
                   <div className="flex items-center gap-2">
                     {a.new && <NewDot />}
                     <span className={`truncate text-sm ${a.new ? "font-medium" : ""}`}>{a.title}</span>
-                    <SourceTag source={a.source} />
+                    <SourceTag source={fromWhere(a)} />
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Due iso={a.due_at} />
@@ -1035,7 +1035,7 @@ function ItemView({ course, kind, id, onLoaded }: {
               {!!it.submission_types?.length && <span>{it.submission_types.map((s) => SUBMISSION[s] ?? s).join(t(", "))}</span>}
               <span className="flex items-center gap-1"><SubmissionBadges a={it} /></span>
               {it.submitted_at && <span>{t("Submitted {date}", { date: shortDate(it.submitted_at) })}</span>}
-              <SourceTag source={it.source} />
+              <SourceTag source={fromWhere(it)} />
             </>
           )}
           {kind === "page" && it.date && <span>{t("Updated {date}", { date: shortDate(it.date) })}</span>}
@@ -1055,10 +1055,15 @@ function ItemView({ course, kind, id, onLoaded }: {
               </button>
             </span>
           ) : it.url && (
-            <button onClick={() => void api.openUrl(it.url!)} className="ml-auto flex items-center gap-1 text-accent hover:underline">
-              {submit ? t("Submit in Canvas") : onTheWeb(it.url)}
-              <ExternalLink className="size-3.5" />
-            </button>
+            <span className="ml-auto flex items-center gap-3">
+              {it.gradescope?.url && (
+                <button onClick={() => void api.openUrl(it.gradescope!.url!)} className="text-muted hover:text-fg hover:underline">{onTheWeb(it.gradescope.url)}</button>
+              )}
+              <button onClick={() => void api.openUrl(it.url!)} className="flex items-center gap-1 text-accent hover:underline">
+                {submit ? t("Submit in Canvas") : onTheWeb(it.url)}
+                <ExternalLink className="size-3.5" />
+              </button>
+            </span>
           )}
         </div>
       </header>
@@ -1397,7 +1402,7 @@ export function CourseGrades({ course, box }: {
                   <span className="flex min-w-0 items-center gap-2">
                     {a.new && <NewDot />}
                     <span className="truncate">{a.title}</span>
-                    <SourceTag source={a.source} />
+                    <SourceTag source={fromWhere(a)} />
                   </span>
                   <span className="truncate text-xs text-muted">{a.due_at ? shortDate(a.due_at) : "—"}</span>
                   <span className="flex justify-end gap-1">
