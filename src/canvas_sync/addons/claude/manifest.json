@@ -4,7 +4,7 @@
   "display_name": "Canvas Sync",
   "version": "0.0.0",
   "description": "Your Canvas courses, as the Canvas Sync app synced them to this computer: files, announcements, assignments, Ed, lecture recordings, grades. Read-only.",
-  "long_description": "Lets Claude search and read what the Canvas Sync app keeps on this computer: course files (PDFs, slides, documents, code) and the text inside them, announcements, assignments, pages, syllabi, modules, Ed posts, lecture transcripts, grades, what's due and what's new.\n\nIt needs the Canvas Sync app, installed and signed in: this extension only starts the app's own server, so it always matches the app you have.\n\nRead-only and offline: nothing is fetched from Canvas or Ed, nothing is marked read, no setting changes. What's newer than the app's last sync isn't seen until it syncs again.",
+  "long_description": "**What it does.** Lets Claude search and read what the Canvas Sync app keeps on this computer: course files (PDFs, slides, documents, code) and the text inside them, announcements, assignments, pages, syllabi, modules, Ed posts, lecture transcripts, grades, what's due and what's new.\n\n**What it needs.** The Canvas Sync app, installed and signed in. This extension only starts the app's own server, so it always matches the app you have.\n\n**What you share.** Which courses Claude can read, and which sorts of thing in them, is yours to choose: the app's Settings → AI assistants.\n\n**What it can't do.** It's read-only and offline: nothing is fetched from Canvas or Ed, nothing is marked read, no setting changes. What's newer than the app's last sync isn't seen until it syncs again.",
   "author": {
     "name": "Gavin",
     "url": "https://github.com/bzemerald/canvas_cli"

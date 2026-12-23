@@ -86,6 +86,12 @@ without the Canvas website or Finder.
     is when it last started (`point`: `mcp-command.txt` in `~/.config/canvas-sync`), else where
     it's usually installed. Claude runs its launcher where stdin and stdout aren't file
     descriptors (`tests/claude_host.js` is that).
+    Claude's page for the extension draws `long_description` as markdown, but not all of it (tried
+    in Claude Desktop 19.56994.1, 2026-12-22). Drawn: paragraphs, bold, italic, inline code, code
+    blocks, links (the domain shown after) and bare URLs, bullet and numbered lists (nested too,
+    widely spaced), block quotes, emoji. Not drawn: headings (the #s go, the text stays plain:
+    same size, same weight), strikethrough, tables, task lists and HTML (all as typed). So a
+    part's title there is a bold lead-in, not a heading.
     Tests point `assistants.HOME` at a temporary home (conftest.py): never the real apps.
   - `config.py`: config.toml and app.toml, written with tomlkit so comments survive.
 - `app/`: Tauri v2, React 19, TypeScript, Vite, Tailwind v4.
