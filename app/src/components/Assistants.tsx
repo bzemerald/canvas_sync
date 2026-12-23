@@ -1,15 +1,16 @@
 // The AI apps on this computer that can read the courses (src/canvas_sync/assistants.py), and
 // handing each what's installed in it: a file Canvas Sync makes, which you install there yourself.
-// Settings has them, and the last steps of getting to the app (Setup.tsx). And what they may read
-// (`useAccess`): which sorts of thing, in which courses, the same for every one of them.
+// Settings has them, and the last steps of getting to the app (Setup.tsx), each laid out its own
+// way from the same pieces. And what they may read (`useAccess`): which sorts of thing, in which
+// courses, the same for every one of them.
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { friendly } from "../lib/errors";
 import { t } from "../lib/i18n";
 import { VIEWS } from "../lib/kinds";
 import type { ViewName } from "../lib/things";
-import { Button, Dialog } from "./Dialog";
-import { Toggle } from "./Toggle";
+import { Button } from "./Dialog";
+import { Toggle } from "./Controls";
 
 export function useAssistants() {
   const [apps, setApps] = useState<api.Assistant[] | null>(null);
@@ -37,42 +38,58 @@ export function useAssistants() {
 }
 export type Assistants = ReturnType<typeof useAssistants>;
 
-/** An AI app: the button that hands it over, and what to do next once it has. `onOld`: also says
- * when an older version's entry is still in the app's config file, with the way to take it out. */
-export function AssistantRow({ app: a, of, onOld, className = "" }: {
-  app: api.Assistant;
-  of: Assistants;
-  onOld?: (a: api.Assistant) => void;
-  className?: string;
-}) {
-  const { busy, errors, given, give } = of;
-  const done = !(a.id in given) ? null
+/** What to do next with an AI app that was just handed its package (null: it wasn't). */
+export function assistantSaid(a: api.Assistant, { given }: Assistants): string | null {
+  return !(a.id in given) ? null
     : given[a.id] ? t("{app} is asking whether to install it. Afterwards, ask it about your courses: “What's due this week?”", { app: a.name })
     : a.opens ? t("Saved to Downloads as {file}. Open it to install it in {app}.", { file: a.package, app: a.name })
     : t("Saved to Downloads as {file}. In ChatGPT, open Plugins and add this file. Afterwards, ask about your courses: “What's due this week?”", { file: a.package });
-  const old = onOld && a.old;
+}
+
+/** An AI app's button, which hands its package over. `onOld`: also the way to take out an older
+ * version's entry that's still in the app's config file. */
+export function AssistantButtons({ app: a, of: { busy, give }, onOld }: {
+  app: api.Assistant;
+  of: Assistants;
+  onOld?: (a: api.Assistant) => void;
+}) {
   return (
-    <div className={`flex items-center gap-4 py-3 ${className}`}>
+    <>
+      <Button disabled={busy !== null} onClick={() => void give(a)}>
+        {a.opens ? t("Install in {app}…", { app: a.name }) : t("Get the Plugin")}
+      </Button>
+      {onOld && a.old && <Button disabled={busy !== null} onClick={() => onOld(a)}>{t("Remove Old Link…")}</Button>}
+    </>
+  );
+}
+
+/** What's said under an AI app: what went wrong, what to do next, an older version's entry. */
+export function AssistantNotes({ app: a, of, old = false }: { app: api.Assistant; of: Assistants; old?: boolean }) {
+  const done = assistantSaid(a, of);
+  if (!(of.errors[a.id] || done || (old && a.old))) return null;
+  return (
+    <>
+      {of.errors[a.id] && <span className="block text-danger">{of.errors[a.id]}</span>}
+      {done && <span className="block">{done}</span>}
+      {old && a.old && (
+        <span className="block">
+          {t("An older Canvas Sync added itself to {app}'s settings file. Remove that once this is installed, or every tool is there twice.", { app: a.name })}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** An AI app on a line of its own (getting to the app): its name and notes, its button beside. */
+export function AssistantRow({ app: a, of }: { app: api.Assistant; of: Assistants }) {
+  const notes = <AssistantNotes app={a} of={of} />;
+  return (
+    <div className="flex items-center gap-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="text-sm">{a.name}</p>
-        {(errors[a.id] || done || old) && (
-          <p className="mt-0.5 text-xs leading-relaxed text-muted">
-            {errors[a.id] && <span className="block text-danger">{errors[a.id]}</span>}
-            {done && <span className="block">{done}</span>}
-            {old && (
-              <span className="block">
-                {t("An older Canvas Sync added itself to {app}'s settings file. Remove that once this is installed, or every tool is there twice.", { app: a.name })}
-              </span>
-            )}
-          </p>
-        )}
+        {(of.errors[a.id] || assistantSaid(a, of)) && <p className="mt-0.5 text-xs leading-relaxed text-muted">{notes}</p>}
       </div>
-      <div className="flex min-w-0 shrink-0 justify-end gap-2">
-        {old && <Button disabled={busy !== null} onClick={() => onOld(a)}>{t("Remove Old Link…")}</Button>}
-        <Button disabled={busy !== null} onClick={() => void give(a)}>
-          {a.opens ? t("Install in {app}…", { app: a.name }) : t("Get the Plugin")}
-        </Button>
-      </div>
+      <div className="flex min-w-0 shrink-0 justify-end gap-2"><AssistantButtons app={a} of={of} /></div>
     </div>
   );
 }
@@ -123,20 +140,26 @@ export function useAccess() {
 }
 export type Access = ReturnType<typeof useAccess>;
 
-/** A switch for each sort of thing (one of a course's views) that can be withheld. */
-export function PermissionSwitches({ of: { access, error, turnView } }: { of: Access }) {
+// Switches side by side, as many columns as fit (Settings), not one to a line.
+const SPREAD = "grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-2.5";
+
+/** A switch for each sort of thing (one of a course's views) that can be withheld. `spread`:
+ * side by side, the switch then the name (Settings); else one to a line, with its icon, the
+ * switch at its end. */
+export function PermissionSwitches({ of: { access, error, turnView }, spread = false }: { of: Access; spread?: boolean }) {
   if (!access) return null;
   return (
     <>
-      <div className="divide-y divide-line">
+      <div className={spread ? SPREAD : "divide-y divide-line"}>
         {access.views.map((v) => {
           const Icon = VIEWS[v].icon;
           const off = access.withheld.includes(v);
+          const toggle = <Toggle on={!off} onChange={(on) => turnView(v, on)} />;
           return (
-            <label key={v} className="flex items-center gap-3 py-2">
-              <Icon className={`size-4 shrink-0 ${off ? "text-muted" : "text-fg-soft"}`} />
-              <span className={`min-w-0 flex-1 text-sm ${off ? "text-muted" : ""}`}>{VIEWS[v].tab}</span>
-              <Toggle on={!off} onChange={(on) => turnView(v, on)} />
+            <label key={v} className={`flex items-center ${spread ? "gap-2.5" : "gap-3 py-2"}`}>
+              {spread ? toggle : <Icon className={`size-4 shrink-0 ${off ? "text-muted" : "text-fg-soft"}`} />}
+              <span className={`min-w-0 flex-1 truncate text-sm ${off ? "text-muted" : ""}`}>{VIEWS[v].tab}</span>
+              {!spread && toggle}
             </label>
           );
         })}
@@ -149,82 +172,39 @@ export function PermissionSwitches({ of: { access, error, turnView } }: { of: Ac
 /** A switch for each course, under its term: shared with AI apps, or not at all. Those the
  * sidebar has first; the rest (hidden, or not synced any more: an AI app reads them only when
  * asked for by name) are put away below. */
-function CourseSwitches({ of: { access, error, turnCourse }, courses }: { of: Access; courses: api.Course[] }) {
+export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Access }) {
+  const [courses, setCourses] = useState<api.Course[]>([]);
+  useEffect(() => void api.courses().then(setCourses, () => {}), []);
   if (!access) return null;
   const away = (c: api.Course) => c.hidden || c.excluded;
   const group = (list: api.Course[]) => [...new Set(list.map((c) => c.term_label ?? ""))].map((term) => (
-    <div key={term} className="divide-y divide-line">
-      {term && <p className="pt-3 pb-1 text-xs font-medium text-muted">{term}</p>}
-      {list.filter((c) => (c.term_label ?? "") === term).map((c) => {
-        const off = access.courses.includes(c.id);
-        return (
-          <label key={c.id} className="flex items-center gap-3 py-2">
-            <span className={`min-w-0 flex-1 truncate text-sm ${off ? "text-muted" : ""}`}>{c.label}</span>
-            <Toggle on={!off} onChange={(on) => turnCourse(c.id, on)} />
-          </label>
-        );
-      })}
+    <div key={term} className="mb-3">
+      {term && <p className="mb-1.5 text-xs font-medium text-muted">{term}</p>}
+      <div className={SPREAD}>
+        {list.filter((c) => (c.term_label ?? "") === term).map((c) => {
+          const off = access.courses.includes(c.id);
+          return (
+            <label key={c.id} className="flex items-center gap-2.5">
+              <Toggle on={!off} onChange={(on) => turnCourse(c.id, on)} />
+              <span className={`min-w-0 flex-1 truncate text-sm ${off ? "text-muted" : ""}`} title={c.label}>{c.label}</span>
+            </label>
+          );
+        })}
+      </div>
     </div>
   ));
   const hidden = courses.filter(away);
   return (
-    <>
-      <div className="-mr-2 max-h-[55vh] overflow-y-auto pr-2">
-        {group(courses.filter((c) => !away(c)))}
-        {hidden.length > 0 && (
-          <details className="mt-3">
-            <summary className="cursor-default text-xs text-muted select-none hover:text-fg">{t("Hidden courses")}</summary>
-            {group(hidden)}
-          </details>
-        )}
-      </div>
+    <div className="w-full">
+      {group(courses.filter((c) => !away(c)))}
+      {hidden.length > 0 && (
+        <details>
+          <summary className="mb-2 cursor-default text-xs text-muted select-none hover:text-fg">{t("Hidden courses")}</summary>
+          {group(hidden)}
+        </details>
+      )}
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-    </>
-  );
-}
-
-function AccessRow({ label, said, className, onManage }: { label: string; said: string; className: string; onManage: () => void }) {
-  return (
-    <div className={`flex items-center gap-4 py-3 ${className}`}>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm">{label}</p>
-        <p className="mt-0.5 truncate text-xs leading-relaxed text-muted">{said}</p>
-      </div>
-      <Button onClick={onManage}>{t("Manage…")}</Button>
     </div>
-  );
-}
-
-/** Settings' two rows: what sorts of thing AI apps may read, and in which courses. Each says what
- * isn't shared, and opens its switches. */
-export function AssistantAccessRows({ className = "" }: { className?: string }) {
-  const of = useAccess();
-  const [open, setOpen] = useState<"views" | "courses" | null>(null);
-  const [courses, setCourses] = useState<api.Course[]>([]);
-  // (Every course there is something of: one hidden, or not synced any more, is still read when asked for.)
-  useEffect(() => void api.courses().then(setCourses, () => {}), []);
-  const { access } = of;
-  if (!access) return null;
-  const list = (names: string[]) => t("Not shared: {what}", { what: names.join(t(", ")) });
-  const kept = courses.filter((c) => access.courses.includes(c.id));
-  const done = <Button primary autoFocus onClick={() => setOpen(null)}>{t("Done@@button")}</Button>;
-  return (
-    <>
-      <AccessRow label={t("Permissions")} className={className} onManage={() => setOpen("views")}
-        said={access.withheld.length ? list(access.withheld.map((v) => VIEWS[v].tab)) : t("AI apps can read everything.")} />
-      <AccessRow label={t("Courses to share")} className={className} onManage={() => setOpen("courses")}
-        said={kept.length ? list(kept.map((c) => c.label)) : t("Every course.")} />
-      {open === "views" && (
-        <Dialog title={t("What AI apps can read")} width="max-w-xs" onClose={() => setOpen(null)} footer={done}>
-          <div className="mb-3"><PermissionSwitches of={of} /></div>
-        </Dialog>
-      )}
-      {open === "courses" && (
-        <Dialog title={t("Courses AI apps can read")} width="max-w-xs" onClose={() => setOpen(null)} footer={done}>
-          <div className="mb-3"><CourseSwitches of={of} courses={courses} /></div>
-        </Dialog>
-      )}
-    </>
   );
 }
 

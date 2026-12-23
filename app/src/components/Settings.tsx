@@ -1,9 +1,12 @@
-// Settings: the account, syncing, language. Preferences are this computer's (app.toml, via the
-// backend); which courses sync is the sync folder's (its config.toml), shared with the CLI.
+// Settings: the account, syncing, Ed, search, AI apps, language. One page to scroll, left to
+// right as a form: what a setting is called, then what it's changed with, all its choices in
+// sight; its parts under headings, with a bar that stays at the top to go to each (and says where
+// the page is). Preferences are this computer's (app.toml, via the backend); which courses sync
+// is the sync folder's (its config.toml), shared with the CLI.
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Check, CheckCircle2, CircleAlert, Copy, FolderOpen, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
 import { shortDate } from "../lib/dates";
@@ -13,7 +16,7 @@ import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from 
 import { fileManager, isMac } from "../lib/keys";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
-import { AssistantAccessRows, AssistantRow, useAssistants } from "./Assistants";
+import { AssistantButtons, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
 import { Button, Dialog } from "./Dialog";
@@ -21,11 +24,12 @@ import { LanguagePicker } from "./LanguagePicker";
 import { updateSaying } from "./VersionLine";
 import { switchAccount } from "./Setup";
 import { SignInDialog, inputClass } from "./SignIn";
-import { Toggle } from "./Toggle";
+import { Slider, Toggle } from "./Controls";
 
 const AUTO_SYNC: [number, string][] = [
   [0, t("Never")], [30, t("Every 30 minutes")], [60, t("Every hour")], [180, t("Every 3 hours")], [360, t("Every 6 hours")], [1440, t("Every day")],
 ];
+const BAR = 45; // the bar's height: a part gone to stops just under it
 
 export function Settings({ account, sync, onSync, onAccount }: {
   account: AccountInfo | null; // the main window's (signing in again happens there too)
@@ -84,40 +88,68 @@ export function Settings({ account, sync, onSync, onAccount }: {
   };
 
   const last = sync?.running ? null : sync?.last_synced ?? sync?.finished_at ?? null;
+  const parts: [string, string][] = [
+    ["account", t("Account")], ["sync", t("Sync")], ...(account?.set_up ? [["ed", "Ed"] as [string, string]] : []),
+    ["search", t("Search")], ...(account?.set_up ? [["ai", t("AI assistants")] as [string, string]] : []), ["general", t("General")],
+  ];
+  const { scroller, at, go } = useParts(parts.map(([id]) => id));
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-2xl space-y-5 px-6 py-6">
-        {error && <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      <nav className="sticky top-0 z-10 flex gap-6 border-b border-line bg-bg px-8">
+        {parts.map(([id, title]) => (
+          <button key={id} onClick={() => go(id)} aria-current={id === at}
+            className={`relative py-3 text-sm whitespace-nowrap ${id === at
+              ? "font-medium text-fg after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-accent"
+              : "text-muted hover:text-fg"}`}>
+            {title}
+          </button>
+        ))}
+      </nav>
+      <div className="max-w-4xl px-8 pb-24">
+        {error && <p className="mt-5 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
 
-        <Section title={t("Account")}>
+        <Section id="account" title={t("Account")}>
           {account && (
             <>
-              <div className="flex items-center gap-3 px-4 py-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-selected text-sm font-semibold text-accent">
-                  {(account.user ?? "?").slice(0, 1).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{account.user ?? t("Canvas user")}</p>
-                  <p className="truncate text-xs text-muted">{account.base_url?.replace(/^https?:\/\//, "")}</p>
-                </div>
-                <AccountStatus account={account} check={check} />
-              </div>
-              <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+              <Row label="Canvas">
+                <Who name={account.user ?? t("Canvas user")} where={account.base_url?.replace(/^https?:\/\//, "")}>
+                  <AccountStatus account={account} check={check} />
+                </Who>
                 <Button onClick={() => setSigningIn(true)}>{account.signed_in ? t("Sign in again…") : t("Sign in…")}</Button>
                 {account.signed_in && <Button onClick={() => setConfirmSignOut(true)}>{t("Sign out…")}</Button>}
                 <Button onClick={() => setSwitching(true)} disabled={!!sync?.running}>{t("Switch account or school…")}</Button>
-              </div>
+              </Row>
               <Row label={t("Sync folder")} hint={t("Where your course files are.")}>
-                <span className="flex min-w-0 items-center gap-2">
-                  <code className="min-w-0 truncate text-xs" title={account.root ?? ""}>{account.root}</code>
-                  <button title={t("Open in {app}", { app: fileManager })} onClick={() => void api.openPath("")}
-                    className="shrink-0 rounded p-1 text-muted hover:bg-chip hover:text-fg">
-                    <FolderOpen className="size-4" />
-                  </button>
-                  <Button onClick={() => setMoving(true)} disabled={!!sync?.running} className="shrink-0 px-2.5! py-1! text-xs!">
-                    {t("Move…")}
-                  </Button>
-                </span>
+                <code className="min-w-0 truncate rounded-md bg-chip px-2 py-1 text-xs" title={account.root ?? ""}>{account.root}</code>
+                <button title={t("Open in {app}", { app: fileManager })} onClick={() => void api.openPath("")}
+                  className="shrink-0 rounded p-1 text-muted hover:bg-chip hover:text-fg">
+                  <FolderOpen className="size-4" />
+                </button>
+                <Button onClick={() => setMoving(true)} disabled={!!sync?.running}>{t("Move…")}</Button>
+              </Row>
+            </>
+          )}
+        </Section>
+
+        <Section id="sync" title={t("Sync")}>
+          {prefs && (
+            <>
+              <Row label={t("Sync automatically")} hint={t("While the app is running or in background, it syncs from Canvas this often.")}>
+                <Slider label={t("Sync automatically")} value={prefs.auto_sync} stops={AUTO_SYNC}
+                  onChange={(m) => void update({ auto_sync: m })} />
+              </Row>
+              <Row label={t("Sync when the app opens")}>
+                <Toggle on={prefs.sync_on_launch} onChange={(v) => void update({ sync_on_launch: v })} />
+                <span className="text-sm text-muted">{t("If the last sync was more than 10 minutes ago.")}</span>
+              </Row>
+              <Row label={t("Courses to sync")}>
+                <Button onClick={() => setChoosing(true)} disabled={!account?.signed_in}>{t("Choose Courses…")}</Button>
+              </Row>
+              <Row label={t("Last synced")}>
+                <span className="text-sm text-fg-soft">{sync?.running ? t("Syncing…") : last ? shortDate(last) : t("Never@@synced")}</span>
+                <Button onClick={onSync} disabled={!!sync?.running || !account?.signed_in} className="flex items-center gap-1.5">
+                  <RefreshCw className="size-3.5" />{t("Sync now")}
+                </Button>
               </Row>
             </>
           )}
@@ -125,48 +157,18 @@ export function Settings({ account, sync, onSync, onAccount }: {
 
         {account?.set_up && <EdSection syncing={!!sync?.running} />}
 
-        <Section title={t("Sync")}>
-          {prefs && (
-            <>
-              <Row label={t("Sync automatically")} hint={t("While the app is running or in background, it syncs from Canvas this often.")}>
-                <select value={prefs.auto_sync} onChange={(e) => void update({ auto_sync: Number(e.target.value) })}
-                  className="rounded-md border border-line bg-bg px-2 py-1 text-sm">
-                  {AUTO_SYNC.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
-                </select>
-              </Row>
-              <Row label={t("Sync when the app opens")} hint={t("If the last sync was more than 10 minutes ago.")}>
-                <Toggle on={prefs.sync_on_launch} onChange={(v) => void update({ sync_on_launch: v })} />
-              </Row>
-              <Row label={t("Courses to sync")}>
-                <Button onClick={() => setChoosing(true)} disabled={!account?.signed_in}>{t("Choose Courses…")}</Button>
-              </Row>
-              <Row label={t("Last synced")}>
-                <span className="flex items-center gap-3 text-sm">
-                  <span className="text-muted">{sync?.running ? t("Syncing…") : last ? shortDate(last) : t("Never@@synced")}</span>
-                  <Button onClick={onSync} disabled={!!sync?.running || !account?.signed_in} className="flex items-center gap-1.5">
-                    <RefreshCw className="size-3.5" />{t("Sync now")}
-                  </Button>
-                </span>
-              </Row>
-            </>
-          )}
-        </Section>
-
-        <Section title={t("General")}>
-          <Row label={t("Language")}>
-            <LanguagePicker />
-          </Row>
-        </Section>
-
-        <Section title={t("Search")}>
+        <Section id="search" title={t("Search")}>
           <LauncherKeysRow />
           <MeaningRow />
         </Section>
 
         {account?.set_up && <AssistantSection />}
 
-        <Section title={t("Advanced")}>
-          <Row label={t("Edit advanced sync rules")}>
+        <Section id="general" title={t("General")}>
+          <Row label={t("Language")}>
+            <LanguagePicker spread />
+          </Row>
+          <Row label={t("Advanced")} hint={t("Edit advanced sync rules")}>
             <Button onClick={() => void api.openConfig().catch((e) => setError(friendly(e.message)))}>{t("Open config file")}</Button>
           </Row>
           <VersionRow />
@@ -272,95 +274,141 @@ function EdSection({ syncing }: { syncing: boolean }) {
   const canvas = [...state.canvas].sort((a, b) => termRank(b.term) - termRank(a.term));
 
   return (
-    <Section title="Ed">
+    <Section id="ed" title="Ed">
       {state.connected && token === null ? (
-        <>
-          <div className="flex items-center gap-3 px-4 py-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-selected text-sm font-semibold text-accent">
-              {(state.user ?? "?").slice(0, 1).toUpperCase()}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{state.user ?? t("Ed user")}</p>
-              <p className="truncate text-xs text-muted">
-                {state.error ? <span className="text-danger">{edSaying(state.error)}</span>
-                  : state.ok_at ? t("Last synced {when}", { when: shortDate(state.ok_at) }) : "edstem.org"}
-              </p>
-            </div>
+        <Row label={t("Account")}>
+          <Who name={state.user ?? t("Ed user")}
+            where={state.error ? <span className="text-danger">{edSaying(state.error)}</span>
+              : state.ok_at ? t("Last synced {when}", { when: shortDate(state.ok_at) }) : "edstem.org"}>
             {state.error
               ? <span className="flex shrink-0 items-center gap-1 text-xs text-danger"><CircleAlert className="size-3.5" />{t("Something's wrong")}</span>
               : <span className="flex shrink-0 items-center gap-1 text-xs text-ok"><CheckCircle2 className="size-3.5" />{t("Connected")}</span>}
-          </div>
-          <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
-            <Button onClick={() => setToken("")}>{t("Replace token…")}</Button>
-            <Button onClick={() => act(api.disconnectEd())}>{t("Disconnect")}</Button>
-          </div>
-        </>
+          </Who>
+          <Button onClick={() => setToken("")}>{t("Replace token…")}</Button>
+          <Button onClick={() => act(api.disconnectEd())}>{t("Disconnect")}</Button>
+        </Row>
       ) : token === null ? (
         <Row label="Ed Discussion" hint={t("Once connected, each course's announcements and posts on Ed show up in the course. Read-only: nothing is posted for you or marked as read.")}>
           <Button onClick={() => setToken("")}>{t("Connect…")}</Button>
         </Row>
       ) : (
-        <div className="px-4 py-3">
-          <p className="mb-2 text-xs text-muted">{t("Create a token on Ed's “Settings → API Tokens” page and paste it here.")}</p>
-          <div className="flex gap-2">
-            <input type="password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} placeholder={t("Paste the token")}
-              autoComplete="off" spellCheck={false} className={inputClass} onKeyDown={(e) => e.key === "Enter" && !busy && void connect()} />
-            <Button onClick={() => (setToken(null), setError(null))}>{t("Cancel")}</Button>
-            <Button primary disabled={!token.trim() || busy} onClick={() => void connect()}>{busy ? t("Connecting…") : t("Connect")}</Button>
-          </div>
-          {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-          <button onClick={() => void api.openExternal(state.token_page)} className="mt-2 text-xs text-accent hover:underline">
-            {t("Open Ed's token page")}
-          </button>
-        </div>
+        <Row label="Ed Discussion"
+          hint={
+            <>
+              {t("Create a token on Ed's “Settings → API Tokens” page and paste it here.")}{" "}
+              <button onClick={() => void api.openExternal(state.token_page)} className="text-accent hover:underline">
+                {t("Open Ed's token page")}
+              </button>
+              {error && <span className="mt-1 block text-danger">{error}</span>}
+            </>
+          }>
+          <input type="password" autoFocus value={token} onChange={(e) => setToken(e.target.value)} placeholder={t("Paste the token")}
+            autoComplete="off" spellCheck={false} className={`${inputClass} max-w-xs`} onKeyDown={(e) => e.key === "Enter" && !busy && void connect()} />
+          <Button primary disabled={!token.trim() || busy} onClick={() => void connect()}>{busy ? t("Connecting…") : t("Connect")}</Button>
+          <Button onClick={() => (setToken(null), setError(null))}>{t("Cancel")}</Button>
+        </Row>
       )}
       {state.courses.length > 0 && (
-        <div className="px-4 py-3">
-          <p className="text-sm">{t("Courses")}</p>
-          <p className="mt-0.5 mb-2 text-xs leading-relaxed text-muted">{t("Select which Canvas course each Ed course links to.")}</p>
-          <div className="space-y-1.5">
-            {[...linked, ...(showAll ? others : [])].map((c) => (
-              <div key={c.id} className={`flex items-center gap-3 ${c.archived && c.course === null ? "opacity-60" : ""}`}>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm">{c.code || c.name}</p>
-                  <p className="truncate text-xs text-muted">{[c.code && c.name !== c.code ? c.name : "", c.term].filter(Boolean).join(" · ")}</p>
+        <Row label={t("Courses")} hint={others.length > 0 && (
+          <button onClick={() => setShowAll(!showAll)} className="text-accent hover:underline">
+            {showAll ? t("Only the matched ones") : tn("1 more Ed course that isn't one of your courses", "{n} more Ed courses that aren't any of your courses", { n: others.length })}
+          </button>
+        )}>
+          <div className="w-full">
+            <p className="mb-2 text-xs leading-relaxed text-muted">{t("Select which Canvas course each Ed course links to.")}</p>
+            <div className="space-y-2">
+              {[...linked, ...(showAll ? others : [])].map((c) => (
+                <div key={c.id} className={`flex items-center gap-4 ${c.archived && c.course === null ? "opacity-60" : ""}`}>
+                  <div className="w-64 min-w-0 shrink-0">
+                    <p className="truncate text-sm">{c.code || c.name}</p>
+                    <p className="truncate text-xs text-muted">{[c.code && c.name !== c.code ? c.name : "", c.term].filter(Boolean).join(" · ")}</p>
+                  </div>
+                  <select value={c.course ?? ""} onChange={(e) => act(api.linkEd(c.id, e.target.value ? Number(e.target.value) : null))}
+                    className="max-w-56 min-w-0 shrink rounded-md border border-line bg-bg px-2 py-1 text-sm">
+                    <option value="">{t("None of your courses")}</option>
+                    {canvas.map((x) => <option key={x.id} value={x.id}>{x.term ? `${x.label} · ${x.term}` : x.label}</option>)}
+                  </select>
                 </div>
-                <select value={c.course ?? ""} onChange={(e) => act(api.linkEd(c.id, e.target.value ? Number(e.target.value) : null))}
-                  className="max-w-56 min-w-0 shrink rounded-md border border-line bg-bg px-2 py-1 text-sm">
-                  <option value="">{t("None of your courses")}</option>
-                  {canvas.map((x) => <option key={x.id} value={x.id}>{x.term ? `${x.label} · ${x.term}` : x.label}</option>)}
-                </select>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-          {others.length > 0 && (
-            <button onClick={() => setShowAll(!showAll)} className="mt-2 text-xs text-accent hover:underline">
-              {showAll ? t("Only the matched ones") : tn("1 more Ed course that isn't one of your courses", "{n} more Ed courses that aren't any of your courses", { n: others.length })}
-            </button>
-          )}
-        </div>
+        </Row>
       )}
     </Section>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** The parts of the page, for the bar at its top: which one the page is at as it scrolls, and going
+ * to one (it's then the one, until the page is scrolled by hand: the last ones can't reach the top). */
+function useParts(ids: string[]) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(ids[0]);
+  const gone = useRef(false); // gone to one from the bar: scrolling there doesn't say otherwise
+  const key = ids.join();
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const top = (id: string) => el.querySelector(`#settings-${id}`)?.getBoundingClientRect().top ?? Infinity;
+    const find = () => {
+      if (gone.current) return;
+      const line = el.getBoundingClientRect().top + BAR + 32;
+      setAt(ids.reduce((now, id) => (top(id) <= line ? id : now), ids[0]));
+    };
+    const byHand = () => (gone.current = false);
+    find();
+    el.addEventListener("scroll", find, { passive: true });
+    for (const how of ["wheel", "touchmove", "keydown", "pointerdown"]) el.addEventListener(how, byHand, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", find);
+      for (const how of ["wheel", "touchmove", "keydown", "pointerdown"]) el.removeEventListener(how, byHand);
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (id: string) => {
+    const el = scroller.current;
+    const part = el?.querySelector(`#settings-${id}`);
+    if (!el || !part) return;
+    gone.current = true;
+    setAt(id);
+    el.scrollTo({ top: el.scrollTop + part.getBoundingClientRect().top - el.getBoundingClientRect().top - BAR, behavior: "smooth" });
+  };
+  return { scroller, at, go };
+}
+
+/** A part of the page: its heading, and a line between it and the one before. */
+function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
-    <section>
-      <h2 className="mb-1.5 px-1 text-xs font-medium text-muted">{title}</h2>
-      <div className="divide-y divide-line rounded-xl border border-line bg-panel">{children}</div>
+    <section id={`settings-${id}`} className="border-t border-line py-7 first:border-t-0">
+      <h2 className="mb-2 text-base font-semibold">{title}</h2>
+      {children}
     </section>
   );
 }
 
+/** A setting: what it's called, then what changes it (side by side, as fits), a note under that. */
 function Row({ label, hint, children }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-4 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm">{label}</p>
-        {hint && <p className="mt-0.5 text-xs leading-relaxed text-muted">{hint}</p>}
+    <div className="grid grid-cols-[11.5rem_minmax(0,1fr)] items-start gap-x-6 py-2.5">
+      <p className="pt-1.5 text-sm text-fg-soft">{label}</p>
+      <div className="min-w-0">
+        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
+        {hint && <p className="mt-1.5 text-xs leading-relaxed text-muted">{hint}</p>}
       </div>
-      <div className="flex min-w-0 shrink-0 justify-end">{children}</div>
+    </div>
+  );
+}
+
+/** Whose account: an initial, the name, where it is; how it's going, beside. On a line of its own. */
+function Who({ name, where, children }: { name: string; where: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="flex basis-full items-center gap-3">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-selected text-sm font-semibold text-accent">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium">{name}</p>
+        <p className="truncate text-xs text-muted">{where}</p>
+      </div>
+      {children}
     </div>
   );
 }
@@ -506,9 +554,11 @@ function MoveFolderDialog({ root, onClose }: { root: string; onClose: () => void
 
 /** AI assistants (MCP): what's installed in an AI app to use `canvas mcp` (agent.py), handed over
  * as a file to install there yourself (Assistants.tsx); by hand, for other apps. Nothing of an AI
- * app's is written from here, but for taking out what an older version added, when asked. */
+ * app's is written from here, but for taking out what an older version added, when asked. And
+ * what they may read, its switches in sight: each sort of thing, each course. */
 function AssistantSection() {
   const of = useAssistants();
+  const access = useAccess();
   const [how, setHow] = useState<{ command: string; args: string[] } | null>(null);
   const [asking, setAsking] = useState<{ app: api.Assistant; preview: api.AssistantPreview } | null>(null);
   useEffect(() => void api.mcpCommand().then(setHow, () => {}), []);
@@ -517,29 +567,36 @@ function AssistantSection() {
   const servers = how && { "canvas-sync": { command: how.command, args: how.args } };
   return (
     <>
-    <Section title={t("AI assistants")}>
-      <div className="px-4 py-3">
-        <p className="text-sm">{t("Link an external AI app")}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">
-          {t("Allow external AI apps (such as ChatGPT or Claude) to search and read your synced course content.")}{" "}
-          {t("You install it in the AI app yourself, from a file Canvas Sync gives you. It reads what's synced here, and can't change anything.")}
-        </p>
-      </div>
-      {of.apps && installed.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t("No supported AI app found on this computer.")}</p>}
-      {installed.map((a) => <AssistantRow key={a.id} app={a} of={of} onOld={ask} className="px-4" />)}
-      <AssistantAccessRows className="px-4" />
+    <Section id="ai" title={t("AI assistants")}>
+      <p className="mb-1 text-xs leading-relaxed text-muted">
+        {t("Allow external AI apps (such as ChatGPT or Claude) to search and read your synced course content.")}{" "}
+        {t("You install it in the AI app yourself, from a file Canvas Sync gives you. It reads what's synced here, and can't change anything.")}
+      </p>
+      {of.apps && installed.length === 0 && <Row label={t("Link an external AI app")}><span className="text-sm text-muted">{t("No supported AI app found on this computer.")}</span></Row>}
+      {installed.map((a) => (
+        <Row key={a.id} label={a.name} hint={<AssistantNotes app={a} of={of} old />}>
+          <AssistantButtons app={a} of={of} onOld={ask} />
+        </Row>
+      ))}
       {how && servers && (
-        <details className="px-4 py-3">
-          <summary className="cursor-default text-xs text-muted select-none hover:text-fg">{t("Add to another app by hand")}</summary>
-          <div className="mt-3 space-y-4">
-            <Copyable label={t("Config")} hint={t("Most apps' MCP settings take this:")}
-              text={JSON.stringify({ mcpServers: servers }, null, 2)} />
-            <Copyable label={t("Command")} hint={t("For apps that ask only for a command:")} text={`"${how.command}" ${how.args.join(" ")}`} />
-          </div>
-        </details>
+        <Row label={t("Other apps")}>
+          <details className="w-full">
+            <summary className="cursor-default py-1.5 text-sm text-fg-soft select-none hover:text-fg">{t("Add to another app by hand")}</summary>
+            <div className="mt-2 max-w-xl space-y-4">
+              <Copyable label={t("Config")} hint={t("Most apps' MCP settings take this:")}
+                text={JSON.stringify({ mcpServers: servers }, null, 2)} />
+              <Copyable label={t("Command")} hint={t("For apps that ask only for a command:")} text={`"${how.command}" ${how.args.join(" ")}`} />
+            </div>
+          </details>
+        </Row>
       )}
+      <Row label={t("Permissions")}>
+        <div className="w-full pt-1.5"><PermissionSwitches of={access} spread /></div>
+      </Row>
+      <Row label={t("Courses to share")}>
+        <div className="w-full pt-1.5"><CourseSwitches of={access} /></div>
+      </Row>
     </Section>
-    {/* (Outside the card: its rows are divided by borders.) */}
     {asking && (
       <OldLinkDialog app={asking.app} preview={asking.preview} onClose={() => setAsking(null)}
         onDone={(now) => {

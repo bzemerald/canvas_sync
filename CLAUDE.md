@@ -104,6 +104,11 @@ without the Canvas website or Finder.
     on at once and fades out, `--fade`): whether it's in use or the keys are (`data-pointing`), and
     what it went over too fast to have been on, lit as if it had been (`data-hover`).
   - `src/components/Overview.tsx`: the overview's cards.
+  - `src/components/Settings.tsx`: Settings, one page read as a form: what a setting is called on the
+    left, what changes it beside it with its choices in sight (no dropdown or dialog for a few
+    choices: `Controls.tsx` has the switch, the segmented choice, the slider); parts under headings
+    with a line between, and a bar that stays at the top to go to each. A dialog is for what's
+    confirmed or done in steps.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
     the courses; last, the first time, linking an AI app or skipping it, and what a linked one may read).
     `Assistants.tsx`: the AI apps found here and handing each its package, for those steps and Settings;
