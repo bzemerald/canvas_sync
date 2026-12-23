@@ -12,6 +12,7 @@ new version.
   apps can read (each sort of thing, each course) is on the page, not in dialogs. "Sync when the
   app opens" is "Sync when the app starts": it's when the app is launched, not when its window
   comes back.
+- Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
   and no longer writes to their settings files.

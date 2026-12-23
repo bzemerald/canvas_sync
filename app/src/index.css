@@ -181,6 +181,10 @@ body,
 .overflow-auto {
   overscroll-behavior: contain;
 }
+/* A page with a bar kept at its top stops at its ends: bouncing would pull the bar off the edge. */
+.no-bounce {
+  overscroll-behavior: none;
+}
 .no-scrollbar {
   scrollbar-width: none;
 }
