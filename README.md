@@ -32,7 +32,7 @@
 
 ### **Connect to a desktop LLM app.** 
    ![Claude answering "is my upcoming physics 7b midterm cumulative"](images/ai-midterm.png)
-*With one click in Settings, Claude or ChatGPT can read your synced courses and answer your questions.*
+*With a file from Settings that you install in Claude or ChatGPT, it can read your synced courses and answer your questions. You choose what it may read.*
 
 
 ## Installation and set up
@@ -72,6 +72,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 
 | command | |
 |---|---|
+| `init [--url URL] [--root FOLDER] [--cookie]` | connect to Canvas and choose the sync folder (an access token; `--cookie`: a browser's `canvas_session` cookie) |
+| `courses [--sync ID] [--skip ID]` | your courses, and which ones `pull` syncs |
 | `pull [PATH…] [-c COURSE] [-n] [-v] [--json]` | fetch new/changed files; with paths, only in those folders/files |
 | `status [--json]` | your local edits / moves / deletions since the last pull (offline) |
 | `restore PATH…` | put back the Canvas original of a file, or of everything you changed in a folder (your versions go to the Trash) |
@@ -86,7 +88,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 ## Search
 
 `canvas search 221 mt` searches file names, folder names, the text inside PDFs, Office files
-and notebooks, and every page, assignment, announcement and syllabus (and Ed post).
+and notebooks, and every page, assignment, announcement and syllabus (and, when they're synced, Ed posts,
+assignments on Gradescope and what's said in lecture recordings).
 
 - Words that name a course become a filter: `221`, `math221`, `cs70` (for COMPSCI 70),
   the start of the course name, or your own `[course_aliases]`.
@@ -100,14 +103,14 @@ The index is `.canvas/index.db`, a cache: delete it and `canvas index` rebuilds 
 
 ## AI assistants (MCP)
 
-`canvas mcp` serves what's synced to an AI assistant (Claude Desktop, Claude Code, Cursor...)
+`canvas mcp` serves what's synced to an AI assistant (Claude Desktop, ChatGPT Desktop, Claude Code, Cursor...)
 over the Model Context Protocol, on stdin and stdout. The assistant can search everything,
 read documents and files (PDFs, slides... as text), see what's due, what's new, grades, modules,
 folders, and what you changed locally.
 
-It's read-only and offline: nothing is fetched from Canvas or Ed, nothing is marked read, no
+It's read-only and offline: nothing is fetched from Canvas, Ed or Gradescope, nothing is marked read, no
 setting changes; what's newer than the last sync isn't there (`whats_new` says when that was).
-Paths stay inside the sync folder, and `.canvas/` and the tokens are never handed over.
+Paths stay inside the sync folder, and `.canvas/` and your sign-ins are never handed over.
 The one thing it writes is who started it: the name the AI app gave, when it connected and last
 asked for something (never what), in `~/.config/canvas-sync/links/`. That's how the app's Settings
 says an AI app is linked, without reading anything of the AI app's.
@@ -115,8 +118,10 @@ says an AI app is linked, without reading anything of the AI app's.
 What it hands over is yours to say: Settings → AI assistants → Permissions turns each sort of
 thing off or on (files, announcements, assignments, pages, the syllabus, modules, Ed, recordings,
 grades), and Courses to share turns a whole course off or on; both for every AI app alike, from
-its next question (`[assistant] withheld` in config.toml). What's off is left out of every tool,
-and the assistant is told it isn't shared, not that there's none.
+its next question (`[assistant] withheld` in config.toml). A course you've hidden, or stopped
+syncing, isn't shared unless you turn it on there (`shared`). What's off is left out of every
+tool, however it's asked for, and the assistant is told it isn't shared, not that there's none.
+How an assignment on Gradescope was graded, question by question, goes only with grades.
 
 An AI app gets it by what you install in that app, a file Canvas Sync makes: Settings → AI
 assistants in the app, or `canvas addon`.
@@ -151,8 +156,8 @@ claude mcp add --scope user canvas-sync -- /path/to/canvas-sync/.venv/bin/canvas
 | tool | |
 |---|---|
 | `list_courses` | your courses: code, name, term, what's new, last synced |
-| `search` | everything, as the app's search finds it; by course, kind, dates, source (Ed) |
-| `read` | one document's whole text (with Ed replies), or a file's, in parts |
+| `search` | everything, as the app's search finds it (recordings' transcripts too); by course, kind, dates, source (Ed) |
+| `read` | one document's whole text (with Ed replies; a recording's transcript), or a file's, in parts |
 | `list_items`, `course_overview`, `modules`, `grades` | a course, as its tabs show it |
 | `upcoming` | what's due in the next days, with Canvas's status |
 | `whats_new` | what you haven't opened, or everything since a time; and how the last sync went |
@@ -167,7 +172,7 @@ cd app && npm install        # and Rust, from https://rustup.rs
 npm run tauri dev            # the app starts .venv/bin/canvas serve itself
 ```
 
-The first launch asks for your Canvas address, how to sign in (your school's sign-in page, or an access token) and the sync folder. The app then syncs on launch and every hour (you can change both in Settings). See [app/README.md](app/README.md) for how the shell and backend fit together.
+The first launch asks for your Canvas address, how to sign in (your school's sign-in page, or an access token) and the sync folder. The app then syncs when it starts and every hour (you can change both in Settings). See [app/README.md](app/README.md) for how the shell and backend fit together.
 
 To build the app as a standalone, in `app/`:
 
@@ -194,10 +199,16 @@ again after a rebuild.
     originals/                      ← pristine copies (APFS clones: ~no extra space)
 ~/.config/canvas-sync/
   config.toml                       ← which Canvas, which sync folder, whose account; Ed and Gradescope on or off
-  app.toml                          ← the app's preferences, the default tabs and overview
+  app.toml                          ← the app's preferences (language, theme and colors, when to sync), the default tabs and overview
+  mcp-command.txt                   ← where the app is, for what's installed in AI apps
+  links/                            ← which AI apps started `canvas mcp`, and when
+  models/                           ← the model for search by meaning, if that's turned on
+  backups/                          ← an AI app's config file as it was, before an old entry was taken out
 ```
 
-The Canvas token (or sign-in) and the sign-in to Ed are in the keychain.
+The Canvas token (or sign-in) and the sign-in to Ed are in the keychain. Gradescope's sign-in is
+kept only while the app runs. A recording's video isn't kept: it plays from Kaltura, and is on
+disk only if you download it.
 
 In `.canvas/config.toml`, besides the sync settings:
 
@@ -207,6 +218,8 @@ In `.canvas/config.toml`, besides the sync settings:
   and whether it's hidden.
 - `[ed.courses]` says which Ed course each course is (0: none).
 - `[gradescope.courses]` says which course on Gradescope each course is (0: none).
+- `[assistant]` says what AI apps aren't shown (`withheld`), and the hidden courses they're
+  shown all the same (`shared`).
 
 ## How your changes are treated
 
@@ -238,22 +251,30 @@ layout.py    file → local path(s). Pure: pins > rules > views
 plan.py      remote vs. original vs. disk → list of Actions (nothing is changed)
 execute.py   carries out a Plan
 engine.py    the public API: courses(), plan(scope), apply(), status(), restore(), list_dir(), search(), find()
-sync.py      what a sync does after Canvas: Ed, the index, passages for searching by meaning
+sync.py      what a sync does after Canvas: Ed, recordings, Gradescope, the index, passages for searching by meaning
 state.py     .canvas/state.db: schema and access
 config.py    config.toml and app.toml (written with tomlkit, so comments survive)
 text.py      text out of PDFs, Office files, notebooks, HTML
 search.py    .canvas/index.db (SQLite FTS5): the text inside, and finding it
 meaning.py   search by meaning (an English embedding model, optional)
 catalog.py   everything search can go to by name
-ed.py        Ed: its API (read-only), matching Ed courses to Canvas courses, posts as documents
+documents.py a document's text and address; an assignment on Gradescope and Canvas's of the same work as one
+finding.py   the app's search of what things say (misspellings, meaning)
+ed.py        Ed: signing in through Canvas, its API (read-only), matching Ed courses to Canvas courses, posts as documents
+lti.py       opening a course's external tool as a signed-in browser does
+kaltura.py   lecture recordings (a course's Media Gallery): the list, transcripts, what plays, downloads
+gradescope.py  a course's assignments on Gradescope and what they got, read off its pages, slowly (off until turned on)
 things.py    what can be put somewhere (a thing), and how it's written down
 places.py    the places (Pinned; a course's tabs, overview, tools and links) and their rules
 content.py   what the app shows: overview, items, modules, tools
 browse.py    a folder as the app shows it: disk + Canvas status, links, deleted files
 thumbs.py    preview images for the app's icon view
-server.py    local HTTP API for the desktop app (`canvas serve`)
+notes.py     the notes typed in the app
+migrations.py  what older versions left (folders, config formats), made as this one keeps it
+server.py    local HTTP API for the desktop app (`canvas serve`): routes/, and backend.py (what they share)
 agent.py     your courses for an AI assistant, over MCP (`canvas mcp`): read-only
-assistants.py  AI apps it's added to (their config files), and keeping them pointed at it
+access.py    what AI apps may read (Settings → AI assistants), for every tool alike
+assistants.py  what's installed in AI apps to use it (Claude's extension, ChatGPT's plugin), made from addons/
 cli.py       `canvas` command
 ```
 
@@ -262,6 +283,6 @@ The app (Tauri v2, React, TypeScript) is in `app/`.
 ## Tests
 
 ```sh
-.venv/bin/python -m pytest -q tests     # against a fake Canvas (tests/fake_canvas.py) and a fake Ed
-cd app && npx tsc --noEmit -p . && npm test && npm run check:i18n
+.venv/bin/python -m pytest -q tests     # against a fake Canvas (tests/fake_canvas.py), Ed, Kaltura and Gradescope
+cd app && npx tsc --noEmit -p . && npm test && npm run check:i18n && npm run build
 ```
