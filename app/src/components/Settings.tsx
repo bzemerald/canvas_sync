@@ -231,7 +231,7 @@ function AccountStatus({ account, check }: { account: AccountInfo; check: { ok: 
     return <span className="flex shrink-0 items-center gap-1 text-xs text-muted"><CircleAlert className="size-3.5" />{t("Signed out@@none")}</span>;
   }
   if (!check) return <span className="shrink-0 text-xs text-muted">{t("Checking…")}</span>;
-  if (check.ok) return <span className="flex shrink-0 items-center gap-1 text-xs text-ok"><CheckCircle2 className="size-3.5" />{t("Signed in")}</span>;
+  if (check.ok) return <span className="flex shrink-0 items-center gap-1 text-xs text-ok"><CheckCircle2 className="size-3.5" />{account.auth === "session" ? t("Signed in with SSO") : t("Signed in with an access token")}</span>;
   return (
     <span className="flex shrink-0 items-center gap-1 text-xs text-danger" title={friendly(check.error ?? "")}>
       <CircleAlert className="size-3.5" />
