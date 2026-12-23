@@ -391,14 +391,11 @@ function GradescopeSection({ syncing }: { syncing: boolean }) {
       : state.resting_until ? t("Gradescope refused to answer, so it's left alone until {when}.", { when: shortDate(state.resting_until) })
       : state.error ? gradescopeSaying(state.error) : null);
   return (
-    <Section id="gradescope" title="Gradescope">
-      <Row label={t("Read when syncing")}
+    <Section id="gradescope" title="Gradescope" brand="gradescope">
+      <Row label={t("Enable")}
         hint={
           <>
-            {t("Each course's assignments on Gradescope show up in the course, with what they got and when they're due. Gradescope is opened through Canvas, as you open it from a course's menu. Read-only: nothing is handed in or changed.")}
-            <span className="mt-1 block">
-              {t("Gradescope's terms don't allow apps to read it, so turning this on is your call. Canvas Sync asks no more of it than you would: it stays signed in, reads one page at a time, and stops for hours if Gradescope objects.")}
-            </span>
+            {t("Integrate your grades on Gradescope into the “Grades” tab.")}
             {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
               : state.on && <span className="mt-1 block text-fg-soft">{syncing ? t("Syncing…") : state.ok_at ? t("Last read {when}", { when: shortDate(state.ok_at) }) : t("The next sync reads it.")}</span>}
           </>
@@ -412,7 +409,7 @@ function GradescopeSection({ syncing }: { syncing: boolean }) {
           </button>
         )}>
           <div className="w-full">
-            <p className="mb-2 text-xs leading-relaxed text-muted">{t("A course is matched by opening Gradescope from its menu. For one whose menu doesn't have it, select the course here; the next sync reads it.")}</p>
+            <p className="mb-2 text-xs leading-relaxed text-muted">{t("Select which Canvas course each Gradescope course links to.")}</p>
             <div className="space-y-2">
               {[...linked, ...(showAll ? others : [])].map((c) => (
                 <div key={c.id} className={`flex items-center gap-4 ${c.old && c.course === null ? "opacity-60" : ""}`}>

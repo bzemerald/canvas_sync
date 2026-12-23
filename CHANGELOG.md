@@ -89,8 +89,8 @@ new version.
   follows it: the sidebar, what's selected, buttons, badges, the pages you read.
 - Settings shows whose Canvas and Ed accounts these are as cards: a border, and a fill a shade off
   the page.
-- In Settings, other sites and apps have their icons before their names: Canvas, Ed, Claude,
-  ChatGPT (and where AI apps are linked while setting up).
+- In Settings, other sites and apps have their icons before their names: Canvas, Ed, Gradescope,
+  Claude, ChatGPT (and where AI apps are linked while setting up).
 - Settings no longer scrolls sideways (a scrollbar along its bottom, with scrollbars always shown).
 - Settings → Gradescope can read Gradescope when syncing (off until you turn it on; it takes a
   sign-in to Canvas with SSO): each course's assignments there show up in the course, tagged
