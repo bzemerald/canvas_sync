@@ -424,14 +424,16 @@ def routes(b: Backend) -> APIRouter:
     @r.post("/assistants/{app_id}/package")
     def assistant_package(app_id: str) -> dict[str, Any]:
         """The package to install in the app, put in Downloads: opened, where that's the app
-        asking whether to install it; else shown there, to add in the app."""
+        asking whether to install it; shown there, when the app that would ask isn't here; left
+        there, for an app it's added in by hand (the app says how: Downloads stays where it is)."""
         app = assistant(app_id)
         try:
             path = assistants.package(app, assistants.downloads())
         except OSError as err:
             raise HTTPException(400, str(err))
         opened = app.opens and app.found.exists()
-        open_path(path, reveal=not opened)
+        if app.opens:
+            open_path(path, reveal=not opened)
         return {"path": str(path), "opened": opened}
 
     @r.get("/assistants/{app_id}/preview")

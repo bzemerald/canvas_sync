@@ -243,7 +243,7 @@ def test_api(no_real_ai_apps: Path, root, monkeypatch: pytest.MonkeyPatch):
                                 "package": "Canvas Sync for ChatGPT.zip", "opens": False}
         assert got["claude-desktop"]["opens"] and not got["claude-desktop"]["installed"]
 
-        # A package: in Downloads, and shown there to add in the app...
+        # A package: in Downloads, left there for one that's added in the app by hand...
         made = api.post("/api/assistants/codex/package").json()
         plugin = no_real_ai_apps / "Downloads" / "Canvas Sync for ChatGPT.zip"
         assert made == {"path": str(plugin), "opened": False} and zipfile.is_zipfile(plugin)
@@ -253,7 +253,7 @@ def test_api(no_real_ai_apps: Path, root, monkeypatch: pytest.MonkeyPatch):
         made = api.post("/api/assistants/claude-desktop/package").json()
         extension = no_real_ai_apps / "Downloads" / "Canvas Sync.mcpb"
         assert made == {"path": str(extension), "opened": True}
-        assert opened == [(plugin, True), (extension, True), (extension, False)]
+        assert opened == [(extension, True), (extension, False)]  # (the plugin is left in Downloads: the app says how it's added)
         assert not desktop.path.exists() and not codex.path.exists()  # (nothing of theirs is written)
         assert api.post("/api/assistants/cursor/package").status_code == 404
 
