@@ -25,6 +25,8 @@ new version.
   question.
 - Courses to share, below it, keeps a whole course from AI apps: each course is its sidebar icon,
   ringed or struck through the same way.
+- Hidden courses (and ones not synced any more) aren't shared with AI apps unless you turn them
+  on under Courses to share → Hidden courses, which says how many are.
 - Setting up for the first time ends by offering to link the AI apps found on this computer (it
   can be skipped, and done later in Settings), and then asks what they can read.
 - `canvas addon claude` and `canvas addon chatgpt` write those files from the command line.

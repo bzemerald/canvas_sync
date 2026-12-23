@@ -25,7 +25,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import __version__, assistants, content, finding
-from .access import KIND_VIEW, Refused, Scope, views_of
+from .access import KIND_VIEW, Refused, Scope, unshared, views_of
 from .config import PREFS_FILE, Account, ConfigError
 from .courses import course_label, pick_courses
 from .documents import whole_url
@@ -185,7 +185,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
 
     def sharing(e: Engine) -> Scope:
         """What this call may give, as the student has it set now."""
-        return Scope(e.settings.withheld, {c.id: e.layout.course_dir(c).as_posix() for c in e.state.courses()})
+        return Scope(unshared(e.settings), {c.id: e.layout.course_dir(c).as_posix() for c in e.state.courses()})
 
     def course_of(e: Engine, wanted: str, may: Scope) -> Course:
         """The course called `wanted`, of those shared with AI apps (one that isn't: refused)."""
@@ -286,14 +286,15 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
     def list_courses(include_hidden: bool = False) -> dict[str, Any]:
         """The student's courses: id, code (what the app calls it), name, term, how many things
         are new (not opened yet), when it last synced. Hidden courses (and ones not synced any
-        more) only with include_hidden. `sync_root`: the folder every path is in (relative to)."""
+        more) only with include_hidden, and of those only the ones the student chose to share.
+        `sync_root`: the folder every path is in (relative to)."""
         with engine() as e:
             synced = e.state.synced_at()
             out = []
             may = sharing(e)
             for c in content.courses(e):
-                if not may.course(c["id"]) or ((c["hidden"] or c["excluded"]) and not include_hidden):
-                    continue
+                if ((c["hidden"] or c["excluded"]) and not include_hidden) or not may.course(c["id"]):
+                    continue  # (one put away and not asked for wasn't left out for not being shared)
                 out.append({"id": c["id"], "code": c["label"], "name": c["name"], "term": c["term_label"],
                             "new": c["new"], "synced_at": synced.get(c["id"]), "folder": c["dir"],
                             **({"hidden": True} if c["hidden"] else {}), **({"not_syncing": True} if c["excluded"] else {})})

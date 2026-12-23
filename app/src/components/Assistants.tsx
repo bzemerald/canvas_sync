@@ -9,7 +9,7 @@ import * as api from "../lib/api";
 import { CourseIcon, iconFor } from "../lib/courseIcons";
 import { shortDate } from "../lib/dates";
 import { friendly } from "../lib/errors";
-import { t } from "../lib/i18n";
+import { t, tn } from "../lib/i18n";
 import { VIEWS } from "../lib/kinds";
 import type { ViewName } from "../lib/things";
 import { Button } from "./Dialog";
@@ -216,8 +216,8 @@ export function PermissionSwitches({ of: { access, error, turnView } }: { of: Ac
 }
 
 /** Each course, as the icon the sidebar has for it, under its term: shared with AI apps, or not
- * at all. Those the sidebar has first; the rest (hidden, or not synced any more: an AI app reads
- * them only when asked for by name) are put away below. */
+ * at all. Those the sidebar has first; the rest (hidden, or not synced any more: not shared
+ * unless turned on here) are put away below, with how many of them are shared said beside. */
 export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Access }) {
   const [courses, setCourses] = useState<api.Course[]>([]);
   useEffect(() => void api.courses().then(setCourses, () => {}), []);
@@ -238,12 +238,15 @@ export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Acce
     </div>
   ));
   const hidden = courses.filter(away);
+  const shared = hidden.filter((c) => !access.courses.includes(c.id)).length;
   return (
     <div className="w-full">
       {group(courses.filter((c) => !away(c)))}
       {hidden.length > 0 && (
         <details>
-          <summary className="mb-2 cursor-default text-xs text-muted select-none hover:text-fg">{t("Hidden courses")}</summary>
+          <summary className="mb-2 cursor-default text-xs text-muted select-none hover:text-fg">
+            {t("Hidden courses")} · {shared ? tn("1 shared", "{n} shared", { n: shared }) : t("not shared")}
+          </summary>
           {group(hidden)}
         </details>
       )}

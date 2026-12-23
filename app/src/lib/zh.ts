@@ -601,6 +601,8 @@ export const zh: Record<string, string> = {
   "Unhide": "取消隐藏",
   "Hide…": "隐藏…",
   "Hidden courses": "已隐藏的课程",
+  "{n} shared": "共享了 {n} 门",
+  "not shared": "未共享",
   "Hid “{name}”": "已隐藏“{name}”",
 
   // -- course icons

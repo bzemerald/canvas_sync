@@ -158,13 +158,15 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 
 # What AI apps (canvas mcp) aren't shown, as set in the app (Settings → AI assistants): a view,
 # of no course (that sort of thing in every course: files, announcements, assignments, pages,
-# syllabus, modules, ed, recordings, grades), or a course, all of it.
+# syllabus, modules, ed, recordings, grades), or a course, all of it. A course that's hidden (or
+# not synced any more) isn't shown either, unless it's in `shared`.
 #
 # [assistant]
 # withheld = [
 #     {type = "view", view = "grades"},
 #     {type = "course", course = 12345},
 # ]
+# shared = [{type = "course", course = 23456}]
 """
 
 ICON_KEYS = ("icon", "color", "emoji")
@@ -235,6 +237,7 @@ class Settings:
     course_order: list[int] = field(default_factory=list)
     ed_courses: dict[int, int] = field(default_factory=dict)  # a course's Ed course (0: none, as you chose)
     withheld: list[Thing] = field(default_factory=list)  # what AI apps aren't shown (access.py)
+    shared: list[Thing] = field(default_factory=list)  # hidden courses they're shown all the same
 
     @classmethod
     def load(cls, path: Path) -> Settings:
@@ -282,6 +285,7 @@ class Settings:
             course_order=[int(x) for x in sidebar.get("course_order", [])],
             ed_courses={int(k): int(v) for k, v in data.get("ed", {}).get("courses", {}).items()},
             withheld=_withheld(data),
+            shared=_withheld(data, "shared"),
         )
         for name, allowed in CHOICES.items():
             if getattr(s, name) not in allowed:
@@ -322,33 +326,38 @@ def _withheld_thing(d: Any) -> Thing | None:
     return thing if thing is not None and set(d) <= set(thing.to_dict()) else None
 
 
-def _withheld(data: dict[str, Any]) -> list[Thing]:
-    """What AI apps aren't shown: the things that make sense, each once."""
+def _withheld(data: dict[str, Any], key: str = "withheld") -> list[Thing]:
+    """What AI apps aren't shown (or `shared`: what they are all the same): the things that make
+    sense, each once."""
     table = data.get("assistant")
-    rows = table.get("withheld", []) if isinstance(table, dict) else []
+    rows = table.get(key, []) if isinstance(table, dict) else []
     return list(dict.fromkeys(t for t in map(_withheld_thing, rows if isinstance(rows, list) else []) if t is not None))
 
 
-def save_withheld(path: Path, things: list[Thing]) -> None:
-    """What AI apps aren't shown ([assistant] withheld); none: nothing about it is kept. Rows
-    that aren't understood here stay."""
+def save_withheld(path: Path, things: list[Thing], shared: list[Thing] | None = None) -> None:
+    """What AI apps aren't shown ([assistant] withheld), and the hidden courses they are all the
+    same (`shared`; None: as they are); none: nothing about it is kept. Rows that aren't
+    understood here stay."""
     with _editing(path, spaced=True) as doc:
         table = doc.get("assistant")
         if table is None:
-            if not things:
+            if not things and not shared:
                 return
             table = doc["assistant"] = tomlkit.table()
-        old = table.get("withheld", [])
-        rows = tomlkit.array()
-        for d in [t.to_dict(compact=True) for t in things] + [
-                dict(d) for d in (old if isinstance(old, list) else []) if _withheld_thing(d) is None]:
-            row = tomlkit.inline_table()
-            row.update(d)
-            rows.append(row)
-        if "withheld" in table:
-            del table["withheld"]
-        if len(rows):
-            table["withheld"] = rows.multiline(True)
+        for key, new in (("withheld", things), ("shared", shared)):
+            if new is None:
+                continue
+            old = table.get(key, [])
+            rows = tomlkit.array()
+            for d in [t.to_dict(compact=True) for t in new] + [
+                    dict(d) for d in (old if isinstance(old, list) else []) if _withheld_thing(d) is None]:
+                row = tomlkit.inline_table()
+                row.update(d)
+                rows.append(row)
+            if key in table:
+                del table[key]
+            if len(rows):
+                table[key] = rows.multiline(True)
         if not table:
             del doc["assistant"]
 

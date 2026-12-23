@@ -7,6 +7,9 @@ is one of a course's views, of no course in particular: that sort of thing in ev
 views (an announcement on Ed) is withheld with any of them. What's shared of a course is what
 the views leave.
 
+A course put away (hidden in the app, or not synced any more) isn't shared unless the student
+says so there: `shared`, beside `withheld`. `unshared` is what that comes to.
+
 What a result left out for that is named in it (`withheld`), and a call for only that is refused,
 saying so: the assistant can tell the student it isn't shared, not that there's none.
 """
@@ -14,11 +17,14 @@ saying so: the assistant can tell the student it isn't shared, not that there's 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .documents import on_ed
 from .paths import under
 from .things import Thing, course_thing, view
+
+if TYPE_CHECKING:
+    from .config import Settings
 
 # What can be withheld, in the order Settings lists it.
 VIEWS = ("files", "announcements", "assignments", "pages", "syllabus", "modules", "ed", "recordings", "grades")
@@ -57,6 +63,40 @@ def things_of(views: Iterable[str], courses: Iterable[int] = ()) -> list[Thing]:
     if bad := [v for v in wanted if v not in VIEWS]:
         raise ValueError(f"can't be withheld: {', '.join(map(str, bad))} (what can: {', '.join(VIEWS)})")
     return [view(None, v) for v in VIEWS if v in wanted] + [course_thing(c) for c in sorted(set(courses))]
+
+
+def put_away(s: Settings) -> set[int]:
+    """The courses not shared unless the student says so: hidden, or not synced any more."""
+    return {*s.hidden, *s.exclude}
+
+
+def unshared(s: Settings) -> list[Thing]:
+    """What AI apps aren't shown, as it stands: what's withheld, and the courses put away that
+    aren't shared all the same."""
+    off = put_away(s) - {t.course for t in s.shared if t.type == "course"} - set(withheld_courses(s.withheld))
+    return [*s.withheld, *(course_thing(c) for c in sorted(off))]
+
+
+def choose(s: Settings, views: Iterable[str] | None = None,
+           courses: Iterable[int] | None = None) -> tuple[list[Thing], list[Thing]]:
+    """What config.toml keeps (`withheld`, `shared`) for these views and courses not shared (None:
+    as they are). A course turned is written down only where that isn't how it would be anyway
+    (shared, unless put away); one left as it was stays as written, so what was chosen for it
+    outlasts hiding it and showing it again."""
+    was = set(withheld_courses(unshared(s)))
+    now = was if courses is None else set(courses)
+    off = set(withheld_courses(s.withheld))
+    on = {t.course for t in s.shared if t.type == "course" and t.course is not None}
+    away = put_away(s)
+    for c in was ^ now:
+        off.discard(c)
+        on.discard(c)
+        if c in now and c not in away:
+            off.add(c)
+        elif c not in now and c in away:
+            on.add(c)
+    return (things_of(withheld_views(s.withheld) if views is None else views, off),
+            [course_thing(c) for c in sorted(on)])
 
 
 class Refused(Exception):

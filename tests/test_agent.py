@@ -392,6 +392,43 @@ view = "grades"
         assert tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"] == kept[1:]
 
 
+def test_a_hidden_course_isnt_shared_unless_chosen(root, course):
+    synced(root, course)
+    config = root / ".canvas" / "config.toml"
+    before = config.read_text()
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        hide = lambda hidden, **more: api.post("/api/courses/1/hide", json={"hidden": hidden, **more})
+        access = lambda **changes: api.put("/api/assistants/access", json=changes).json()["courses"]
+        assert hide(True).status_code == 200
+        assert api.get("/api/assistants/access").json()["courses"] == [1]  # (hidden: not shared)
+        # Listed with the hidden ones or not, it isn't there; only asking for those says some were left out.
+        assert ok(root, "list_courses") == {"sync_root": str(root), "courses": []}
+        listed = ok(root, "list_courses", include_hidden=True)
+        assert listed["courses"] == [] and "some courses" in listed["withheld"]
+        assert "doesn't share this course" in call(root, "grades", course="1")[1]
+        assert "doesn't share this course" in call(root, "read", path=f"{COURSE}/Files/hw6.pdf")[1]
+
+        # Shared all the same: there when asked for, as a hidden course was before.
+        assert access(courses=[]) == []
+        assert tomlkit.parse(config.read_text()).unwrap()["assistant"] == {"shared": [{"type": "course", "course": 1}]}
+        assert ok(root, "list_courses")["courses"] == []
+        assert [c["hidden"] for c in ok(root, "list_courses", include_hidden=True)["courses"]] == [True]
+        assert not call(root, "grades", course="1")[0]
+        assert access(withheld=["grades"]) == []  # (what's shared of it changed: still shared)
+        assert access(withheld=[]) == []
+
+        # Not shared again: nothing is written of it, so shown again it's shared like any course.
+        assert access(courses=[1]) == [1]
+        assert "assistant" not in tomlkit.parse(config.read_text())
+        assert hide(False).status_code == 200 and api.get("/api/assistants/access").json()["courses"] == []
+        # One withheld before it was hidden stays withheld when it's shown again.
+        assert access(courses=[1]) == [1] and hide(True).status_code == 200 and access(withheld=["ed"]) == [1]
+        assert hide(False).status_code == 200 and api.get("/api/assistants/access").json()["courses"] == [1]
+        # Not synced any more is put away too.
+        assert access(courses=[], withheld=[]) == [] and config.read_text() == before
+        assert hide(False, syncing=False).status_code == 200 and access() == [1]
+
+
 def test_a_course_that_isnt_shared(root, course):
     synced(root, course)
     assert [c["code"] for c in ok(root, "list_courses")["courses"]] == ["MATH 221"]

@@ -614,7 +614,8 @@ export interface AssistantLink {
  * and others. */
 export const assistantLinks = () => api<{ apps: Record<string, AssistantLink>; others: AssistantLink[] }>("/assistants/links");
 /** What AI apps may read (src/canvas_sync/access.py), every one of them alike: the views that can
- * be withheld, in the order to list them, and those that are; the courses that are, all of each. */
+ * be withheld, in the order to list them, and those that are; the courses that aren't shared, all
+ * of each (withheld; or hidden, and not shared all the same). */
 export interface AssistantAccess {
   views: ViewName[];
   withheld: ViewName[];
