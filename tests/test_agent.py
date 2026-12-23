@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
+import json
 import shutil
 import sys
 import time
@@ -626,3 +628,57 @@ withheld = [
         assert all(r in kept for r in rows) and len(kept) == 4, kept
         assert api.put("/api/assistants/access", json={"withheld": [], "courses": []}).status_code == 200
         assert tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"] == rows
+
+
+def seen(root: Path, **args: Any) -> tuple[dict[str, Any], list[Any]]:
+    """What `view` said, and the pictures it gave."""
+    async def go() -> tuple[dict[str, Any], list[Any]]:
+        async with Client(create_server(Account(BASE, root))) as c:
+            r = await c.call_tool("view", args)
+            assert not r.is_error, r.content[0].text
+            return json.loads(r.content[0].text), list(r.content[1:])
+    return asyncio.run(go())
+
+
+def test_a_file_is_looked_at_as_pictures(root, course):
+    """An image, a PDF's pages: what the model sees itself, with no path of this computer's."""
+    from PIL import Image
+
+    def sized(picture: Any) -> tuple[int, int]:
+        assert (picture.type, picture.mime_type) == ("image", "image/jpeg")
+        return Image.open(io.BytesIO(base64.b64decode(picture.data))).size
+
+    pdf = io.BytesIO()
+    Image.new("RGB", (850, 1100), "white").save(pdf, "PDF", save_all=True,
+                                                 append_images=[Image.new("RGB", (850, 1100), c) for c in ("red", "green", "blue", "gray", "black")])
+    course.put(300, "scan.pdf", pdf.getvalue(), folder=10)
+    drawing = io.BytesIO()
+    Image.new("RGBA", (4000, 1000), (0, 0, 0, 0)).save(drawing, "PNG")
+    course.put(301, "figure.png", drawing.getvalue(), folder=10)
+    course.put(302, "notes.txt", b"just words", folder=10)
+    pull(root, course)
+
+    said, pictures = seen(root, path=f"{COURSE}/Files/scan.pdf")
+    assert (said["path"], said["pages"], said["shown"], said["course"]) == (f"{COURSE}/Files/scan.pdf", 6, [1], "MATH 221")
+    assert "page=2" in said["more"] and [max(sized(p)) for p in pictures] == [1568]
+    assert str(root) not in json.dumps(said)  # (where the folder is isn't said)
+    # More at a time, up to four; the last ones say there's no more.
+    said, pictures = seen(root, path=f"{COURSE}/Files/scan.pdf", page=2, pages=9)
+    assert (said["shown"], len(pictures)) == ([2, 3, 4, 5], 4) and "page=6" in said["more"]
+    said, pictures = seen(root, path=f"{COURSE}/Files/scan.pdf", page=6, pages=4)
+    assert (said["shown"], len(pictures), "more" in said) == ([6], 1, False)
+    assert "no page 7" in call(root, "view", path=f"{COURSE}/Files/scan.pdf", page=7)[1]
+
+    # An image is itself, no bigger than a model takes (and nothing see-through).
+    said, pictures = seen(root, path=f"{COURSE}/Files/figure.png")
+    assert (said["pages"], said["shown"]) == (1, [1]) and sized(pictures[0]) == (1568, 392)
+
+    # What can't be drawn says so, and where its text is; what isn't shared isn't shown.
+    assert "read gives the text" in call(root, "view", path=f"{COURSE}/Files/notes.txt")[1]
+    assert "outside the sync folder" in call(root, "view", path="/etc/passwd")[1]
+    assert "no such file" in call(root, "view", path=f"{COURSE}/Files/none.pdf")[1]
+    withhold(root, "files")
+    assert "doesn't share" in call(root, "view", path=f"{COURSE}/Files/scan.pdf")[1]
+    save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
+    for path in (f"{COURSE}/Files/scan.pdf", f"./{COURSE}/Files/scan.pdf", f"{COURSE.lower()}/Files/scan.pdf"):
+        assert "doesn't share this course" in call(root, "view", path=path)[1], path

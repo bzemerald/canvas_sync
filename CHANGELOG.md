@@ -34,6 +34,9 @@ new version.
 - AI apps aren't told where your sync folder is on the computer (a path with your user name in it)
   unless you turn on Folder location, the last of Permissions. Without it they read everything as
   before; only apps that open files themselves (Claude Code, say) need it.
+- AI apps can look at a synced image, or a PDF's pages, as pictures (`view`): scans, handwritten
+  notes and figures that have no text to read. It needs no path of your computer's, and gives
+  only what's shared.
 - Courses to share, below it, keeps a whole course from AI apps: each course is its sidebar icon,
   ringed or struck through the same way.
 - Hidden courses (and ones not synced any more) aren't shared with AI apps unless you turn them

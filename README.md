@@ -105,7 +105,7 @@ The index is `.canvas/index.db`, a cache: delete it and `canvas index` rebuilds 
 
 `canvas mcp` serves what's synced to an AI assistant (Claude Desktop, ChatGPT Desktop, Claude Code, Cursor...)
 over the Model Context Protocol, on stdin and stdout. The assistant can search everything,
-read documents and files (PDFs, slides... as text), see what's due, what's new, grades, modules,
+read documents and files (PDFs, slides... as text), look at images and pages as pictures, see what's due, what's new, grades, modules,
 folders, and what you changed locally.
 
 It's read-only and offline: nothing is fetched from Canvas, Ed or Gradescope, nothing is marked read, no
@@ -161,6 +161,7 @@ claude mcp add --scope user canvas-sync -- /path/to/canvas-sync/.venv/bin/canvas
 | `list_courses` | your courses: code, name, term, what's new, last synced |
 | `search` | everything, as the app's search finds it (recordings' transcripts too); by course, kind, dates, source (Ed) |
 | `read` | one document's whole text (with Ed replies; a recording's transcript), or a file's, in parts |
+| `view` | an image, or a PDF's pages, as pictures the assistant looks at itself (scans, handwriting, figures) |
 | `list_items`, `course_overview`, `modules`, `grades` | a course, as its tabs show it |
 | `upcoming` | what's due in the next days, with Canvas's status |
 | `whats_new` | what you haven't opened, or everything since a time; and how the last sync went |

@@ -13,6 +13,7 @@ Use the Canvas Sync tools to answer questions about the student's courses. They 
 - `course_overview` sums one course up. `upcoming` is what's due soon; `whats_new`, what the student hasn't seen.
 - `list_items` lists one kind of a course's things: announcements, assignments, pages, Ed posts, recordings, the syllabus. `modules` gives the modules in order.
 - `list_files` browses synced folders; `read` gives the whole text of a document or file. Long ones come in parts: pass the next `offset`.
+- `view` shows an image, or a PDF's pages, as pictures: for scans, handwriting and figures, where `read` has no text or how it looks matters.
 - `grades` is the grade Canvas shows and each graded score. `local_changes` is what the student changed in their copies.
 
 Use the course, kind and id (or path) that results come with. Don't guess ids. Ask which course is meant when the results don't make it clear.

@@ -13,6 +13,7 @@ makes a `Scope` of the settings as they are now, asks it, and its result says wh
 from __future__ import annotations
 
 import functools
+import json
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
@@ -37,6 +38,7 @@ from .paths import as_on_disk
 from .migrations import migrate_folder_names
 from .search import Hit
 from .text import extract, html_to_text, slides
+from .thumbs import pictures
 from .things import Thing, of_item
 from .times import time_of
 
@@ -68,6 +70,8 @@ READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 KINDS = ("file", "announcement", "assignment", "page", "syllabus", "post", "recording")
 MODULE_VIEW = {"File": "files", "Page": "pages", "Assignment": "assignments", "Quiz": "assignments",
                "Discussion": "announcements"}  # the view a module's item is of, by what Canvas calls it
+VIEW_PX = 1568  # a picture's long side: what models that see take without shrinking it again
+VIEW_PAGES = 4  # pages shown a call
 TEXT_MAX = 20_000  # characters of a document or file handed over at a time
 LIST_MAX = 100
 PREVIEW = 160  # characters of a result's start, when only its name matched
@@ -368,6 +372,48 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
             return may.note({"results": [found(e, h) for h in results[:limit]],                              # (Words taken for others say what's written somewhere: only when it's somewhere shared.)
                              **({"corrected": corrected} if corrected and results else {})})
 
+    def shared_file(e: Engine, may: Scope, path: str) -> tuple[str, Path]:
+        """A file asked for by path, if it's shared: its path as the folder has it, and where it is."""
+        may.need("files")
+        path = relative(e, path)
+        try:
+            target = inside(e.root, path)
+        except ValueError as err:
+            raise ToolError(str(err))
+        rec = e.state.by_path(path)
+        may.need_course(rec.course_id if rec else None, path)
+        if target.is_dir():
+            raise ToolError("That's a folder: list_files shows what's in it.")
+        if not target.is_file():
+            raise ToolError("There's no such file in the sync folder (list_files shows what there is).")
+        return path, target
+
+    @mcp.tool(annotations=READ, structured_output=False)
+    def view(path: str, page: int = 1, pages: int = 1) -> list[Any]:
+        """Look at a synced file, as pictures: an image, or a PDF's pages (scans, handwriting,
+        figures, slides saved as PDF: what `read` gives no text for, or where how it looks
+        matters). path: relative to the sync folder, as search and list_files give it. page: the
+        first to show (1 is the first); pages: how many, up to 4 a call. Other documents (Word,
+        PowerPoint...) show their first page only, where the computer can draw them: `read` has
+        their text. First what's shown (which pages, of how many), then the pictures."""
+        try:
+            with engine() as e:
+                may = sharing(e)
+                path, target = shared_file(e, may, path)
+                try:
+                    shown, total = pictures(target, page, max(1, min(pages, VIEW_PAGES)), VIEW_PX)
+                except ValueError as err:
+                    raise ToolError(f"{str(err).capitalize()} (read gives the text of what it can).")
+                if not shown:
+                    raise ToolError(f"There's no page {page}: it has {total}.")
+                first = max(page, 1)
+                said = file(e, path, pages=total, shown=list(range(first, first + len(shown))))
+                if first + len(shown) <= total:
+                    said["more"] = f"call again with page={first + len(shown)} for the next"
+                return [json.dumps(_localized(said), ensure_ascii=False), *(Image(data=x, format="jpeg") for x in shown)]
+        except Refused as err:  # (not shared with AI apps)
+            raise ToolError(str(err))
+
     @tool
     def read(course: str | None = None, kind: str | None = None, id: str | None = None, path: str | None = None,
              offset: int = 0, max_chars: int = TEXT_MAX) -> dict[str, Any]:
@@ -381,22 +427,11 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         if path:
             with engine() as e:
                 may = sharing(e)
-                may.need("files")
-                path = relative(e, path)
-                try:
-                    target = inside(e.root, path)
-                except ValueError as err:
-                    raise ToolError(str(err))
-                rec = e.state.by_path(path)
-                may.need_course(rec.course_id if rec else None, path)
-                if target.is_dir():
-                    raise ToolError("That's a folder: list_files shows what's in it.")
-                if not target.is_file():
-                    raise ToolError("There's no such file in the sync folder (list_files shows what there is).")
+                path, target = shared_file(e, may, path)
                 text = (target.suffix.lower() == ".pptx" and slides(target)) or extract(target)
                 out = file(e, path, **_page(text, offset, max_chars))
                 if not text:
-                    out["note"] = "No text could be read from this file (an image, a scan, or a format that isn't read)."
+                    out["note"] = "No text could be read from this file (an image, a scan, or a format that isn't read): view shows it as a picture."
                 return out
         if not (course and kind):
             raise ToolError("Say which: a file's path, or course + kind + id (as search and list_items give them).")

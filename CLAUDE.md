@@ -90,7 +90,9 @@ without the Canvas website or Finder.
     request). Routes stay thin: what they do is in the modules, so the command line and
     `agent.py` get the same answers. Tests patch Canvas at `backend.CanvasClient`.
   - `agent.py`: `canvas mcp`, the courses for an AI assistant over MCP (the `mcp` SDK, 2.x:
-    `MCPServer`). Read-only: nothing marked seen, no Canvas or Ed calls. All it writes is who
+    `MCPServer`). Read-only: nothing marked seen, no Canvas or Ed calls. `view` gives a file as
+    pictures (an image, a PDF's pages: `thumbs.pictures`), in the result itself, so a model sees
+    it with no path of this computer's. All it writes is who
     started it and when, in the app's own folder (`links/`: `assistants.linked`, from a middleware
     around every message; never what was asked), which is how Settings says what's linked without
     reading anything of an AI app's.

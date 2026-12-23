@@ -8,6 +8,7 @@ edited file gets a fresh thumbnail and a moved sync folder keeps them.
 from __future__ import annotations
 
 import hashlib
+import io
 import shutil
 import subprocess
 import sys
@@ -90,6 +91,55 @@ def _render(src: Path, px: int):  # -> PIL.Image.Image
         img = ImageOps.exif_transpose(im)
         img.thumbnail((px, px))
         return img.copy()
+
+
+def _flat(img):  # -> PIL.Image.Image
+    """Without transparency (on white), as a JPEG takes it."""
+    from PIL import Image
+
+    if img.mode == "RGB":
+        return img
+    bg = Image.new("RGB", img.size, "white")
+    bg.paste(img, mask=img.convert("RGBA").getchannel("A"))
+    return bg
+
+
+def pictures(src: Path, first: int = 1, count: int = 1, px: int = 1568) -> tuple[list[bytes], int]:
+    """A file as pictures to look at (JPEGs, `px` on the long side at most): an image itself; a
+    PDF's pages, `count` of them from page `first` (1 is the first); on macOS, what Quick Look
+    draws of the rest (its first page only). With how many pages there are. ValueError: it can't
+    be drawn."""
+    kind = src.suffix.lower()
+    if kind not in SUPPORTED:
+        raise ValueError("no picture can be made of this kind of file")
+    first, imgs = max(first, 1), []
+    try:
+        if kind == ".pdf":
+            import pypdfium2 as pdfium
+
+            with PDFIUM_LOCK:
+                pdf = pdfium.PdfDocument(src)
+                try:
+                    total = len(pdf)
+                    for n in range(first - 1, min(first - 1 + max(count, 1), total)):
+                        page = pdf[n]
+                        width, height = page.get_size()
+                        imgs.append(page.render(scale=px / max(width, height, 1)).to_pil())
+                        page.close()
+                finally:
+                    pdf.close()
+        else:
+            total = 1
+            if first == 1:
+                imgs.append(_render(src, px))
+    except Exception as err:  # (a broken file, or Quick Look gave nothing)
+        raise ValueError("this file couldn't be drawn") from err
+    out = []
+    for img in imgs:
+        buf = io.BytesIO()
+        _flat(img).save(buf, "JPEG", quality=85)
+        out.append(buf.getvalue())
+    return out, total
 
 
 def _quick_look(src: Path, px: int):  # -> PIL.Image.Image
