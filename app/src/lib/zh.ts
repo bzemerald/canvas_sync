@@ -322,6 +322,8 @@ export const zh: Record<string, string> = {
   "No supported AI app found on this computer.": "这台电脑上没找到支持的 AI 应用。",
   "You install it in the AI app yourself, from a file Canvas Sync gives you. It reads what's synced here, and can't change anything.": "由你自己在 AI 软件里安装 Canvas Sync 给你的文件。它只读取这里已同步的内容，不能改动任何东西。",
   "Install in {app}…": "安装到 {app}…",
+  "Folder location": "文件夹位置",
+  "Where your sync folder is on this computer (its full path, which has your user name in it). AI apps that work with files themselves need it to open yours; the rest don't.": "同步文件夹在这台电脑上的位置（完整路径，里面带着你的用户名）。自己能操作文件的 AI app 需要它才能打开你的文件；其他的用不到。",
   "Linked": "已连接",
   "Linked to another copy of Canvas Sync": "连接的是另一份 Canvas Sync",
   "Last linked {when}": "上次连接：{when}",

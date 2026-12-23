@@ -122,6 +122,9 @@ its next question (`[assistant] withheld` in config.toml). A course you've hidde
 syncing, isn't shared unless you turn it on there (`shared`). What's off is left out of every
 tool, however it's asked for, and the assistant is told it isn't shared, not that there's none.
 How an assignment on Gradescope was graded, question by question, goes only with grades.
+Where the sync folder is on your computer isn't told unless you turn on Folder location there
+(`[assistant] folder`): paths are given from the folder, which is all the tools need. An app that
+opens files itself (Claude Code, say) needs it turned on to reach yours.
 
 An AI app gets it by what you install in that app, a file Canvas Sync makes: Settings → AI
 assistants in the app, or `canvas addon`.

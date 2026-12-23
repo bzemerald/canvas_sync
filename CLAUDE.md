@@ -289,7 +289,9 @@ without the Canvas website or Finder.
     - `[gradescope.courses]`: each course's course on Gradescope (0: none).
     - `[assistant]` `withheld`: what AI apps aren't shown (access.py), a list of things; `shared`:
       the hidden courses they're shown all the same. (Rows that say more than a thing are another
-      version's: not read, and left as they are.)
+      version's: not read, and left as they are.) `folder`: true when they're told where the sync
+      folder is (`Scope.folder`; `list_courses`' `sync_root`). Off unless turned on: anything new
+      that would say an absolute path asks it.
   - Notes typed on an overview: `<sync folder>/.canvas/notes/<course>/<id>.md`.
   - `~/.config/canvas-sync/app.toml`: app prefs (language, `appearance` and `color_scheme`, auto
     sync, the default `tabs` and `overview`: views of no course). Tests must never touch the real

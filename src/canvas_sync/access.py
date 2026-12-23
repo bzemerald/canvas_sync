@@ -10,6 +10,10 @@ the views leave.
 A course put away (hidden in the app, or not synced any more) isn't shared unless the student
 says so there: `shared`, beside `withheld`. `unshared` is what that comes to.
 
+Where the sync folder is on the computer (a path with the student's name in it, as a rule) isn't
+told either, unless turned on there (`folder`): paths are given from the folder, and the tools
+take them so.
+
 What a result left out for that is named in it (`withheld`), and a call for only that is refused,
 saying so: the assistant can tell the student it isn't shared, not that there's none.
 """
@@ -118,11 +122,13 @@ class Refused(Exception):
 class Scope:
     """What one call may give. What it had to leave out is kept (`note` puts it in the result)."""
 
-    def __init__(self, withheld: Iterable[Thing], dirs: dict[int, str] | None = None, root: Path | None = None):
+    def __init__(self, withheld: Iterable[Thing], dirs: dict[int, str] | None = None, root: Path | None = None,
+                 folder: bool = False):
         """`dirs`: each course's folder in the sync folder (a withheld course's is withheld).
         `root`: the sync folder, to tell a path that gets into one another way (a link to it, or
-        to something in it)."""
+        to something in it). `folder`: where the sync folder is may be told."""
         withheld = list(withheld)
+        self.folder = folder
         self.withheld = frozenset(withheld_views(withheld))
         self.courses = frozenset(withheld_courses(withheld))
         self.dirs = [d for c, d in (dirs or {}).items() if c in self.courses]

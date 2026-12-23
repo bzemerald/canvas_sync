@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from .. import access, assistants, ed, gradescope
 from ..api import Auth, parse_json, signed_out
 from ..backend import Backend, canvas_command, mcp_args
-from ..config import (CHOICES, Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses,
+from ..config import (CHOICES, Account, AppPrefs, ConfigError, Settings, save_shares_folder, save_withheld, set_course_select, set_ed_courses,
                       set_gradescope_courses)
 from ..courses import course_label
 from ..engine import Engine
@@ -74,6 +74,7 @@ class AccessRequest(BaseModel):
     """What AI apps aren't shown; what's left out stays."""
     withheld: list[str] | None = None  # the views (access.VIEWS)
     courses: list[int] | None = None  # the courses not shared, all of each
+    folder: bool | None = None  # where the sync folder is, told or not
 
 
 class EdLinkRequest(BaseModel):
@@ -383,15 +384,16 @@ def routes(b: Backend) -> APIRouter:
         return {"command": canvas_command(), "args": mcp_args()}
 
     def shared() -> dict[str, Any]:
-        things = access.unshared(Settings.load(b.config()))
+        s = Settings.load(b.config())
+        things = access.unshared(s)
         return {"views": list(access.VIEWS), "withheld": access.withheld_views(things),
-                "courses": access.withheld_courses(things)}
+                "courses": access.withheld_courses(things), "folder": s.shares_folder}
 
     @r.get("/assistants/access")
     def assistant_access() -> dict[str, Any]:
         """What AI apps may read (access.py), every one of them alike: the views that can be
         withheld, those that are, and the courses that aren't shared (withheld, or hidden and
-        not shared all the same)."""
+        not shared all the same); `folder`: whether they're told where the sync folder is."""
         try:
             return shared()
         except ConfigError as err:
@@ -401,7 +403,10 @@ def routes(b: Backend) -> APIRouter:
     def set_assistant_access(req: AccessRequest) -> dict[str, Any]:
         """Takes effect at an AI app's next question: `canvas mcp` reads it each time."""
         try:
-            save_withheld(b.config(), *access.choose(Settings.load(b.config()), req.withheld, req.courses))
+            if req.withheld is not None or req.courses is not None:
+                save_withheld(b.config(), *access.choose(Settings.load(b.config()), req.withheld, req.courses))
+            if req.folder is not None:
+                save_shares_folder(b.config(), req.folder)
             return shared()
         except (ValueError, ConfigError) as err:
             raise HTTPException(400, str(err))

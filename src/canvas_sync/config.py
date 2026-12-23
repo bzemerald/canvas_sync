@@ -159,9 +159,11 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 # What AI apps (canvas mcp) aren't shown, as set in the app (Settings → AI assistants): a view,
 # of no course (that sort of thing in every course: files, announcements, assignments, pages,
 # syllabus, modules, ed, recordings, grades), or a course, all of it. A course that's hidden (or
-# not synced any more) isn't shown either, unless it's in `shared`.
+# not synced any more) isn't shown either, unless it's in `shared`. Where this folder is on the
+# computer isn't told (paths are given from it), unless `folder` is true.
 #
 # [assistant]
+# folder = true
 # withheld = [
 #     {type = "view", view = "grades"},
 #     {type = "course", course = 12345},
@@ -239,6 +241,7 @@ class Settings:
     gradescope_courses: dict[int, int] = field(default_factory=dict)  # a course's course on Gradescope (0: none)
     withheld: list[Thing] = field(default_factory=list)  # what AI apps aren't shown (access.py)
     shared: list[Thing] = field(default_factory=list)  # hidden courses they're shown all the same
+    shares_folder: bool = False  # AI apps are told where the sync folder is on this computer
 
     @classmethod
     def load(cls, path: Path) -> Settings:
@@ -288,6 +291,7 @@ class Settings:
             gradescope_courses={int(k): int(v) for k, v in data.get("gradescope", {}).get("courses", {}).items()},
             withheld=_withheld(data),
             shared=_withheld(data, "shared"),
+            shares_folder=isinstance(data.get("assistant"), dict) and data["assistant"].get("folder") is True,
         )
         for name, allowed in CHOICES.items():
             if getattr(s, name) not in allowed:
@@ -373,6 +377,24 @@ def save_withheld(path: Path, things: list[Thing], shared: list[Thing] | None = 
                 del table[key]
             if len(rows):
                 table[key] = rows.multiline(True)
+        if not table:
+            del doc["assistant"]
+
+
+def save_shares_folder(path: Path, on: bool) -> None:
+    """Whether AI apps are told where the sync folder is ([assistant] folder; off: nothing is kept)."""
+    with _editing(path, spaced=True) as doc:
+        table = doc.get("assistant")
+        if table is None:
+            if not on:
+                return
+            table = doc["assistant"] = tomlkit.table()
+        if not isinstance(table, dict):
+            raise ConfigError("[assistant] in config.toml isn't a table")
+        if on:
+            table["folder"] = True
+        elif "folder" in table:
+            del table["folder"]
         if not table:
             del doc["assistant"]
 

@@ -20,7 +20,7 @@ from mcp import Client
 from canvas_sync import Engine
 from canvas_sync.access import things_of
 from canvas_sync.agent import create_server
-from canvas_sync.config import Account, save_withheld
+from canvas_sync.config import Account, save_shares_folder, save_withheld
 from canvas_sync.server import create_app
 from fake_canvas import BASE, COURSE, FakeCanvas, make_pdf, pull
 
@@ -142,6 +142,7 @@ def test_slides_ed_and_paths_as_other_clients_give_them(root, course):
     course.folders.append({"id": 12, "full_name": "course files/Week 8 & 9"})
     course.put(300, "deck.pptx", deck(), folder=12)
     pull(root, course)
+    save_shares_folder(root / ".canvas" / "config.toml", True)
     sync_root = ok(root, "list_courses")["sync_root"]
     for path in [f"{COURSE}/Files/Week%208%20%26%209/deck.pptx", f"{sync_root}/{COURSE}/Files/Week 8 & 9/deck.pptx"]:
         assert ok(root, "read", path=path)["content"] == (
@@ -242,6 +243,7 @@ def test_the_app_says_how_to_start_it(root):
 def test_a_folder_moved_by_the_app_is_found(root, course, tmp_path, monkeypatch):
     monkeypatch.setattr("canvas_sync.config.ACCOUNT_FILE", tmp_path / "home" / "config.toml")
     pull(root, course)
+    save_shares_folder(root / ".canvas" / "config.toml", True)
     new = tmp_path / "Moved"
 
     async def go() -> None:
@@ -259,6 +261,25 @@ def test_a_folder_moved_by_the_app_is_found(root, course, tmp_path, monkeypatch)
 
 
 # -- What the student doesn't share with AI apps (access.py) --------------------------------------
+
+def test_where_the_folder_is_isnt_told_unless_turned_on(root, course):
+    """It's a path with the student's name in it. Paths from the folder work without it."""
+    pull(root, course)
+    config = root / ".canvas" / "config.toml"
+    listed = ok(root, "list_courses")
+    assert "sync_root" not in listed and str(root) not in str(listed)
+    assert ok(root, "list_files", folder=COURSE)["entries"]
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        assert api.get("/api/assistants/access").json()["folder"] is False
+        assert api.put("/api/assistants/access", json={"folder": True}).json()["folder"] is True
+        assert ok(root, "list_courses")["sync_root"] == str(root)
+        # (Changing the rest leaves it, and it leaves the rest.)
+        assert api.put("/api/assistants/access", json={"withheld": ["grades"]}).json()["folder"] is True
+        got = api.put("/api/assistants/access", json={"folder": False}).json()
+        assert (got["folder"], got["withheld"]) == (False, ["grades"])
+        assert "folder" not in tomlkit.parse(config.read_text(encoding="utf-8"))["assistant"]
+    assert "sync_root" not in ok(root, "list_courses")
+
 
 def withhold(root: Path, *views: str) -> None:
     save_withheld(root / ".canvas" / "config.toml", things_of(views))
@@ -404,7 +425,7 @@ def test_a_hidden_course_isnt_shared_unless_chosen(root, course):
         assert hide(True).status_code == 200
         assert api.get("/api/assistants/access").json()["courses"] == [1]  # (hidden: not shared)
         # Listed with the hidden ones or not, it isn't there; only asking for those says some were left out.
-        assert ok(root, "list_courses") == {"sync_root": str(root), "courses": []}
+        assert ok(root, "list_courses") == {"courses": []}
         listed = ok(root, "list_courses", include_hidden=True)
         assert listed["courses"] == [] and "some courses" in listed["withheld"]
         assert "doesn't share this course" in call(root, "grades", course="1")[1]
@@ -459,7 +480,7 @@ def test_a_course_that_isnt_shared(root, course):
 
     # The app keeps courses and views apart: changing one leaves the other.
     with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
-        assert api.get("/api/assistants/access").json() | {"views": 0} == {"views": 0, "withheld": [], "courses": [1]}
+        assert api.get("/api/assistants/access").json() | {"views": 0} == {"views": 0, "withheld": [], "courses": [1], "folder": False}
         assert api.put("/api/assistants/access", json={"withheld": ["grades"]}).json()["courses"] == [1]
         got = api.put("/api/assistants/access", json={"courses": []}).json()
         assert got["courses"] == [] and got["withheld"] == ["grades"]
@@ -599,7 +620,7 @@ withheld = [
     rows = [{"type": "view", "view": "grades", "course": 1}, {"type": "doc", "course": 1, "kind": "assignment", "id": "10"}]
     assert not call(root, "grades", course="1")[0] and not call(root, "read", course="1", kind="assignment", id="10")[0]
     with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
-        assert api.get("/api/assistants/access").json() | {"views": 0} == {"views": 0, "withheld": [], "courses": []}
+        assert api.get("/api/assistants/access").json() | {"views": 0} == {"views": 0, "withheld": [], "courses": [], "folder": False}
         assert api.put("/api/assistants/access", json={"withheld": ["files"], "courses": [1]}).status_code == 200
         kept = tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"]
         assert all(r in kept for r in rows) and len(kept) == 4, kept

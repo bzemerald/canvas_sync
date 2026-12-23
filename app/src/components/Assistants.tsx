@@ -3,7 +3,7 @@
 // Settings has them, and the last steps of getting to the app (Setup.tsx), each laid out its own
 // way from the same pieces. And what they may read (`useAccess`): which sorts of thing, in which
 // courses, the same for every one of them.
-import { CheckCircle2, CircleAlert } from "lucide-react";
+import { CheckCircle2, CircleAlert, MapPin } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { CourseIcon, iconFor } from "../lib/courseIcons";
@@ -174,7 +174,7 @@ export function useAccess() {
     return () => void (live = false);
   }, [of, reloaded]);
   const access = of.shown();
-  const change = (to: (a: api.AssistantAccess) => api.AssistantAccess, part: "withheld" | "courses") => {
+  const change = (to: (a: api.AssistantAccess) => api.AssistantAccess, part: "withheld" | "courses" | "folder") => {
     setError(null);
     of.change(to, (a) => api.setAssistantAccess({ [part]: a[part] }), (e) => setError(friendly(e.message)));
   };
@@ -182,21 +182,23 @@ export function useAccess() {
     change((a) => ({ ...a, withheld: a.views.filter((v) => (v === view ? !on : a.withheld.includes(v))) }), "withheld");
   const turnCourse = (id: number, on: boolean) =>
     change((a) => ({ ...a, courses: on ? a.courses.filter((c) => c !== id) : [...a.courses.filter((c) => c !== id), id] }), "courses");
-  return { access, error, turnView, turnCourse };
+  const turnFolder = (on: boolean) => change((a) => ({ ...a, folder: on }), "folder");
+  return { access, error, turnView, turnCourse, turnFolder };
 }
 export type Access = ReturnType<typeof useAccess>;
 
 /** Something AI apps may read or not, as an icon in a ring with its name under it: the ring lit
  * when it's shared; when it isn't, dashed and dim, with a stroke through the icon. A click turns it. */
-function Ringed({ on, name, lit = "text-accent", children, onTurn }: {
+function Ringed({ on, name, title = name, lit = "text-accent", children, onTurn }: {
   on: boolean;
   name: string;
+  title?: string; // what it is, said at more length under the pointer
   lit?: string; // the icon's colour when shared (a course's icon has its own)
   children: React.ReactNode;
   onTurn: (on: boolean) => void;
 }) {
   return (
-    <button role="switch" aria-checked={on} title={name} onClick={() => onTurn(!on)}
+    <button role="switch" aria-checked={on} title={title} onClick={() => onTurn(!on)}
       className="group flex w-24 flex-col items-center gap-1.5 rounded-lg py-1">
       <span className={`relative flex size-11 items-center justify-center rounded-full border transition-colors ${on
         ? `border-accent bg-selected ${lit}`
@@ -209,9 +211,10 @@ function Ringed({ on, name, lit = "text-accent", children, onTurn }: {
   );
 }
 
-/** Each sort of thing (one of a course's views) that can be withheld, as its icon. (In Settings,
- * and the last step of getting to the app.) */
-export function PermissionSwitches({ of: { access, error, turnView } }: { of: Access }) {
+/** Each sort of thing (one of a course's views) that can be withheld, as its icon; and last, apart
+ * from them, where the sync folder is on this computer (a path with your name in it: not told
+ * unless turned on). (In Settings, and the last step of getting to the app.) */
+export function PermissionSwitches({ of: { access, error, turnView, turnFolder } }: { of: Access }) {
   if (!access) return null;
   return (
     <>
@@ -224,6 +227,11 @@ export function PermissionSwitches({ of: { access, error, turnView } }: { of: Ac
             </Ringed>
           );
         })}
+        <span aria-hidden className="mx-1 h-12 w-px self-start bg-line" />
+        <Ringed on={access.folder} name={t("Folder location")} onTurn={turnFolder}
+          title={t("Where your sync folder is on this computer (its full path, which has your user name in it). AI apps that work with files themselves need it to open yours; the rest don't.")}>
+          <MapPin className="size-5" />
+        </Ringed>
       </div>
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
     </>

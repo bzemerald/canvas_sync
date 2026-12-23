@@ -641,10 +641,11 @@ export interface AssistantAccess {
   views: ViewName[];
   withheld: ViewName[];
   courses: number[];
+  folder: boolean; // they're told where the sync folder is on this computer
 }
 export const assistantAccess = () => api<AssistantAccess>("/assistants/access");
 /** (What's left out stays as it is.) */
-export const setAssistantAccess = (changes: { withheld?: ViewName[]; courses?: number[] }) =>
+export const setAssistantAccess = (changes: { withheld?: ViewName[]; courses?: number[]; folder?: boolean }) =>
   put<AssistantAccess>("/assistants/access", changes);
 /** Puts the app's package in Downloads. `opened`: in the app, which asks; else it's shown there. */
 export const assistantPackage = (id: string) =>

@@ -31,6 +31,9 @@ new version.
   announcements, assignments, pages, the syllabus, modules, Ed, recordings and grades, ringed when
   shared and struck through when not; a click turns it. The same for every AI app, from its next
   question.
+- AI apps aren't told where your sync folder is on the computer (a path with your user name in it)
+  unless you turn on Folder location, the last of Permissions. Without it they read everything as
+  before; only apps that open files themselves (Claude Code, say) need it.
 - Courses to share, below it, keeps a whole course from AI apps: each course is its sidebar icon,
   ringed or struck through the same way.
 - Hidden courses (and ones not synced any more) aren't shared with AI apps unless you turn them

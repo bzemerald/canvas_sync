@@ -191,7 +191,8 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
 
     def sharing(e: Engine) -> Scope:
         """What this call may give, as the student has it set now."""
-        return Scope(unshared(e.settings), {c.id: e.layout.course_dir(c).as_posix() for c in e.state.courses()}, e.root)
+        return Scope(unshared(e.settings), {c.id: e.layout.course_dir(c).as_posix() for c in e.state.courses()}, e.root,
+                     e.settings.shares_folder)
 
     def course_of(e: Engine, wanted: str, may: Scope) -> Course:
         """The course called `wanted`, of those shared with AI apps. One that isn't: refused when
@@ -308,7 +309,10 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         """The student's courses: id, code (what the app calls it), name, term, how many things
         are new (not opened yet), when it last synced. Hidden courses (and ones not synced any
         more) only with include_hidden, and of those only the ones the student chose to share.
-        `sync_root`: the folder every path is in (relative to)."""
+        `sync_root`: where on this computer the folder every path is in (relative to) is, only
+        when the student shares that (Settings → AI assistants → Permissions). Without it, paths
+        are still good as they are for `read` and `list_files`; files can't be reached by other
+        tools, and the student can be told that turning it on there would let them."""
         with engine() as e:
             synced = e.state.synced_at()
             out = []
@@ -321,7 +325,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 out.append({"id": c["id"], "code": c["label"], "name": c["name"], "term": c["term_label"],
                             "new": new, "synced_at": synced.get(c["id"]), "folder": c["dir"],
                             **({"hidden": True} if c["hidden"] else {}), **({"not_syncing": True} if c["excluded"] else {})})
-            return may.note({"sync_root": str(e.root), "courses": out})
+            return may.note({**({"sync_root": str(e.root)} if may.folder else {}), "courses": out})
 
     @tool
     def search(query: str, course: str | None = None, kinds: list[str] | None = None, since: str | None = None,
