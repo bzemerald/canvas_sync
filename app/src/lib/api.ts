@@ -528,6 +528,11 @@ export interface CourseChoice {
 /** Your courses on Canvas (asks it). `chosen`: which sync was chosen before (not just `select`). */
 export const courseChoice = () =>
   api<{ select: Prefs["select"]; chosen: boolean; courses: CourseChoice[] }>("/courses/choice");
+/** Ed or Gradescope: whether it's read already, and the courses that sync whose menu has it. */
+export interface InMenus { on: boolean; courses: { id: number; label: string }[] }
+/** Both, asked of Canvas now (while setting up, before anything has synced). */
+export const courseMenus = (signal?: AbortSignal) =>
+  afar(() => api<{ ed: InMenus; gradescope: InMenus }>("/courses/menus", { signal }), signal);
 /** Which courses sync; the first choice starts the first sync. */
 export const chooseCourses = (sync: number[], skip: number[]) => put<SyncState>("/courses/choice", { sync, skip });
 export const arrangeSidebar = (order: Partial<SidebarOrder>) => post<SidebarOrder>("/sidebar", order);

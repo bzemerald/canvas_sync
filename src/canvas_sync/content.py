@@ -87,8 +87,13 @@ def tool_name(url: str | None) -> str | None:
 
 def tools(state: State, course_id: int) -> list[dict[str, Any]]:
     """The external tools in the course's menu (Gradescope, Ed, Zoom...), in its order."""
+    return tools_in(state.tabs(course_id))
+
+
+def tools_in(tabs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The external tools among a course's tabs, as Canvas gives them."""
     out = []
-    for t in sorted(state.tabs(course_id), key=lambda t: t.get("position") or 0):
+    for t in sorted(tabs, key=lambda t: t.get("position") or 0):
         m = re.fullmatch(r"context_external_tool_(\d+)", str(t.get("id") or ""))
         if t.get("type") == "external" and m and not t.get("hidden"):
             out.append({"id": int(m[1]), "label": t.get("label") or None, "url": relative_url(t.get("html_url"))})

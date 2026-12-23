@@ -153,7 +153,12 @@ def tool_of(state: State, course: int) -> int | None:
     """The course's Ed, if its menu has it."""
     from .content import tools
 
-    return next((t["id"] for t in tools(state, course)
+    return tool_in(tools(state, course))
+
+
+def tool_in(tools: list[dict[str, Any]]) -> int | None:
+    """Ed, among a course's tools (content.tools)."""
+    return next((t["id"] for t in tools
                  if TOOL_LABEL in (label := (t["label"] or "").strip().casefold()) or label == "ed"), None)
 
 

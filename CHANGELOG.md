@@ -34,6 +34,9 @@ new version.
   ringed or struck through the same way.
 - Hidden courses (and ones not synced any more) aren't shared with AI apps unless you turn them
   on under Courses to share → Hidden courses, which says how many are.
+- Setting up asks whether to read Ed and Gradescope too, when a course you chose to sync has one in
+  its menu (it says which courses; Ed starts on, Gradescope off). It can be skipped, and changed
+  later in Settings.
 - Setting up for the first time ends by offering to link the AI apps found on this computer (it
   can be skipped, and done later in Settings), and then asks what they can read.
 - `canvas addon claude` and `canvas addon chatgpt` write those files from the command line.

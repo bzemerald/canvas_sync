@@ -4,15 +4,19 @@ syncs and `canvas pull` both do all of it."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
-from collections.abc import Callable
+import asyncio
+
+import httpx
 
 from . import ed, gradescope, kaltura, meaning
-from .api import Auth, CanvasClient
+from .api import Auth, CanvasClient, CanvasError
 from .config import Account, AppPrefs
 from .engine import Engine
 from .meaning import Meaning
+from .models import Course
 from .search import ProgressHandler
 
 
@@ -21,6 +25,32 @@ def keep_sign_in(account: Account, client: CanvasClient, auth: Auth) -> None:
     (unless you signed in again meanwhile). `auth`: what `client` signed in with."""
     if (cookies := client.cookies()) and cookies != auth.cookies and account.token() == auth.secret():
         account.set_auth(Auth(cookies=cookies))
+
+
+ASKING = 6  # courses whose menus are asked for at a time
+
+
+async def in_menus(e: Engine, client: CanvasClient) -> dict[str, list[Course]]:
+    """Which of the courses that sync have Ed in their menu, and which Gradescope: asked of Canvas
+    now, since before the first sync nothing here says. (A menu that can't be read counts as
+    having neither. Gradescope reached another way, with no tool in the menu, isn't found.)"""
+    from .content import tools_in
+
+    courses = [c for c in await e.courses() if e.is_selected(c) and c.id not in e.settings.hidden]
+    slots = asyncio.Semaphore(ASKING)
+
+    async def menu(c: Course) -> list[dict]:
+        async with slots:
+            try:
+                return tools_in(await client.tabs(c.id))
+            except (CanvasError, httpx.HTTPError):
+                return []
+
+    menus = await asyncio.gather(*(menu(c) for c in courses))
+    return {
+        "ed": [c for c, m in zip(courses, menus) if ed.tool_in(m) is not None],
+        "gradescope": [c for c, m in zip(courses, menus) if gradescope.tool_in(m) is not None],
+    }
 
 
 async def other_sources(e: Engine, account: Account, course_ids: list[int], client: CanvasClient | None = None,

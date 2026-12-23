@@ -23,6 +23,7 @@ from ..courses import course_label, rename_course, rename_term
 from ..engine import Engine
 from ..models import Course
 from ..places import as_course, course_layout, course_place, describe, hide_courses
+from ..sync import in_menus
 from ..things import NOTE_ID, PLACES, Entry, once, parse_entry
 
 
@@ -109,6 +110,24 @@ def routes(b: Backend) -> APIRouter:
                         })
                     s = e.settings
                     return {"select": s.select, "chosen": bool(s.include or s.exclude), "courses": out}
+        except (CanvasError, httpx.HTTPError) as err:
+            raise HTTPException(502, f"could not list the courses: {err}")
+
+    @r.get("/courses/menus")
+    async def course_menus() -> dict[str, Any]:
+        """Ed and Gradescope, for offering them while setting up: whether each is read already, and
+        the courses that sync whose menu has it (asked of Canvas now)."""
+        account = b.account
+        assert account is not None
+        if not (auth := account.auth()):
+            raise HTTPException(400, "not signed in to Canvas")
+        try:
+            async with b.canvas(auth) as client:
+                with Engine(b.root, client) as e:
+                    found = await in_menus(e, client)
+                    return {name: {"on": getattr(account, name),
+                                   "courses": [{"id": c.id, "label": course_label(c, e.settings)} for c in courses]}
+                            for name, courses in found.items()}
         except (CanvasError, httpx.HTTPError) as err:
             raise HTTPException(502, f"could not list the courses: {err}")
 

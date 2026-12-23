@@ -142,7 +142,9 @@ without the Canvas website or Finder.
     with a line between, and a bar that stays at the top to go to each. A dialog is for what's
     confirmed or done in steps.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
-    the courses; last, the first time, linking an AI app or skipping it, and what a linked one may read).
+    the courses; Ed and Gradescope, `OtherSites.tsx`, when a course that syncs has one in its menu:
+    `GET /courses/menus` asks Canvas, `sync.in_menus`; last, the first time, linking an AI app or
+    skipping it, and what a linked one may read).
     `Assistants.tsx`: the AI apps found here and handing each its package, for those steps and Settings;
     and what they may read (`useAccess`: an icon for each view that can be withheld and for each
     course, ringed when shared, struck through when not).

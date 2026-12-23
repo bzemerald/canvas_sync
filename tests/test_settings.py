@@ -140,6 +140,26 @@ def test_choose_courses(root, tmp_path, canvas, keychain):
         assert "# Which courses" in config.read_text(encoding="utf-8")
 
 
+def test_the_courses_whose_menus_have_ed_or_gradescope(root, tmp_path, canvas, keychain):
+    """Asked of Canvas while setting up, before anything has synced: only of the courses that sync."""
+    keychain[BASE] = "t"
+    tool = {"type": "external", "html_url": "/courses/1/external_tools/7"}
+    canvas.others = [{"id": 2, "name": "Discrete Math", "course_code": "CS 70"}]  # (its menu can't be read: neither)
+    canvas.tabs = [{**tool, "id": "context_external_tool_7", "label": "Ed Discussion"},
+                   {**tool, "id": "context_external_tool_8", "label": "Gradescope", "hidden": True}]
+    with client(Account(BASE, root), tmp_path) as api:
+        got = api.get("/api/courses/menus").json()
+        assert got["ed"] == {"on": False, "courses": [{"id": 1, "label": got["ed"]["courses"][0]["label"]}]}
+        assert got["gradescope"] == {"on": False, "courses": []}  # (hidden from the menu: not there)
+
+        canvas.tabs[1]["hidden"] = False
+        api.put("/api/courses/choice", json={"sync": [2], "skip": [1]})
+        wait_for_sync(api)
+        assert api.get("/api/courses/menus").json()["gradescope"]["courses"] == []  # (course 1 doesn't sync)
+        api.put("/api/courses/choice", json={"sync": [1, 2], "skip": []})
+        assert [c["id"] for c in api.get("/api/courses/menus").json()["gradescope"]["courses"]] == [1]
+
+
 def test_sync_folder_missing(root, tmp_path, canvas, keychain):
     keychain[BASE] = "t"
     with client(Account(BASE, root, "Test"), tmp_path) as api:
