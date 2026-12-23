@@ -18,7 +18,7 @@ export interface Hit {
   snippet: { text: string; match: boolean }[];
   match: "name" | "content" | "meaning"; // name: title or folder matched; content: only the text inside; meaning: what it means (meaning.py)
   doc_id: string | null; // pages, assignments, announcements, syllabus: which one
-  source: "canvas" | "ed" | "kaltura"; // where it came from
+  source: "canvas" | "ed" | "kaltura" | "gradescope"; // where it came from
 }
 
 export type DocKind = "announcement" | "assignment" | "page" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
@@ -33,7 +33,7 @@ export interface ItemSummary {
   title: string;
   url: string | null; // on Canvas, relative to the site; from elsewhere (Ed), in full
   date: string | null; // posted / due / updated
-  source?: "ed" | "kaltura"; // from Ed or Kaltura, not Canvas
+  source?: "ed" | "kaltura" | "gradescope"; // from Ed, Kaltura or Gradescope, not Canvas
   new: boolean; // arrived since you last looked, and you haven't opened (or read / handed in on Canvas)
   author?: string | null;
   preview?: string;
@@ -263,6 +263,7 @@ export interface SyncState {
   finished_at: string | null;
   last_synced?: string | null; // when a sync last finished, this run of the app or before
   ed_error: EdError | null; // Ed went wrong (the rest synced anyway)
+  gradescope_error: string | null; // Gradescope did, or is being left alone (errors.ts: gradescopeSaying)
   expired?: boolean; // Canvas no longer takes the token or the browser sign-in
 }
 
@@ -381,7 +382,7 @@ export type CatalogEntry = Shown & {
   status?: SubmissionStatus;
   text?: string; // a note's first line
   canvas_url?: string; // where it is on Canvas, if anywhere (a link, a note, a smart folder: nowhere); in full when it's elsewhere: Ed
-  source?: "ed" | "kaltura"; // a document from Ed, or Kaltura
+  source?: "ed" | "kaltura" | "gradescope"; // a document from Ed, Kaltura or Gradescope
 };
 /** What you open: how often and when last, by thingKey; and what you'd typed in search for what. */
 export interface Usage {
@@ -687,6 +688,18 @@ export const connectEd = (token: string) => post<EdState>("/ed/connect", { token
 export const disconnectEd = () => post<EdState>("/ed/disconnect", {});
 /** Which course an Ed course is (null: none). */
 export const linkEd = (edCourse: number, course: number | null) => put<EdState>("/ed/link", { ed: edCourse, course });
+/** Gradescope: whether it's read when syncing, how that went, and which course each course is there. */
+export interface GradescopeState {
+  on: boolean;
+  can: boolean; // signed in to Canvas in a way that opens tools (SSO, not a token)
+  ok_at: string | null; // when it last worked
+  error: string | null; // what went wrong since (errors.ts: gradescopeSaying)
+  resting_until: string | null; // Gradescope objected: it's left alone until then
+  courses: { id: number; label: string; there: string | null; staff: boolean }[]; // (staff: nothing of yours there)
+}
+export const gradescope = () => api<GradescopeState>("/gradescope");
+/** On: a sync brings it. Off: what came from it goes. */
+export const setGradescope = (on: boolean) => put<GradescopeState>("/gradescope", { on });
 /** The sync folder's config.toml, in a text editor. */
 export const openConfig = () => post<{ opened: string }>("/open/config", {});
 

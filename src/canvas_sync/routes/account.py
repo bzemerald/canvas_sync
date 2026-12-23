@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from .. import access, assistants, ed
+from .. import access, assistants, ed, gradescope
 from ..api import Auth, parse_json, signed_out
 from ..backend import Backend, canvas_command, mcp_args
 from ..config import Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses
@@ -81,6 +81,10 @@ class AccessRequest(BaseModel):
 class EdLinkRequest(BaseModel):
     ed: int  # an Ed course
     course: int | None  # the course it is (None: none)
+
+
+class OnRequest(BaseModel):
+    on: bool
 
 
 def routes(b: Backend) -> APIRouter:
@@ -316,6 +320,47 @@ def routes(b: Backend) -> APIRouter:
                         changes[cid] = 0
             set_ed_courses(e.config_file, changes)
         return ed_info()
+
+    # -- Gradescope (gradescope.py) -------------------------------------------------------------
+
+    def gradescope_info() -> dict[str, Any]:
+        account = b.account
+        assert account is not None
+        auth = account.auth()
+        with b.engine() as e:
+            known = e.state.gradescope_courses()
+            resting = gradescope.resting(e.state)
+            return {
+                "on": account.gradescope,
+                "can": auth is None or auth.cookies is not None,  # (only a browser's sign-in opens tools: not a token)
+                **e.state.source(gradescope.SOURCE),  # ok_at, error, error_at: how it went last
+                "resting_until": resting.isoformat() if resting else None,
+                # Each course read there: what Gradescope calls it; whether you're on its staff (nothing of yours).
+                "courses": [{"id": c.id, "label": course_label(c, e.settings), "there": known[c.id]["name"], "staff": known[c.id]["staff"]}
+                            for c in e.state.courses() if c.id in known and known[c.id]["course"]],
+            }
+
+    @r.get("/gradescope")
+    def get_gradescope() -> dict[str, Any]:
+        return gradescope_info()
+
+    @r.put("/gradescope")
+    async def set_gradescope(req: OnRequest) -> dict[str, Any]:
+        """Read Gradescope when syncing, or not. On: a sync brings it. Off: what came from it goes."""
+        account = b.account
+        assert account is not None
+        if not req.on:
+            b.unless_syncing()
+        account.gradescope = req.on
+        account.save()
+        if req.on:
+            b.try_sync()  # (one's running: the next brings Gradescope)
+        else:
+            with b.engine() as e:
+                gradescope.forget(e.state)
+                e.state.commit()
+                e.reindex()
+        return gradescope_info()
 
     # -- AI apps (assistants.py) ----------------------------------------------------------------
 

@@ -85,3 +85,15 @@ const ED_SAYS: Record<string, string> = {
 
 /** What went wrong with Ed (EdError), said the way the app talks. */
 export const edSaying = (reason: string) => ED_SAYS[reason] ?? reason;
+
+const GRADESCOPE_SAYS: Record<string, string> = {
+  "signed out of Canvas": t("Signed out of Canvas. Once you sign in again, the next sync reads Gradescope."),
+  "can't reach Gradescope": t("Can't reach Gradescope. Check your internet connection."),
+  "Gradescope refused": t("Gradescope refused to answer, so Canvas Sync is leaving it alone for a few hours."),
+  "signed out of Gradescope": t("Gradescope signed out partway. The next sync signs in again."),
+  "Gradescope changed": t("Gradescope changed its pages, and Canvas Sync doesn't understand them for now. Please wait for an app update."),
+  "the tool didn't open a course on Gradescope": t("A course's Gradescope link didn't open a course there. Open it once in your browser: it may ask you to link your account."),
+};
+
+/** What went wrong with Gradescope (gradescope.py), said the way the app talks. */
+export const gradescopeSaying = (reason: string) => GRADESCOPE_SAYS[reason] ?? reason;

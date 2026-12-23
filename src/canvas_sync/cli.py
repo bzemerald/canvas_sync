@@ -423,7 +423,8 @@ def gradescope_(
     courses: Annotated[Optional[list[str]], typer.Argument(help="Course ids, codes or names (default: those you sync and show)")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Show your assignments on Gradescope and what they got (a demo; needs a browser's sign-in to Canvas)."""
+    """Show your assignments on Gradescope and what they got, read now as a sync reads them
+    (needs a browser's sign-in to Canvas). Nothing is kept."""
 
     async def body(engine: Engine) -> list[tuple[str, dict | str]]:
         client = engine.client
@@ -436,16 +437,17 @@ def gradescope_(
         there = [(c, tool) for c in picked if (tool := gradescope.tool_of(engine.state, c.id)) is not None]
         if not there:
             raise fail("none of these courses has Gradescope in its menu")
-        slots = asyncio.Semaphore(3)
-
-        async def one(c: Course, tool: int) -> dict | str:
-            async with slots:
+        linked = engine.state.gradescope_courses()  # (which course each is there, when a sync has found out)
+        read: list[dict | str] = []
+        async with gradescope.Visit(client) as visit:
+            for c, tool in there:
                 try:
-                    return await gradescope.read(client, c.id, tool) or "its Gradescope tool opens something else"
+                    r = await visit.course(c.id, tool, (linked.get(c.id) or {}).get("course"))
+                    read.append(r or "its Gradescope tool opens something else")
                 except gradescope.GradescopeError as err:
-                    return err.reason
-
-        read = await asyncio.gather(*(one(c, tool) for c, tool in there))
+                    read.append(err.reason)
+                    if err.reason in gradescope.ENDS_VISIT:
+                        break
         return [(course_label(c, engine.settings), r) for (c, _), r in zip(there, read)]
 
     results = with_engine(True, body)
@@ -457,6 +459,9 @@ def gradescope_(
             console.print(f"\n[bold]{escape(label)}[/]  [red]{escape(r)}[/]")
             continue
         console.print(f"\n[bold]{escape(label)}[/]  [dim]{escape(r['name'] or '')} · {escape(r['term'] or '')} · {r['url']}[/]")
+        if r["staff"]:
+            console.print("[dim]  you're on its staff there: nothing of your own[/]")
+            continue
         table = Table("assignment", "", "due", box=None, padding=(0, 2, 0, 0))
         for a in r["assignments"]:
             if a["status"] == "graded":

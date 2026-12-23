@@ -779,6 +779,7 @@ class Account:
     user: str | None = None  # your name on Canvas, as of signing in
     ed_region: str | None = None  # where your Ed account is (us, au, eu), once connected
     ed_user: str | None = None  # your name on Ed
+    gradescope: bool = False  # read Gradescope when syncing (gradescope.py): off until turned on in Settings
 
     @classmethod
     def load(cls) -> Account | None:
@@ -790,14 +791,14 @@ class Account:
         if not url or not root:
             return None
         return cls(url.rstrip("/"), Path(root).expanduser(), data.get("user") or None,
-                   data.get("ed_region") or None, data.get("ed_user") or None)
+                   data.get("ed_region") or None, data.get("ed_user") or None, bool(data.get("gradescope")))
 
     def save(self) -> None:
         ACCOUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
         doc = tomlkit.document()
         doc["base_url"] = self.base_url
         doc["root"] = str(self.root)
-        for key in ("user", "ed_region", "ed_user"):
+        for key in ("user", "ed_region", "ed_user", "gradescope"):
             if getattr(self, key):
                 doc[key] = getattr(self, key)
         write_whole(ACCOUNT_FILE, tomlkit.dumps(doc))

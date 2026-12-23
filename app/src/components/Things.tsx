@@ -128,13 +128,19 @@ export function ThingIcon({ thing, courses, className = "size-4" }: { thing: Thi
 /** What opening a web address says: on Canvas for the site's own (relative) ones, else where. */
 export function onTheWeb(url: string): string {
   if (url.startsWith("/")) return t("Open in Canvas");
-  return /(^|\.)edstem\.org$/.test(new URL(url).hostname) ? t("Open in Ed") : t("Open in your browser");
+  const host = new URL(url).hostname;
+  if (/(^|\.)gradescope\./.test(host)) return t("Open in Gradescope");
+  return /(^|\.)edstem\.org$/.test(host) ? t("Open in Ed") : t("Open in your browser");
 }
 
 /** Where a document came from, when not Canvas: a small tag beside its title. */
 export function SourceTag({ source }: { source?: string }) {
-  if (source !== "ed") return null;
-  return <span title={t("From Ed")} className="shrink-0 rounded bg-chip px-1 text-[10px] text-muted">Ed</span>;
+  if (source !== "ed" && source !== "gradescope") return null;
+  return (
+    <span title={source === "ed" ? t("From Ed") : t("From Gradescope")} className="shrink-0 rounded bg-chip px-1 text-[10px] text-muted">
+      {source === "ed" ? "Ed" : "Gradescope"}
+    </span>
+  );
 }
 
 /** What a thing opens as, said on hover: a file in its app, a tool or link in the browser. */

@@ -51,7 +51,7 @@ export function useSync({ account, onAccount, onFinished, signIn }: {
         return false;
       }
       setLabel(label);
-      setSync({ phase: "failed", scope: [], running: false, errors: [String((e as Error).message)], warnings: [], total: 0, done: 0, current: "", changes: {}, finished_at: null, ed_error: null });
+      setSync({ phase: "failed", scope: [], running: false, errors: [String((e as Error).message)], warnings: [], total: 0, done: 0, current: "", changes: {}, finished_at: null, ed_error: null, gradescope_error: null });
       return false;
     }
   };

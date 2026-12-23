@@ -92,9 +92,12 @@ new version.
 - In Settings, other sites and apps have their icons before their names: Canvas, Ed, Claude,
   ChatGPT (and where AI apps are linked while setting up).
 - Settings no longer scrolls sideways (a scrollbar along its bottom, with scrollbars always shown).
-- `canvas gradescope` (the command line; a first try) shows a course's assignments on Gradescope:
-  what each got, or whether it's handed in, and when it's due. It takes a sign-in to Canvas with
-  SSO, and reads only.
+- Settings → Gradescope can read Gradescope when syncing (off until you turn it on; it takes a
+  sign-in to Canvas with SSO): each course's assignments there show up in the course, tagged
+  Gradescope, with what they got or whether they're handed in, and when they're due, in
+  Assignments, Grades and search. Gradescope's terms don't allow apps to read it, so it's asked
+  no more than you would ask: one sign-in a sync, a page at a time, and it's left alone for hours
+  if it objects. Read-only. `canvas gradescope` (the command line) shows the same, read on the spot.
 
 ## 0.4.0 — 2026-11-15
 

@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import Header, HTTPException, Request
 from pydantic import BaseModel
 
-from . import migrations
+from . import gradescope, migrations
 from .api import Auth, CanvasClient, CanvasError
 from .assistants import canvas_command, mcp_args  # noqa: F401  (as the routes and tests have them)
 from .config import PREFS_FILE, Account, AppPrefs
@@ -55,6 +55,7 @@ class SyncJob:
     failed: list[dict[str, str]] = field(default_factory=list)  # files that didn't sync: path, error
     warnings: list[str] = field(default_factory=list)  # what couldn't be read this time (tried again next)
     ed_error: str | None = None  # Ed went wrong (see ed.py); the rest synced anyway
+    gradescope_error: str | None = None  # Gradescope did (gradescope.py), or is being left alone
     expired: bool = False  # Canvas no longer takes the token or the browser sign-in
 
     @property
@@ -272,8 +273,12 @@ async def _sync_canvas(account: Account, client: CanvasClient, course_ids: list[
         # assignments, pages and modules.
         await e.apply(plan, on_event)
         if scope is None:
-            job.current = "Ed"
-            job.ed_error = await other_sources(e, account, [x.course.id for x in plan.snapshots], client)
+            def saying(source: str) -> None:
+                job.current = source
+
+            job.ed_error = await other_sources(e, account, [x.course.id for x in plan.snapshots], client, saying)
+            if account.gradescope:
+                job.gradescope_error = e.state.source(gradescope.SOURCE)["error"]
 
 
 async def _run_sync(b: Backend, auth: Auth, course_ids: list[int] | None, scope: Scope | None, job: SyncJob) -> None:

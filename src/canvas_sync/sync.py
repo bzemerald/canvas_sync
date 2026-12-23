@@ -1,4 +1,4 @@
-"""What a sync does after Canvas (Engine.plan and apply): Ed and Kaltura, then the search index, then
+"""What a sync does after Canvas (Engine.plan and apply): Ed, Kaltura and Gradescope, then the search index, then
 passages for searching by meaning; and keeping a browser sign-in that Canvas renewed. The app's
 syncs and `canvas pull` both do all of it."""
 
@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import ed, kaltura, meaning
+from collections.abc import Callable
+
+from . import ed, gradescope, kaltura, meaning
 from .api import Auth, CanvasClient
 from .config import Account, AppPrefs
 from .engine import Engine
@@ -21,14 +23,22 @@ def keep_sign_in(account: Account, client: CanvasClient, auth: Auth) -> None:
         account.set_auth(Auth(cookies=cookies))
 
 
-async def other_sources(e: Engine, account: Account, course_ids: list[int], client: CanvasClient | None = None) -> str | None:
+async def other_sources(e: Engine, account: Account, course_ids: list[int], client: CanvasClient | None = None,
+                        saying: Callable[[str], None] = lambda _: None) -> str | None:
     """Ed, when it's connected: what went wrong there (None: nothing; the rest synced anyway).
-    And each course's recordings on Kaltura, with `client` (what went wrong there is in state.sources)."""
+    And, with `client`, each course's recordings on Kaltura, and its assignments on Gradescope when
+    that's turned on (what went wrong there is in state.sources). `saying`: told which it's at."""
+    error = None
     if client is not None:
+        saying("Kaltura")
         await kaltura.sync(e, client, course_ids)
     if account.ed_region and (token := account.ed_token()):
-        return await ed.sync(e, token, account.ed_region, course_ids)
-    return None
+        saying("Ed")
+        error = await ed.sync(e, token, account.ed_region, course_ids)
+    if client is not None and account.gradescope:
+        saying("Gradescope")  # (last: it's the slow one, a page at a time)
+        await gradescope.sync(e, client, course_ids)
+    return error
 
 
 def reindex(e: Engine, prefs_path: Path, on_progress: ProgressHandler | None = None,

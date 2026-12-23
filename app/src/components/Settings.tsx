@@ -11,7 +11,7 @@ import * as api from "../lib/api";
 import type { AccountInfo, Prefs, SyncState } from "../lib/api";
 import { chooseAppearance, useAppearance, type Mode } from "../lib/appearance";
 import { shortDate } from "../lib/dates";
-import { edSaying, friendly } from "../lib/errors";
+import { edSaying, friendly, gradescopeSaying } from "../lib/errors";
 import { t, tn } from "../lib/i18n";
 import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from "../lib/launcherKeys";
 import { fileManager, isMac } from "../lib/keys";
@@ -97,7 +97,8 @@ export function Settings({ account, sync, onSync, onAccount }: {
 
   const last = sync?.running ? null : sync?.last_synced ?? sync?.finished_at ?? null;
   const parts: [string, string][] = [
-    ["account", t("Account")], ["sync", t("Sync")], ...(account?.set_up ? [["ed", "Ed"] as [string, string]] : []),
+    ["account", t("Account")], ["sync", t("Sync")],
+    ...(account?.set_up ? [["ed", "Ed"], ["gradescope", "Gradescope"]] as [string, string][] : []),
     ["search", t("Search")], ...(account?.set_up ? [["ai", t("AI assistants")] as [string, string]] : []),
     ["appearance", t("Appearance")], ["general", t("General")],
   ];
@@ -169,6 +170,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
         </Section>
 
         {account?.set_up && <EdSection syncing={!!sync?.running} />}
+        {account?.set_up && <GradescopeSection syncing={!!sync?.running} />}
 
         <Section id="search" title={t("Search")}>
           <LauncherKeysRow />
@@ -357,6 +359,57 @@ function EdSection({ syncing }: { syncing: boolean }) {
                 </div>
               ))}
             </div>
+          </div>
+        </Row>
+      )}
+    </Section>
+  );
+}
+
+/** Gradescope: reading it when syncing (off until turned on: it isn't something Gradescope allows),
+ * how that's going, and which course each course is there. */
+function GradescopeSection({ syncing }: { syncing: boolean }) {
+  const [state, setState] = useState<api.GradescopeState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!syncing) void api.gradescope().then(setState, () => {}); // (again after a sync: how it went)
+  }, [syncing]);
+  if (!state) return null;
+  const turn = (on: boolean) => {
+    setError(null);
+    void api.setGradescope(on).then(setState, (e) => setError(friendly((e as Error).message)));
+  };
+  const wrong = error
+    ?? (!state.can ? t("It takes signing in to Canvas with SSO: an access token can't open Gradescope.")
+      : !state.on ? null
+      : state.resting_until ? t("Gradescope refused to answer, so it's left alone until {when}.", { when: shortDate(state.resting_until) })
+      : state.error ? gradescopeSaying(state.error) : null);
+  return (
+    <Section id="gradescope" title="Gradescope">
+      <Row label={t("Read when syncing")}
+        hint={
+          <>
+            {t("Each course's assignments on Gradescope show up in the course, with what they got and when they're due. Gradescope is opened through Canvas, as you open it from a course's menu. Read-only: nothing is handed in or changed.")}
+            <span className="mt-1 block">
+              {t("Gradescope's terms don't allow apps to read it, so turning this on is your call. Canvas Sync asks no more of it than you would: it signs in once a sync, reads one page at a time, and stops for hours if Gradescope objects.")}
+            </span>
+            {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
+              : state.on && <span className="mt-1 block text-fg-soft">{syncing ? t("Syncing…") : state.ok_at ? t("Last read {when}", { when: shortDate(state.ok_at) }) : t("The next sync reads it.")}</span>}
+          </>
+        }>
+        <Toggle on={state.on} onChange={turn} disabled={!state.can && !state.on} />
+      </Row>
+      {state.on && state.courses.length > 0 && (
+        <Row label={t("Courses")}>
+          <div className="w-full space-y-2">
+            {state.courses.map((c) => (
+              <div key={c.id} className="flex items-baseline gap-4">
+                <p className="w-64 min-w-0 shrink-0 truncate text-sm">{c.label}</p>
+                <p className={`min-w-0 text-xs text-muted ${c.staff ? "" : "truncate"}`}>
+                  {c.staff ? t("You're on its staff there: nothing of yours to read") : c.there}
+                </p>
+              </div>
+            ))}
           </div>
         </Row>
       )}

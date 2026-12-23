@@ -76,8 +76,11 @@ CREATE TABLE IF NOT EXISTS picks (
 );
 -- Your courses on Ed, as Ed last listed them (which Canvas course each is: config.toml's [ed]).
 CREATE TABLE IF NOT EXISTS ed_courses (id INTEGER PRIMARY KEY, raw TEXT);
--- Where things come from besides Canvas (Ed): when it last worked, and what went wrong since.
-CREATE TABLE IF NOT EXISTS sources (name TEXT PRIMARY KEY, ok_at TEXT, error TEXT);
+-- Which course on Gradescope each course is, as opening its tool said (gradescope.sync).
+CREATE TABLE IF NOT EXISTS gradescope_courses (course_id INTEGER PRIMARY KEY, raw TEXT);
+-- Where things come from besides Canvas (Ed, Kaltura, Gradescope): when it last worked, and what
+-- went wrong since (and when that last was).
+CREATE TABLE IF NOT EXISTS sources (name TEXT PRIMARY KEY, ok_at TEXT, error TEXT, error_at TEXT);
 """
 
 KEEP_OPENED = 2000  # rows of `opened` (and of `picks`) kept: the oldest go
@@ -123,6 +126,8 @@ class State:
         self.db.executescript(SCHEMA)
         if "source" not in {r[1] for r in self.db.execute("PRAGMA table_info(documents)")}:  # (from before Ed)
             self.db.execute("ALTER TABLE documents ADD COLUMN source TEXT NOT NULL DEFAULT 'canvas'")
+        if "error_at" not in {r[1] for r in self.db.execute("PRAGMA table_info(sources)")}:  # (from before Gradescope)
+            self.db.execute("ALTER TABLE sources ADD COLUMN error_at TEXT")
 
     def close(self) -> None:
         self.db.commit()
@@ -336,17 +341,28 @@ class State:
     def ed_courses(self) -> list[dict]:
         return [json.loads(r[0]) for r in self.db.execute("SELECT raw FROM ed_courses ORDER BY id")]
 
+    def save_gradescope_courses(self, courses: dict[int, dict]) -> None:
+        self.db.execute("DELETE FROM gradescope_courses")
+        self.db.executemany("INSERT INTO gradescope_courses VALUES (?, ?)", [(c, json.dumps(raw)) for c, raw in courses.items()])
+
+    def gradescope_courses(self) -> dict[int, dict]:
+        return {r[0]: json.loads(r[1]) for r in self.db.execute("SELECT course_id, raw FROM gradescope_courses")}
+
     def record_source(self, name: str, error: str | None = None) -> None:
         """How fetching from a source went just now: fine (None), or what went wrong."""
         if error is None:
-            self.db.execute("INSERT OR REPLACE INTO sources VALUES (?, ?, NULL)", (name, _now()))
+            self.db.execute("INSERT OR REPLACE INTO sources VALUES (?, ?, NULL, NULL)", (name, _now()))
         else:
-            self.db.execute("INSERT INTO sources VALUES (?, NULL, ?) ON CONFLICT(name) DO UPDATE SET error = excluded.error",
-                            (name, error))
+            self.db.execute("""INSERT INTO sources VALUES (?, NULL, ?, ?)
+                               ON CONFLICT(name) DO UPDATE SET error = excluded.error, error_at = excluded.error_at""",
+                            (name, error, _now()))
 
     def source(self, name: str) -> dict[str, str | None]:
-        row = self.db.execute("SELECT ok_at, error FROM sources WHERE name = ?", (name,)).fetchone()
-        return {"ok_at": row[0], "error": row[1]} if row else {"ok_at": None, "error": None}
+        row = self.db.execute("SELECT ok_at, error, error_at FROM sources WHERE name = ?", (name,)).fetchone()
+        return {"ok_at": row[0], "error": row[1], "error_at": row[2]} if row else {"ok_at": None, "error": None, "error_at": None}
+
+    def forget_source(self, name: str) -> None:
+        self.db.execute("DELETE FROM sources WHERE name = ?", (name,))
 
     # -- what's new -------------------------------------------------------------------
 

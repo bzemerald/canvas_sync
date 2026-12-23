@@ -5,7 +5,7 @@ import { Fragment, useRef, useState } from "react";
 import type { Course, SidebarOrder, SyncState } from "../lib/api";
 import { useUpdated } from "../lib/changelog";
 import { shortDate } from "../lib/dates";
-import { edSaying, fileSaying, syncSaying } from "../lib/errors";
+import { edSaying, fileSaying, gradescopeSaying, syncSaying } from "../lib/errors";
 import { locale, t, tn } from "../lib/i18n";
 import { moved, useReorder } from "../lib/reorder";
 import { termRank } from "../lib/terms";
@@ -374,6 +374,9 @@ export function SyncStatus({ sync, label, onFix, onSignIn, session, renewing }: 
       ))}
       {!sync.running && sync.ed_error && (
         <button onClick={onFix} className="mt-1 block text-left text-danger hover:underline">{t("Ed: {why}", { why: edSaying(sync.ed_error) })}</button>
+      )}
+      {!sync.running && sync.gradescope_error && (
+        <button onClick={onFix} className="mt-1 block text-left text-danger hover:underline">{t("Gradescope: {why}", { why: gradescopeSaying(sync.gradescope_error) })}</button>
       )}
     </div>
   );

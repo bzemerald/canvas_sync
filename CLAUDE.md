@@ -50,7 +50,12 @@ without the Canvas website or Finder.
   - `lti.py`: opening a course's external tool as a browser signed in to Canvas does (an LTI
     launch: forms sent on, some of them Canvas's). `kaltura.py` (recordings) and `gradescope.py`
     open theirs with it. `gradescope.py`: a course's assignments on Gradescope and what they got,
-    read off its page there (no API; read-only). A demo so far: `canvas gradescope`, nothing kept.
+    read off its page there (no API; read-only), each a document of the course (an assignment,
+    `source` gradescope, id `gs-<id>`, said as Canvas says its own). Gradescope's terms don't allow
+    it, so it's off until turned on (Settings; `gradescope` in `~/.config/canvas-sync/config.toml`)
+    and asks no more than a person would (`Visit`: one sign-in a sync, a page at a time with a
+    pause, and at a refusal it stops and is left alone for hours, `resting`). Anything new that
+    asks Gradescope something goes through `Visit`. Which course each is there: state.db.
   - `paths.py`: where canvas-sync's own things are in a sync folder (`.canvas`, its config.toml,
     notes), and `under` (whether a path is in a folder).
   - `state.py`: `.canvas/state.db` (SQLite).

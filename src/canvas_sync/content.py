@@ -121,8 +121,8 @@ def submission(assignment: dict[str, Any]) -> dict[str, Any]:
         status = "submitted"
     elif s.get("missing"):
         status = "missing"
-    elif set(assignment.get("submission_types") or []) & NATIVE_SUBMISSIONS:
-        status = "unsubmitted"
+    elif set(assignment.get("submission_types") or []) & NATIVE_SUBMISSIONS or assignment.get("source") == "gradescope":
+        status = "unsubmitted"  # (whoever takes it in would know: Canvas, or Gradescope of its own)
     else:
         status = None
     return {
