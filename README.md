@@ -51,7 +51,7 @@
 4. If your Mac asks whether Canvas Sync may use your keychain, click **Always Allow**. That's
    where it keeps the token.
 5. *(Optional)* EdStem: In Settings, connect to EdStem with a token made on Ed's *Settings → API Tokens* page.
-6. *(Optional)* AI assistants: Settings → AI assistants gives you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
+6. *(Optional)* AI assistants: the last step of setting up (or Settings → AI assistants, any time) gives you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
 
 The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app opens and every hour (both can be changed in Settings).
 

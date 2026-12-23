@@ -1,4 +1,5 @@
-// Getting to the app: signing in, finding a sync folder that went missing, choosing the courses.
+// Getting to the app: signing in, finding a sync folder that went missing, choosing the courses,
+// and last, when setting up for the first time, linking an AI app (or not).
 // One flow, a stack of screens: going on pushes the next, Back pops back to the one before (there
 // is one only if the stack has one). Where it starts comes from the backend (`firstScreen`), or
 // from switching account in Settings (`switchAccount`: signed out first, so there's no way back);
@@ -6,6 +7,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { t } from "../lib/i18n";
+import { LinkAssistants } from "./Assistants";
 import { ChooseCourses } from "./ChooseCourses";
 import { MissingFolderPage } from "./MissingFolder";
 import { SignInForm, type Progress } from "./SignIn";
@@ -14,7 +16,8 @@ import { Welcome } from "./Welcome";
 export type Screen =
   | { kind: "sign in"; progress?: Partial<Progress>; another?: boolean } // (as far as it got; switching account)
   | { kind: "missing"; root: string } // the sync folder isn't where it was
-  | { kind: "courses" }; // a folder that never synced: which courses sync
+  | { kind: "courses" } // a folder that never synced: which courses sync
+  | { kind: "assistants" }; // the AI apps here, to link now or skip
 
 /** Where to start, as the backend has it; null: nothing to do, on to the app. */
 export function firstScreen(h: { set_up: boolean; folder_missing: boolean; choosing: boolean; root: string | null }): Screen | null {
@@ -73,15 +76,24 @@ export function Setup({ start, onFinish }: {
   // Signed in, or the folder found or started over: the courses next if it never synced.
   const next = () =>
     void api.health().then((h) => (h.choosing ? setStack((s) => [...s, { kind: "courses" }]) : finish()), finish);
+  // The courses chosen (their first sync is under way): last, the AI apps found here, if any. Not
+  // when switching account: they read whatever's synced here, whose ever it is.
+  const switching = stack[0].kind === "sign in" && stack[0].another;
+  const last = () =>
+    void api.assistants().then(
+      (apps) => (!switching && apps.some((a) => a.installed) ? setStack((s) => [...s, { kind: "assistants" }]) : finish()),
+      finish,
+    );
   const progress = (p: Progress) =>
     setStack((s) => s.map((x, i) => (i === s.length - 1 && x.kind === "sign in" ? { ...x, progress: p } : x)));
 
   if (here.kind === "missing") return <MissingFolderPage root={here.root} onDone={next} />;
   const another = here.kind === "sign in" && here.another;
-  const title = here.kind === "courses" ? t("Choose the courses to sync") : another ? t("Switch account or school") : t("Connect to Canvas");
-  const body = here.kind === "courses"
-    ? <ChooseCourses submitLabel={t("Start syncing")} onDone={finish} onBack={back} />
+  const title = here.kind === "assistants" ? t("Link an AI app?")
+    : here.kind === "courses" ? t("Choose the courses to sync") : another ? t("Switch account or school") : t("Connect to Canvas");
+  const body = here.kind === "assistants" ? <LinkAssistants onDone={finish} />  // (no way back: the courses are syncing)
+    : here.kind === "courses" ? <ChooseCourses submitLabel={t("Start syncing")} onDone={last} onBack={back} />
     : <SignInForm another={another} seed={here.progress} onProgress={progress} onDone={next} />;
-  // (One Welcome for signing in and the courses: going from one to the other, its box glides.)
+  // (One Welcome for all of them: going from one to the next, its box glides.)
   return <Welcome title={title}>{body}</Welcome>;
 }

@@ -100,6 +100,9 @@ without the Canvas website or Finder.
     on at once and fades out, `--fade`): whether it's in use or the keys are (`data-pointing`), and
     what it went over too fast to have been on, lit as if it had been (`data-hover`).
   - `src/components/Overview.tsx`: the overview's cards.
+  - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
+    the courses; last, the first time, linking an AI app or skipping it).
+    `Assistants.tsx`: the AI apps found here and handing each its package, for that step and Settings.
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).
   - `src/Launcher.tsx`: the search window (⌘⇧Space).

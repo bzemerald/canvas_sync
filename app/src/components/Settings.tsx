@@ -13,6 +13,7 @@ import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from 
 import { fileManager, isMac } from "../lib/keys";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
+import { AssistantRow, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
 import { Button, Dialog } from "./Dialog";
@@ -503,37 +504,15 @@ function MoveFolderDialog({ root, onClose }: { root: string; onClose: () => void
 }
 
 /** AI assistants (MCP): what's installed in an AI app to use `canvas mcp` (agent.py), handed over
- * as a file to install there yourself; by hand, for other apps. Nothing of an AI app's is written
- * from here, but for taking out what an older version added, when asked. */
+ * as a file to install there yourself (Assistants.tsx); by hand, for other apps. Nothing of an AI
+ * app's is written from here, but for taking out what an older version added, when asked. */
 function AssistantSection() {
-  const [apps, setApps] = useState<api.Assistant[] | null>(null);
+  const of = useAssistants();
   const [how, setHow] = useState<{ command: string; args: string[] } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ app: api.Assistant; preview: api.AssistantPreview } | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [given, setGiven] = useState<Record<string, boolean>>({}); // handed over just now: opened in the app, or not
-  useEffect(() => {
-    void api.assistants().then(setApps, () => setApps([]));
-    void api.mcpCommand().then(setHow, () => {});
-  }, []);
-  // What it does is said on the app's row (an error too, and then nothing opens).
-  const act = async (a: api.Assistant, what: () => Promise<void>) => {
-    setBusy(a.id);
-    setErrors(({ [a.id]: _, ...rest }) => rest);
-    try {
-      await what();
-    } catch (e) {
-      setErrors((x) => ({ ...x, [a.id]: friendly((e as Error).message) }));
-    } finally {
-      setBusy(null);
-    }
-  };
-  const give = (a: api.Assistant) => act(a, async () => {
-    const { opened } = await api.assistantPackage(a.id);
-    setGiven((x) => ({ ...x, [a.id]: opened }));
-  });
-  const ask = (a: api.Assistant) => act(a, async () => setAsking({ app: a, preview: await api.assistantPreview(a.id) }));
-  const installed = (apps ?? []).filter((a) => a.installed || a.old);
+  useEffect(() => void api.mcpCommand().then(setHow, () => {}), []);
+  const ask = (a: api.Assistant) => void of.act(a, async () => setAsking({ app: a, preview: await api.assistantPreview(a.id) }));
+  const installed = (of.apps ?? []).filter((a) => a.installed || a.old);
   const servers = how && { "canvas-sync": { command: how.command, args: how.args } };
   return (
     <>
@@ -545,34 +524,8 @@ function AssistantSection() {
           {t("You install it in the AI app yourself, from a file Canvas Sync gives you. It reads what's synced here, and can't change anything.")}
         </p>
       </div>
-      {apps && installed.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t("No supported AI app found on this computer.")}</p>}
-      {installed.map((a) => {
-        const done = !(a.id in given) ? null
-          : given[a.id] ? t("{app} is asking whether to install it. Afterwards, ask it about your courses: “What's due this week?”", { app: a.name })
-          : a.opens ? t("Saved to Downloads as {file}. Open it to install it in {app}.", { file: a.package, app: a.name })
-          : t("Saved to Downloads as {file}. In ChatGPT, open Plugins and add this file. Afterwards, ask about your courses: “What's due this week?”", { file: a.package });
-        return (
-          <Row key={a.id} label={a.name}
-            hint={(errors[a.id] || done || a.old) && (
-              <>
-                {errors[a.id] && <span className="block text-danger">{errors[a.id]}</span>}
-                {done && <span className="block">{done}</span>}
-                {a.old && (
-                  <span className="block">
-                    {t("An older Canvas Sync added itself to {app}'s settings file. Remove that once this is installed, or every tool is there twice.", { app: a.name })}
-                  </span>
-                )}
-              </>
-            )}>
-            <div className="flex gap-2">
-              {a.old && <Button disabled={busy !== null} onClick={() => void ask(a)}>{t("Remove Old Link…")}</Button>}
-              <Button disabled={busy !== null} onClick={() => void give(a)}>
-                {a.opens ? t("Install in {app}…", { app: a.name }) : t("Get the Plugin")}
-              </Button>
-            </div>
-          </Row>
-        );
-      })}
+      {of.apps && installed.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t("No supported AI app found on this computer.")}</p>}
+      {installed.map((a) => <AssistantRow key={a.id} app={a} of={of} onOld={ask} className="px-4" />)}
       {how && servers && (
         <details className="px-4 py-3">
           <summary className="cursor-default text-xs text-muted select-none hover:text-fg">{t("Add to another app by hand")}</summary>
@@ -588,7 +541,7 @@ function AssistantSection() {
     {asking && (
       <OldLinkDialog app={asking.app} preview={asking.preview} onClose={() => setAsking(null)}
         onDone={(now) => {
-          setApps(now);
+          of.setApps(now);
           setAsking(null);
         }} />
     )}

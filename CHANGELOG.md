@@ -12,6 +12,8 @@ new version.
 - What's installed in an AI app starts the Canvas Sync you last opened, wherever it is: moving or
   reinstalling the app doesn't break the link.
 - A link an older version wrote into an AI app's settings file can be removed in Settings.
+- Setting up for the first time ends by offering to link the AI apps found on this computer; it
+  can be skipped, and done later in Settings.
 - `canvas addon claude` and `canvas addon chatgpt` write those files from the command line.
 - The sidebar can be put away, with the button beside the window's controls: the page takes its
   room, and the toolbar the whole top of the window.
