@@ -1,7 +1,8 @@
 """Your courses for an AI assistant, over MCP (`canvas mcp`, on stdin and stdout).
 
 Read-only, and from what the last sync stored: nothing here reaches Canvas or Ed, marks anything
-read, or changes a setting. Everything comes with its `thing` (as in things.py), so an assistant
+read, or changes a setting. The one thing it writes is in the app's own folder: which AI app
+started it and when (assistants.py, `linked`), so Settings can say what's linked; never what was asked. Everything comes with its `thing` (as in things.py), so an assistant
 can say which one it means. What courses say was written by others: it's handed over as data
 (`content`, `preview`, `snippet`), and the server's instructions say so.
 
@@ -12,8 +13,8 @@ makes a `Scope` of the settings as they are now, asks it, and its result says wh
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import __version__, content, finding
+from . import __version__, assistants, content, finding
 from .access import KIND_VIEW, Refused, Scope, views_of
 from .config import PREFS_FILE, Account, ConfigError
 from .courses import course_label, pick_courses
@@ -114,12 +115,44 @@ def _replies(replies: list[dict[str, Any]], depth: int = 0) -> Iterator[str]:
 
 
 def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
-                  again: Callable[[], Account | None] | None = None) -> MCPServer:
+                  again: Callable[[], Account | None] | None = None, program: str | None = None) -> MCPServer:
     """The MCP server. `account` None: not set up yet (every tool says so). `prefs_path`:
-    app.toml (whether searching by meaning is on). `again`: where the account is read again for
-    each call (the app may move the sync folder, or sign in elsewhere, while this runs)."""
+    app.toml (whether searching by meaning is on; its folder is the app's own). `again`: where the
+    account is read again for each call (the app may move the sync folder, or sign in elsewhere,
+    while this runs). `program`: what this was started as, by an AI app: who it is and when is
+    noted in the app's folder (None: nothing is)."""
+    home = prefs_path.parent
+
+    async def note(ctx: Any, call_next: Any) -> Any:
+        """Around every message: who's there (from the first thing they say, `initialize` or the
+        newer protocol's `server/discover`: either way they say who they are), and that they
+        asked for something (not what). Whatever goes wrong with noting it, the message is
+        answered all the same."""
+        result = await call_next(ctx)
+        try:
+            who = ctx.session.client_params
+            info = ({"name": who.client_info.name, "version": who.client_info.version} if who
+                    else (ctx.params or {}).get("clientInfo") or {} if ctx.method == "initialize" else {})
+            name, asked = info.get("name"), ctx.method == "tools/call"
+            if isinstance(name, str) and name:
+                assistants.linked(home, name, info.get("version"), program or "", used=asked)
+        except Exception:
+            pass
+        return result
+
+    @asynccontextmanager
+    async def running(_: Any) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:  # (the AI app closed it, or quit)
+            try:
+                assistants.unlinked(home)
+            except Exception:
+                pass
+
+    noting: dict[str, Any] = {"middleware": [note], "lifespan": running} if program else {}
     mcp = MCPServer("canvas-sync", title="Canvas Sync", version=__version__, instructions=INSTRUCTIONS,
-                    log_level="WARNING")
+                    log_level="WARNING", **noting)
 
     def tool(f: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
         """A read-only tool, its times also in the student's zone."""
@@ -594,4 +627,4 @@ def serve() -> None:
             migrate_folder_names(account.root)
         except (NotInitialized, ConfigError):  # (each call says so)
             pass
-    create_server(account, again=Account.load).run()
+    create_server(account, again=Account.load, program=assistants.canvas_command()).run()

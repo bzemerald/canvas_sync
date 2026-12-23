@@ -16,7 +16,7 @@ import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from 
 import { fileManager, isMac } from "../lib/keys";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
-import { AssistantButtons, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
+import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
 import { Button, Dialog } from "./Dialog";
@@ -576,10 +576,15 @@ function AssistantSection() {
       {installed.map((a) => (
         <Row key={a.id} label={a.name} hint={<AssistantNotes app={a} of={of} old />}>
           <AssistantButtons app={a} of={of} onOld={ask} />
+          <AssistantLinked link={of.links?.apps[a.id]} />
         </Row>
       ))}
       {how && servers && (
         <Row label={t("Other apps")}>
+          {/* (Ones linked by hand: each as it said it's called.) */}
+          {of.links?.others.map((o) => (
+            <span key={o.client} className="flex basis-full items-center gap-2.5 text-sm">{o.client}<AssistantLinked link={o} /></span>
+          ))}
           <details className="w-full">
             <summary className="cursor-default py-1.5 text-sm text-fg-soft select-none hover:text-fg">{t("Add to another app by hand")}</summary>
             <div className="mt-2 max-w-xl space-y-4">

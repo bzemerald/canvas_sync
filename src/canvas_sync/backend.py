@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-import sys
 import threading
 from collections.abc import Coroutine, Iterator
 from contextlib import contextmanager
@@ -20,6 +19,7 @@ from pydantic import BaseModel
 
 from . import migrations
 from .api import Auth, CanvasClient, CanvasError
+from .assistants import canvas_command, mcp_args  # noqa: F401  (as the routes and tests have them)
 from .config import PREFS_FILE, Account, AppPrefs
 from .engine import Engine
 from .local import inside as in_folder
@@ -240,19 +240,6 @@ class Backend:
                     self.sync_if_due(timedelta(minutes=p.auto_sync))
             except Exception:  # keep the timer alive whatever one round runs into
                 pass
-
-
-def canvas_command() -> str:
-    """The `canvas` program this is: the app's packed backend, or the one beside this Python (.venv)."""
-    if getattr(sys, "frozen", False) or sys.platform == "win32":  # (PyInstaller; Windows: see mcp_args)
-        return sys.executable
-    return str(Path(sys.executable).parent / "canvas")
-
-
-def mcp_args() -> list[str]:
-    """What to give canvas_command for `canvas mcp`. On Windows, a .venv's canvas.exe is unsigned, and
-    Smart App Control may block it: there it's the signed Python, running the package."""
-    return ["-m", "canvas_sync", "mcp"] if sys.platform == "win32" and not getattr(sys, "frozen", False) else ["mcp"]
 
 
 def _due(last: datetime | None, every: timedelta, now: datetime) -> bool:

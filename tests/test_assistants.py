@@ -248,3 +248,74 @@ def test_api(no_real_ai_apps: Path, root, monkeypatch: pytest.MonkeyPatch):
         assert api.delete("/api/assistants/cursor").status_code == 404
         desktop.path.write_text("// not JSON")
         assert api.get("/api/assistants/claude-desktop/preview").status_code == 400
+
+
+# -- Who's linked: what `canvas mcp` notes when an AI app starts it ----------------------------------
+
+def test_the_server_notes_who_started_it_and_never_what_was_asked(root, tmp_path: Path):
+    home = tmp_path / "home"
+
+    async def go() -> None:
+        server = create_server(Account(BASE, root), prefs_path=home / "app.toml", program="/the/app/canvas")
+        async with Client(server) as c:
+            (note,) = [json.loads(p.read_text()) for p in (home / "links").glob("*.json")]  # (connected: noted)
+            assert note["program"] == "/the/app/canvas" and note["connected_at"] and note["used_at"] is None
+            assert assistants.links(home, "/the/app/canvas")["others"][0] | {"client": 0, "version": 0, "connected_at": 0} == {
+                "client": 0, "version": 0, "connected_at": 0, "used_at": None, "running": True, "here": True}
+            await c.list_tools()
+            assert json.loads(next((home / "links").glob("*.json")).read_text())["used_at"] is None  # (looking isn't asking)
+            await c.call_tool("search", {"query": "a secret question"})
+            text = next((home / "links").glob("*.json")).read_text()
+            assert json.loads(text)["used_at"] and "secret" not in text and "search" not in text
+        (after,) = assistants.links(home, "/another/copy/canvas")["others"]  # (closed: not running; by another copy)
+        assert after["running"] is False and after["here"] is False and after["used_at"]
+    asyncio.run(go())
+
+    # Started as nothing in particular (a test, a script): nothing is noted.
+    async def quiet() -> None:
+        async with Client(create_server(Account(BASE, root), prefs_path=tmp_path / "quiet" / "app.toml")) as c:
+            await c.list_tools()
+    asyncio.run(quiet())
+    assert not (tmp_path / "quiet").exists()
+
+
+def test_which_app_is_linked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    home = tmp_path / "home"
+    assert assistants.links(home, "/app/canvas") == {"apps": {}, "others": []}  # (none started it: no trace)
+    for client in ("claude-ai", "codex-mcp-client", "claude-code", "cursor/1.0"):
+        assistants.linked(home, client, "1", "/app/canvas")
+    assistants.linked(home, "codex-mcp-client", None, "/app/canvas", used=True)
+    got = assistants.links(home, "/app/canvas")
+    assert set(got["apps"]) == {"claude-desktop", "codex"} and {o["client"] for o in got["others"]} == {"claude-code", "cursor/1.0"}
+    assert got["apps"]["codex"]["used_at"] and got["apps"]["codex"]["version"] == "1" and got["apps"]["claude-desktop"]["running"]
+
+    # One that was killed never said it stopped: it isn't running when its process is gone.
+    gone = home / "links" / "claude-ai.json"
+    gone.write_text(json.dumps({**json.loads(gone.read_text()), "pid": 2**22 + 12345}))
+    assert assistants.links(home, "/app/canvas")["apps"]["claude-desktop"]["running"] is False
+    assistants.unlinked(home)  # (this one stops: the rest aren't running either)
+    assert not any(x["running"] for x in [*assistants.links(home, "/app/canvas")["apps"].values(), *assistants.links(home, "/app/canvas")["others"]])
+    (home / "links" / "junk.json").write_text("not json")  # (one that can't be read is passed over)
+    assert set(assistants.links(home, "/app/canvas")["apps"]) == {"claude-desktop", "codex"}
+
+
+def test_the_app_says_whos_linked(root, tmp_path: Path):
+    prefs = tmp_path / "app" / "app.toml"
+    with TestClient(create_app(Account(BASE, root), "s", prefs_path=prefs), headers={"Authorization": "Bearer s"}) as api:
+        assert api.get("/api/assistants/links").json() == {"apps": {}, "others": []}
+        assistants.linked(prefs.parent, "claude-ai", "1", assistants.canvas_command())
+        got = api.get("/api/assistants/links").json()["apps"]["claude-desktop"]
+        assert got["running"] and got["here"] and got["client"] == "claude-ai"
+
+
+def test_an_app_with_two_servers_is_running_while_one_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Claude starts a second `canvas mcp` to try it, and stops it: the first is still running."""
+    home, mine = tmp_path / "home", assistants.os.getpid()
+    assistants.linked(home, "claude-ai", "1", "/app/canvas")
+    monkeypatch.setattr(assistants.os, "getpid", lambda: 2**22 + 777)  # (the other one: connects, then stops)
+    assistants.linked(home, "claude-ai", "1", "/app/canvas")
+    assistants.unlinked(home)
+    monkeypatch.setattr(assistants.os, "getpid", lambda: mine)
+    assert assistants.links(home, "/app/canvas")["apps"]["claude-desktop"]["running"] is False  # (as last noted)
+    assistants.linked(home, "claude-ai", "1", "/app/canvas")  # (the first says anything at all)
+    assert assistants.links(home, "/app/canvas")["apps"]["claude-desktop"]["running"] is True

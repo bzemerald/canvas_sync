@@ -346,6 +346,12 @@ def routes(b: Backend) -> APIRouter:
         except (ValueError, ConfigError) as err:
             raise HTTPException(400, str(err))
 
+    @r.get("/assistants/links")
+    def assistant_links() -> dict[str, Any]:
+        """Which AI apps have started `canvas mcp` (as it noted itself), and whether each is
+        running now, with this copy of the program."""
+        return assistants.links(b.home, canvas_command())
+
     @r.get("/assistants")
     def assistants_state() -> list[dict[str, Any]]:
         """The AI apps `canvas mcp` can be used from: installed or not, what's installed in each."""

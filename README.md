@@ -104,6 +104,9 @@ folders, and what you changed locally.
 It's read-only and offline: nothing is fetched from Canvas or Ed, nothing is marked read, no
 setting changes; what's newer than the last sync isn't there (`whats_new` says when that was).
 Paths stay inside the sync folder, and `.canvas/` and the tokens are never handed over.
+The one thing it writes is who started it: the name the AI app gave, when it connected and last
+asked for something (never what), in `~/.config/canvas-sync/links/`. That's how the app's Settings
+says an AI app is linked, without reading anything of the AI app's.
 
 What it hands over is yours to say: Settings → AI assistants → Permissions turns each sort of
 thing off or on (files, announcements, assignments, pages, the syllabus, modules, Ed, recordings,

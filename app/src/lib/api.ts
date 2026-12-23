@@ -599,6 +599,20 @@ export interface AssistantPreview {
   backup: string | null; // where the file is kept first
 }
 export const assistants = () => api<Assistant[]>("/assistants");
+/** An AI app that has started `canvas mcp`, as the server noted itself (nothing of the AI app's is
+ * read): what it said it's called, when it connected and last asked for something, whether it's
+ * running now, and whether it's this copy of Canvas Sync it started (`here`). */
+export interface AssistantLink {
+  client: string;
+  version: string | null;
+  connected_at: string | null;
+  used_at: string | null;
+  running: boolean;
+  here: boolean;
+}
+/** Who's linked: of the apps `assistants` lists (by id; one that never started it isn't there),
+ * and others. */
+export const assistantLinks = () => api<{ apps: Record<string, AssistantLink>; others: AssistantLink[] }>("/assistants/links");
 /** What AI apps may read (src/canvas_sync/access.py), every one of them alike: the views that can
  * be withheld, in the order to list them, and those that are; the courses that are, all of each. */
 export interface AssistantAccess {

@@ -3,9 +3,11 @@
 // Settings has them, and the last steps of getting to the app (Setup.tsx), each laid out its own
 // way from the same pieces. And what they may read (`useAccess`): which sorts of thing, in which
 // courses, the same for every one of them.
+import { CheckCircle2, CircleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { CourseIcon, iconFor } from "../lib/courseIcons";
+import { shortDate } from "../lib/dates";
 import { friendly } from "../lib/errors";
 import { t } from "../lib/i18n";
 import { VIEWS } from "../lib/kinds";
@@ -17,7 +19,15 @@ export function useAssistants() {
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [given, setGiven] = useState<Record<string, boolean>>({}); // handed over just now: opened in the app, or not
+  const [links, setLinks] = useState<Awaited<ReturnType<typeof api.assistantLinks>> | null>(null);
   useEffect(() => void api.assistants().then(setApps, () => setApps([])), []);
+  // Who's linked, as it is now: an app just installed says so here once it has started the server.
+  useEffect(() => {
+    const look = () => void api.assistantLinks().then(setLinks, () => {});
+    look();
+    const again = setInterval(look, 4000);
+    return () => clearInterval(again);
+  }, []);
   // What it does is said on the app's row (an error too, and then nothing opens).
   const act = async (a: api.Assistant, what: () => Promise<void>) => {
     setBusy(a.id);
@@ -34,7 +44,7 @@ export function useAssistants() {
     const { opened } = await api.assistantPackage(a.id);
     setGiven((x) => ({ ...x, [a.id]: opened }));
   });
-  return { apps, setApps, busy, errors, given, act, give };
+  return { apps, setApps, links, busy, errors, given, act, give };
 }
 export type Assistants = ReturnType<typeof useAssistants>;
 
@@ -44,6 +54,27 @@ export function assistantSaid(a: api.Assistant, { given }: Assistants): string |
     : given[a.id] ? t("{app} is asking whether to install it. Afterwards, ask it about your courses: “What's due this week?”", { app: a.name })
     : a.opens ? t("Saved to Downloads as {file}. Open it to install it in {app}.", { file: a.package, app: a.name })
     : t("Saved to Downloads as {file}. In ChatGPT, open Plugins and add this file. Afterwards, ask about your courses: “What's due this week?”", { file: a.package });
+}
+
+/** Whether an AI app is linked, as `canvas mcp` noted when the app started it: linked now (and
+ * when it last asked for something), linked to another copy of Canvas Sync, or when it last was.
+ * Nothing, for one that never started it (installed or not can't be told). */
+export function AssistantLinked({ link }: { link: api.AssistantLink | undefined }) {
+  if (!link) return null;
+  const asked = link.used_at ? t("last asked {when}", { when: shortDate(link.used_at) }) : null;
+  if (!link.running) {
+    return link.connected_at
+      ? <span className="text-xs text-muted">{t("Last linked {when}", { when: shortDate(link.connected_at) })}</span>
+      : null;
+  }
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-xs">
+      {link.here
+        ? <span className="flex shrink-0 items-center gap-1 text-ok"><CheckCircle2 className="size-3.5" />{t("Linked")}</span>
+        : <span className="flex shrink-0 items-center gap-1 text-warn"><CircleAlert className="size-3.5" />{t("Linked to another copy of Canvas Sync")}</span>}
+      {asked && <span className="truncate text-muted">· {asked}</span>}
+    </span>
+  );
 }
 
 /** An AI app's button, which hands its package over. `onOld`: also the way to take out an older
@@ -86,7 +117,7 @@ export function AssistantRow({ app: a, of }: { app: api.Assistant; of: Assistant
   return (
     <div className="flex items-center gap-4 py-3">
       <div className="min-w-0 flex-1">
-        <p className="text-sm">{a.name}</p>
+        <p className="flex items-center gap-2.5 text-sm">{a.name}<AssistantLinked link={of.links?.apps[a.id]} /></p>
         {(of.errors[a.id] || assistantSaid(a, of)) && <p className="mt-0.5 text-xs leading-relaxed text-muted">{notes}</p>}
       </div>
       <div className="flex min-w-0 shrink-0 justify-end gap-2"><AssistantButtons app={a} of={of} /></div>

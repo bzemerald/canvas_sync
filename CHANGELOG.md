@@ -16,6 +16,9 @@ new version.
 - What's installed in an AI app starts the Canvas Sync you last opened, wherever it is: moving or
   reinstalling the app doesn't break the link.
 - A link an older version wrote into an AI app's settings file can be removed in Settings.
+- Settings says whether each AI app is linked: linked now (and when it last asked for something),
+  linked to another copy of Canvas Sync, or when it last was. It knows from Canvas Sync's own
+  side, when the AI app starts it: nothing of the AI app's is read, and what was asked isn't kept.
 - Settings → AI assistants → Permissions chooses what AI apps can read: an icon each for files,
   announcements, assignments, pages, the syllabus, modules, Ed, recordings and grades, ringed when
   shared and struck through when not; a click turns it. The same for every AI app, from its next
