@@ -109,7 +109,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
     void update({ ...(change.mode && { appearance: change.mode }), ...(change.scheme && { color_scheme: change.scheme }) });
   };
   return (
-    <div ref={scroller} className="no-bounce min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="no-bounce min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
       <nav className="sticky top-0 z-10 flex gap-6 border-b border-line bg-bg px-8">
         {parts.map(([id, title]) => (
           <button key={id} onClick={() => go(id)} aria-current={id === at}

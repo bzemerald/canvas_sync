@@ -91,6 +91,7 @@ new version.
   the page.
 - In Settings, other sites and apps have their icons before their names: Canvas, Ed, Claude,
   ChatGPT (and where AI apps are linked while setting up).
+- Settings no longer scrolls sideways (a scrollbar along its bottom, with scrollbars always shown).
 
 ## 0.4.0 — 2026-11-15
 
