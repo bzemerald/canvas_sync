@@ -422,14 +422,15 @@ function Row({ label, hint, children }: { label: React.ReactNode; hint?: React.R
   );
 }
 
-/** Whose account: an initial, the name, where it is; how it's going, beside. On a line of its own. */
+/** Whose account, as a card: an initial, the name, where it is; how it's going, at its end. On a
+ * line of its own. */
 function Who({ name, where, children }: { name: string; where: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex basis-full items-center gap-3">
+    <div className="flex w-full max-w-md items-center gap-3 rounded-lg border border-line bg-sidebar px-3.5 py-3">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-selected text-sm font-semibold text-accent">
         {name.slice(0, 1).toUpperCase()}
       </span>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{name}</p>
         <p className="truncate text-xs text-muted">{where}</p>
       </div>

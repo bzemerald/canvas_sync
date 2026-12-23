@@ -87,6 +87,8 @@ new version.
   the whole app (Classic, Graphite, Ocean, Mint, Clay, Iris). Every window changes as you choose,
   the search window too. A scheme is a few colors that all the others are made from, so everything
   follows it: the sidebar, what's selected, buttons, badges, the pages you read.
+- Settings shows whose Canvas and Ed accounts these are as cards: a border, and a fill a shade off
+  the page.
 
 ## 0.4.0 — 2026-11-15
 
