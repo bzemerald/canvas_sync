@@ -2,25 +2,35 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "canvas-sync",
   "version": "0.0.0",
-  "description": "Your Canvas courses, as the Canvas Sync app synced them to this computer: files, announcements, assignments, Ed, lecture recordings, grades. Read-only.",
+  "description": "Connects ChatGPT to the Canvas Sync app, allowing it to search and read your synced courses.",
   "author": {
     "name": "Gavin",
     "url": "https://github.com/bzemerald/canvas_cli"
   },
   "homepage": "https://github.com/bzemerald/canvas_cli",
   "repository": "https://github.com/bzemerald/canvas_cli",
-  "keywords": ["canvas", "courses", "education", "assignments"],
+  "keywords": [
+    "canvas",
+    "courses",
+    "education",
+    "assignments"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Canvas Sync",
-        "shortDescription": "Find course work and materials",
-        "longDescription": "Connects ChatGPT to the Canvas Sync app, allowing it to search and read your synced courses",
+        "shortDescription": "Search and read your synced Canvas courses",
+        "longDescription": "Connects ChatGPT to the Canvas Sync app, allowing it to search and read your synced courses.\n\n✅ What is shared: Your selected parts of selected courses, as in Canvas Sync's settings → AI assistants\n❌ What it can't do: Read unsynced materials, make any changes to your files, or get anything from the web Canvas.\n\n⚠️ Disclaimer: This plugin shares your course information with an LLM, which might be against your course and/or school policy. You will be responsible for any misuse of this tool. If you're not sure, ask your instructor.",
         "developerName": "Gavin",
         "category": "Education",
         "capabilities": [],
         "websiteURL": "https://github.com/bzemerald/canvas_cli",
-        "defaultPrompt": "What's due this week in my courses?",
+        "defaultPrompt": [
+          "How many homework drops do I have?",
+          "Summarize what was covered in last week's lectures.",
+          "If I were to score 1 standard deviation above the mean in the final, will it be enough for an A?",
+          "Make me a study guide on integration by parts, based on homework problems and past exam questions posted on canvas."
+        ],
         "logo": "./assets/icon.png"
       }
     }

@@ -80,6 +80,12 @@ def test_chatgpts_plugin(tmp_path: Path, platform: str):
     assert codex["interface"] == plugin["extensions"]["com.openai"]["interface"] and codex["skills"] == "./skills"
     assert skill.startswith("---\nname: canvas-sync\n")  # (a skill is named as its folder)
     assert "Claude" not in json.dumps(plugin) and "ChatGPT" in plugin["extensions"]["com.openai"]["interface"]["longDescription"]
+    # It says what Claude's extension says: the same examples to ask, what's shared, what it can't do.
+    claude = json.loads((assistants.ADDONS / "claude" / "manifest.json").read_text(encoding="utf-8"))
+    said = plugin["extensions"]["com.openai"]["interface"]
+    assert plugin["description"] == claude["description"].replace("Claude", "ChatGPT")
+    assert said["defaultPrompt"] and all(ask in claude["long_description"] for ask in said["defaultPrompt"])
+    assert all(part in said["longDescription"] for part in ("What is shared:", "What it can't do:", "Disclaimer:"))
 
     server = mcp["mcpServers"]["canvas-sync"]
     assert set(server) == {"type", "command", "args", "cwd"} and server["type"] == "stdio"
