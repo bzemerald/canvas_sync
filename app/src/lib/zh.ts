@@ -530,7 +530,6 @@ export const zh: Record<string, string> = {
   "Integrate your grades on Gradescope into the “Grades” tab.": "把 Gradescope 上的成绩整合到“成绩”标签页。",
   "Select which Canvas course each Gradescope course links to.": "每个 Gradescope 课程是哪门课。",
   "Last read {when}": "上次读取 {when}",
-  "The next sync reads it.": "下次同步时读取。",
   "None of the courses you sync opens Gradescope from its menu, so there's no way to sign in to it.": "你同步的课程里没有一门能从菜单打开 Gradescope，所以没有办法登录它。",
   "{n} more Gradescope courses that aren't any of your courses": "还有 {n} 个没对上课程的 Gradescope 课程",
   "You're on its staff there: nothing of yours to read": "你在那边是这门课的 staff，没有你自己的内容可读",

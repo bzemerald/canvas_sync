@@ -173,7 +173,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
           <MeaningRow />
         </Section>
 
-        {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} />}
+        {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} onSync={onSync} />}
         {account?.set_up && <EdSection syncing={!!sync?.running} />}
         {account?.set_up && <AssistantSection />}
 
@@ -367,7 +367,7 @@ function EdSection({ syncing }: { syncing: boolean }) {
 /** Gradescope: reading it when syncing (off until turned on: it isn't something Gradescope allows),
  * how that's going, and which course each course is there. Signed in with a token it's off and can't
  * be turned on (a token doesn't open a course's tools): it says how to sign in so it can. */
-function GradescopeSection({ syncing, auth }: { syncing: boolean; auth: AccountInfo["auth"] }) {
+function GradescopeSection({ syncing, auth, onSync }: { syncing: boolean; auth: AccountInfo["auth"]; onSync: () => void }) {
   const [state, setState] = useState<api.GradescopeState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -380,7 +380,8 @@ function GradescopeSection({ syncing, auth }: { syncing: boolean; auth: AccountI
     setError(null);
     void call.then(setState, (e) => setError(friendly((e as Error).message)));
   };
-  const turn = (on: boolean) => act(api.setGradescope(on));
+  /** Turned on, it's read at once: a sync, which the window follows (the backend has started it). */
+  const turn = (on: boolean) => act(api.setGradescope(on).then((s) => (on && onSync(), s)));
   // As Gradescope lists them (the newest term first): those that are courses of yours (or on whose staff you are), then the rest.
   const linked = state.courses.filter((c) => c.course !== null || (c.staff && !c.old));
   const others = state.courses.filter((c) => !linked.includes(c));
@@ -396,10 +397,12 @@ function GradescopeSection({ syncing, auth }: { syncing: boolean; auth: AccountI
           <>
             {t("Integrate your grades on Gradescope into the “Grades” tab.")}
             {wrong ? <span className="mt-1 block text-danger">{wrong}</span>
-              : state.on && <span className="mt-1 block text-fg-soft">{syncing ? t("Syncing…") : state.ok_at ? t("Last read {when}", { when: shortDate(state.ok_at) }) : t("The next sync reads it.")}</span>}
+              : state.on && !syncing && state.ok_at && <span className="mt-1 block text-fg-soft">{t("Last read {when}", { when: shortDate(state.ok_at) })}</span>}
           </>
         }>
-        <Toggle on={state.on} onChange={turn} />
+        {/* (While a sync runs it can't be turned off, nor on to any effect: dimmed.) */}
+        <Toggle on={state.on} onChange={turn} disabled={syncing} />
+        {state.on && syncing && <span className="text-xs text-muted">{t("Syncing…")}</span>}
       </Row>
       {state.on && state.courses.length > 0 && (
         <Row label={t("Courses")} hint={others.length > 0 && (

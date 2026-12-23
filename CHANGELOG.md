@@ -107,6 +107,8 @@ new version.
   open it, once, and again only after its score changes or a day has passed). AI apps are given
   what's read of Gradescope as assignments and grades, under the permissions those have.
 - Gradescope is read signed in with an access token too, not only with SSO.
+- Turning Gradescope on in Settings syncs at once, with "Syncing…" beside the switch, which is
+  dimmed while a sync runs (it can't be changed then).
 
 ## 0.4.0 — 2026-11-15
 
