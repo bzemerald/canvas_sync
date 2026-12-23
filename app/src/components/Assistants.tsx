@@ -5,12 +5,12 @@
 // courses, the same for every one of them.
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
+import { CourseIcon, iconFor } from "../lib/courseIcons";
 import { friendly } from "../lib/errors";
 import { t } from "../lib/i18n";
 import { VIEWS } from "../lib/kinds";
 import type { ViewName } from "../lib/things";
 import { Button } from "./Dialog";
-import { Toggle } from "./Controls";
 
 export function useAssistants() {
   const [apps, setApps] = useState<api.Assistant[] | null>(null);
@@ -140,28 +140,42 @@ export function useAccess() {
 }
 export type Access = ReturnType<typeof useAccess>;
 
-/** Each sort of thing (one of a course's views) that can be withheld, as its icon with its name
- * under it: a ring lit around what's shared; what isn't is struck through, its ring dashed. A
- * click turns it. (In Settings, and the last step of getting to the app.) */
+/** Something AI apps may read or not, as an icon in a ring with its name under it: the ring lit
+ * when it's shared; when it isn't, dashed and dim, with a stroke through the icon. A click turns it. */
+function Ringed({ on, name, lit = "text-accent", children, onTurn }: {
+  on: boolean;
+  name: string;
+  lit?: string; // the icon's colour when shared (a course's icon has its own)
+  children: React.ReactNode;
+  onTurn: (on: boolean) => void;
+}) {
+  return (
+    <button role="switch" aria-checked={on} title={name} onClick={() => onTurn(!on)}
+      className="group flex w-24 flex-col items-center gap-1.5 rounded-lg py-1">
+      <span className={`relative flex size-11 items-center justify-center rounded-full border transition-colors ${on
+        ? `border-accent bg-selected ${lit}`
+        : "border-dashed border-muted/50 text-muted group-hover:border-muted"}`}>
+        <span className={`flex ${on ? "" : "opacity-60 grayscale"}`}>{children}</span>
+        {!on && <span className="absolute h-[1.5px] w-8 rotate-45 rounded-full bg-muted" />}
+      </span>
+      <span className={`line-clamp-2 max-w-full text-center text-xs [overflow-wrap:anywhere] ${on ? "text-fg" : "text-muted"}`}>{name}</span>
+    </button>
+  );
+}
+
+/** Each sort of thing (one of a course's views) that can be withheld, as its icon. (In Settings,
+ * and the last step of getting to the app.) */
 export function PermissionSwitches({ of: { access, error, turnView } }: { of: Access }) {
   if (!access) return null;
   return (
     <>
-      <div className="flex flex-wrap gap-x-1 gap-y-3">
+      <div className="flex flex-wrap items-start gap-x-1 gap-y-3">
         {access.views.map((v) => {
           const Icon = VIEWS[v].icon;
-          const on = !access.withheld.includes(v);
           return (
-            <button key={v} role="switch" aria-checked={on} onClick={() => turnView(v, !on)}
-              className="group flex w-24 flex-col items-center gap-1.5 rounded-lg py-1">
-              <span className={`relative flex size-11 items-center justify-center rounded-full border transition-colors ${on
-                ? "border-accent bg-selected text-accent"
-                : "border-dashed border-muted/50 text-muted group-hover:border-muted"}`}>
-                <Icon className="size-5" />
-                {!on && <span className="absolute h-[1.5px] w-8 rotate-45 rounded-full bg-muted" />}
-              </span>
-              <span className={`max-w-full truncate text-xs ${on ? "text-fg" : "text-muted"}`}>{VIEWS[v].tab}</span>
-            </button>
+            <Ringed key={v} on={!access.withheld.includes(v)} name={VIEWS[v].tab} onTurn={(on) => turnView(v, on)}>
+              <Icon className="size-5" />
+            </Ringed>
           );
         })}
       </div>
@@ -170,12 +184,9 @@ export function PermissionSwitches({ of: { access, error, turnView } }: { of: Ac
   );
 }
 
-// Switches side by side, as many columns as fit, not one to a line.
-const SPREAD = "grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-6 gap-y-2.5";
-
-/** A switch for each course, under its term: shared with AI apps, or not at all. Those the
- * sidebar has first; the rest (hidden, or not synced any more: an AI app reads them only when
- * asked for by name) are put away below. */
+/** Each course, as the icon the sidebar has for it, under its term: shared with AI apps, or not
+ * at all. Those the sidebar has first; the rest (hidden, or not synced any more: an AI app reads
+ * them only when asked for by name) are put away below. */
 export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Access }) {
   const [courses, setCourses] = useState<api.Course[]>([]);
   useEffect(() => void api.courses().then(setCourses, () => {}), []);
@@ -184,16 +195,14 @@ export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Acce
   const group = (list: api.Course[]) => [...new Set(list.map((c) => c.term_label ?? ""))].map((term) => (
     <div key={term} className="mb-3">
       {term && <p className="mb-1.5 text-xs font-medium text-muted">{term}</p>}
-      <div className={SPREAD}>
-        {list.filter((c) => (c.term_label ?? "") === term).map((c) => {
-          const off = access.courses.includes(c.id);
-          return (
-            <label key={c.id} className="flex items-center gap-2.5">
-              <Toggle on={!off} onChange={(on) => turnCourse(c.id, on)} />
-              <span className={`min-w-0 flex-1 truncate text-sm ${off ? "text-muted" : ""}`} title={c.label}>{c.label}</span>
-            </label>
-          );
-        })}
+      <div className="flex flex-wrap items-start gap-x-1 gap-y-3">
+        {list.filter((c) => (c.term_label ?? "") === term).map((c) => (
+          <Ringed key={c.id} on={!access.courses.includes(c.id)} name={c.label} lit="" onTurn={(on) => turnCourse(c.id, on)}>
+            {"none" in iconFor(c)
+              ? <span className="text-sm font-semibold text-fg-soft">{c.label.slice(0, 1).toUpperCase()}</span> // (it has no icon: its initial)
+              : <CourseIcon course={c} size={20} />}
+          </Ringed>
+        ))}
       </div>
     </div>
   ));

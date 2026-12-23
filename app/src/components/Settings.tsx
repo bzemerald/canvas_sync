@@ -594,7 +594,7 @@ function AssistantSection() {
         <div className="w-full"><PermissionSwitches of={access} /></div>
       </Row>
       <Row label={t("Courses to share")}>
-        <div className="w-full pt-1.5"><CourseSwitches of={access} /></div>
+        <div className="w-full pt-1"><CourseSwitches of={access} /></div>
       </Row>
     </Section>
     {asking && (

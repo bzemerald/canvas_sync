@@ -112,8 +112,8 @@ without the Canvas website or Finder.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
     the courses; last, the first time, linking an AI app or skipping it, and what a linked one may read).
     `Assistants.tsx`: the AI apps found here and handing each its package, for those steps and Settings;
-    and what they may read (`useAccess`: an icon for each view that can be withheld, ringed or
-    struck through; a switch for each course).
+    and what they may read (`useAccess`: an icon for each view that can be withheld and for each
+    course, ringed when shared, struck through when not).
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).
   - `src/Launcher.tsx`: the search window (⌘⇧Space).
