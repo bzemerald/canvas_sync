@@ -15,7 +15,7 @@
       "interface": {
         "displayName": "Canvas Sync",
         "shortDescription": "Find course work and materials",
-        "longDescription": "Search and read what the Canvas Sync app keeps on this computer: course files and the text inside them, announcements, assignments, pages, modules, Ed posts, lecture transcripts, grades, what's due and what's new. It needs the Canvas Sync app, installed and signed in. Read-only, and as of the app's last sync.",
+        "longDescription": "Connects Claude to the Canvas Sync app, allowing it to search and read your synced courses",
         "developerName": "Gavin",
         "category": "Education",
         "capabilities": [],

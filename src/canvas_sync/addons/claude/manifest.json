@@ -3,8 +3,8 @@
   "name": "canvas-sync",
   "display_name": "Canvas Sync",
   "version": "0.0.0",
-  "description": "Your Canvas courses, as the Canvas Sync app synced them to this computer: files, announcements, assignments, Ed, lecture recordings, grades. Read-only.",
-  "long_description": "- **What it does:** search and read access for Claude to your synced courses: files (PDFs, slides, documents, code) and the text inside them, announcements, assignments, pages, syllabi, modules, Ed posts, lecture transcripts, grades, what's due and what's new\n- **What it needs:** the Canvas Sync app, installed and signed in; always in step with the app's version\n- **What you share:** your choice of courses and of what's in them, in the app's Settings → AI assistants\n- **What it can't do:** no changes, nothing marked read, no reaching Canvas or Ed; nothing newer than the app's last sync",
+  "description": "Connects Claude to the Canvas Sync app, allowing it to search and read your synced courses.",
+  "long_description": "**📑 Example uses:**\n>1️⃣ How many homework drops do I have?\n>2️⃣ Summarize what was covered in last week's lectures.\n>3️⃣ If I were to score 1 standard deviation above the mean in the final, will it be enough for an A?\n>4️⃣ Make me a study guide on integration by parts, based on homework problems and past exam questions posted on canvas.\n\n**✅ What is shared:** Your selected parts of selected courses, as in Canvas Sync's settings → AI assistants\n**❌ What it can't do:** Read unsynced materials, make any changes to your files, or get anything from the web Canvas.\n\n>⚠️ Disclaimer: This plugin shares your course information with an LLM, which might be against your course and/or school policy. You will be responsible for any misuse of this tool. If you're not sure, ask your instructor.",
   "author": {
     "name": "Gavin",
     "url": "https://github.com/bzemerald/canvas_cli"
