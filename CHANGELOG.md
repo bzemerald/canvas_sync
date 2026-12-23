@@ -98,6 +98,8 @@ new version.
   Assignments, Grades and search. Gradescope's terms don't allow apps to read it, so it's asked
   no more than you would ask: one sign-in a sync, a page at a time, and it's left alone for hours
   if it objects. Read-only. `canvas gradescope` (the command line) shows the same, read on the spot.
+  A course whose menu doesn't open Gradescope can be read too: Settings lists your courses on
+  Gradescope, and you select which course of yours each is.
 
 ## 0.4.0 — 2026-11-15
 

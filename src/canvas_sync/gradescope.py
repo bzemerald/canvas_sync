@@ -9,10 +9,14 @@ course's documents (an assignment, from Gradescope).
 
 Gradescope's terms don't allow reading it this way (nothing automated that asks more of it than
 a person would; no scraping), so it's off until turned on in Settings, and then asks no more than
-a person would (`Visit`): one sign-in a sync, a page at a time with a pause between, and at the
-first sign that it objects (too many requests, forbidden, a challenge) it stops and leaves
+a person would (`Visit`): signed in once and kept so, a page at a time with a pause between, and
+at the first sign that it objects (too many requests, forbidden, a challenge) it stops and leaves
 Gradescope alone for hours. Read-only: nothing is sent but the launch's own forms. It says who
 it is (the User-Agent), not a browser.
+
+Which course there is each course's is in config.toml ([gradescope.courses], as Ed's are): found
+by opening the course's tool, or chosen in Settings from your courses there (its first page
+lists them: state.db), for a course whose menu doesn't have it.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ import httpx
 
 from . import __version__, lti
 from .api import CanvasClient, signed_out
+from .config import set_gradescope_courses
 from .models import Document
 from .times import time_of
 
@@ -43,14 +48,16 @@ TOOL_LABEL = "gradescope"  # what its tool is called in a course's menu
 MAX_STEPS = 10
 GAP = 1.5  # seconds between one thing asked of Gradescope and the next (a page, a sign-in)
 REST = timedelta(hours=6)  # how long Gradescope is left alone after it objected
+FRESH = 60.0  # seconds a sign-in is new for: signed out within them, something's wrong (not just time)
 # What a form on the way has (LTI 1.3's, 1.1's): only those are sent on, as a browser's script
 # sends them. A form that asks you something (to link an account, say) is left alone.
 LAUNCH_FIELDS = {"id_token", "login_hint", "state", "oauth_signature"}
 
 # What went wrong, as the app tells it. The first row ends a visit; the second, a course's part.
 SIGNED_OUT, UNREACHABLE, REFUSED, SIGNED_OUT_THERE = "signed out of Canvas", "can't reach Gradescope", "Gradescope refused", "signed out of Gradescope"
+NO_DOOR = "no course opens Gradescope"  # (none of the courses read has it in its menu: no way to sign in)
 CHANGED, NO_COURSE = "Gradescope changed", "the tool didn't open a course on Gradescope"
-ENDS_VISIT = {SIGNED_OUT, UNREACHABLE, REFUSED, SIGNED_OUT_THERE}
+ENDS_VISIT = {SIGNED_OUT, UNREACHABLE, REFUSED, SIGNED_OUT_THERE, NO_DOOR}
 
 
 class GradescopeError(Exception):
@@ -190,6 +197,27 @@ def assignments(page: str) -> list[dict[str, Any]] | None:
     return out
 
 
+def courses_there(page: str) -> list[dict[str, Any]] | None:
+    """Your courses on Gradescope, as its first page lists them, newest term first: {id, name (the
+    short one), title, term, staff (you're on its staff), old (under "older courses")}. None: no
+    list on the page (it's some other page)."""
+    if 'id="account-show"' not in page and "courseList" not in page:
+        return None
+    out = []
+    for block in re.split(r'<div class="courseList">', page)[1:]:
+        staff = "courseBox-new js-createNewCourse" in block  # (the list that ends with a course of your own to make)
+        term, old_from = None, block.find("courseList--inactiveCourses")
+        for m in re.finditer(r'courseList--term[^>]*>(.*?)</h3>|<a class="courseBox[^"]*"[^>]*href="/courses/(\d+)"[^>]*>(.*?)</a>', block, re.S):
+            if m[2] is None:
+                term = _text(m[1])
+                continue
+            name = re.search(r'courseBox--shortname[^>]*>(.*?)</h3>', m[3], re.S)
+            title = re.search(r'courseBox--name[^>]*>(.*?)</div>', m[3], re.S)
+            out.append({"id": int(m[2]), "name": _text(name[1]) if name else "", "title": _text(title[1]) if title else "",
+                        "term": term, "staff": staff, "old": 0 <= old_from < m.start()})
+    return out
+
+
 def read(page: str, course_id: int, url: str) -> dict[str, Any]:
     """What a course's page on Gradescope says: {course (its id there), name, term, url, staff
     (you're on its staff: its page lists everyone's work, to grade, and nothing of yours),
@@ -202,16 +230,20 @@ def read(page: str, course_id: int, url: str) -> dict[str, Any]:
 
 
 class Visit:
-    """A visit to Gradescope, no more than a person makes of one: signed in once (opening the first
-    course from Canvas), then one thing at a time, a pause before each. What ends it is raised
-    (`ENDS_VISIT`), and nothing more is asked."""
+    """Gradescope as one browser has it, kept for as long as the app runs (or a command does), and
+    asked no more than a person asks: signed in once (opening a course's tool from Canvas), and
+    again only when that has run out; one thing at a time, a pause before each. What ends it is
+    raised (`ENDS_VISIT`), and nothing more should be asked. Whose sign-in it has isn't known to
+    it: `leave` when the account changes."""
 
-    def __init__(self, client: CanvasClient, transport: httpx.AsyncBaseTransport | None = None, gap: float | None = None):
-        self.client, self.http = client, browser(transport)
+    def __init__(self, transport: httpx.AsyncBaseTransport | None = None, gap: float | None = None):
+        self.transport, self.http = transport, browser(transport)
         self.gap = GAP if gap is None else gap
         self.site: httpx.URL | None = None  # Gradescope's, once signed in
+        self.door: tuple[int, int] | None = None  # a course and its tool, to sign in through
+        self.signed_in = 0.0  # when
         self.asked: float | None = None  # when it was last asked something
-        self.launches = self.pages = 0  # what's been asked of it
+        self._one = asyncio.Lock()
 
     async def __aenter__(self) -> Visit:
         return self
@@ -219,38 +251,77 @@ class Visit:
     async def __aexit__(self, *exc: object) -> None:
         await self.http.aclose()
 
+    async def leave(self) -> None:
+        """Forget the sign-in (it was someone else's, or Gradescope is turned off)."""
+        async with self._one:
+            await self.http.aclose()
+            self.http, self.site, self.door = browser(self.transport), None, None
+
     async def _pause(self) -> None:
         if self.asked is not None and (wait := self.asked + self.gap - time.monotonic()) > 0:
             await asyncio.sleep(wait)
 
-    async def course(self, course_id: int, tool_id: int, known: int | None = None) -> dict[str, Any] | None:
-        """A Canvas course's Gradescope (`read`). `known`: its course there, when that's known:
-        once signed in, its page is asked for by itself; else the tool is opened, which signs in
-        and says which course it is. None: the tool isn't Gradescope's."""
+    async def _open(self, client: CanvasClient, course_id: int, tool_id: int) -> Session | None:
         await self._pause()
         try:
-            if known is None or self.site is None:
-                self.launches += 1
-                s = await launch(self.client, course_id, tool_id, self.http)
-                if s is None:
-                    return None
-                self.site = httpx.URL(s.url)
-                return read(s.page, s.course, s.url)
-            self.pages += 1
-            url = str(self.site.join(f"/courses/{known}"))
-            try:
-                page = await self.http.get(url, follow_redirects=True)
-            except httpx.HTTPError as err:
-                raise GradescopeError(UNREACHABLE) from err
-            if _refusal(page):
-                raise GradescopeError(REFUSED)
-            if page.url.path.startswith("/login"):
-                raise GradescopeError(SIGNED_OUT_THERE)
-            if not page.is_success or page.url.path != f"/courses/{known}":  # (you've left it, or it's gone)
-                raise GradescopeError(NO_COURSE)
-            return read(page.text, known, url)
+            s = await launch(client, course_id, tool_id, self.http)
         finally:
             self.asked = time.monotonic()
+        if s is not None:
+            self.site, self.door, self.signed_in = httpx.URL(s.url), (course_id, tool_id), time.monotonic()
+        return s
+
+    async def _ask(self, path: str, accept: str | None = None) -> httpx.Response:
+        assert self.site is not None
+        await self._pause()
+        try:
+            page = await self.http.get(str(self.site.join(path)), follow_redirects=True, headers={"Accept": accept} if accept else None)
+        except httpx.HTTPError as err:
+            raise GradescopeError(UNREACHABLE) from err
+        finally:
+            self.asked = time.monotonic()
+        if _refusal(page):
+            raise GradescopeError(REFUSED)
+        return page
+
+    async def open(self, client: CanvasClient, course_id: int, tool_id: int) -> dict[str, Any] | None:
+        """A Canvas course's Gradescope, by opening its tool, which signs in and says which course
+        it is there (`read`). None: the tool isn't Gradescope's."""
+        async with self._one:
+            s = await self._open(client, course_id, tool_id)
+            return read(s.page, s.course, s.url) if s else None
+
+    async def page(self, client: CanvasClient, path: str, accept: str | None = None) -> httpx.Response:
+        """A page of Gradescope's, signed in: through the door first, when not signed in yet, or
+        not any more (a sign-in runs out)."""
+        async with self._one:
+            for again in (False, True):
+                if self.site is None or again:
+                    if self.door is None:
+                        raise GradescopeError(NO_DOOR)
+                    if await self._open(client, *self.door) is None:
+                        raise GradescopeError(NO_DOOR)
+                page = await self._ask(path, accept)
+                if not page.url.path.startswith("/login"):
+                    return page
+                if time.monotonic() - self.signed_in < FRESH:
+                    break
+            raise GradescopeError(SIGNED_OUT_THERE)
+
+    async def course(self, client: CanvasClient, there: int) -> dict[str, Any]:
+        """A course there, by its page (`read`)."""
+        page = await self.page(client, f"/courses/{there}")
+        if not page.is_success or page.url.path != f"/courses/{there}":  # (you've left it, or it's gone)
+            raise GradescopeError(NO_COURSE)
+        return read(page.text, there, str(page.url))
+
+    async def home(self, client: CanvasClient) -> list[dict[str, Any]]:
+        """Your courses there (`courses_there`)."""
+        page = await self.page(client, "/")
+        listed = courses_there(page.text) if page.is_success else None
+        if listed is None:
+            raise GradescopeError(CHANGED)
+        return listed
 
 
 def _slug(title: str) -> str:
@@ -294,60 +365,113 @@ def resting(state: State, now: datetime | None = None) -> datetime | None:
     return until if until and until > (now or datetime.now(timezone.utc)) else None
 
 
-def forget(state: State) -> None:
-    """Turned off: what came from Gradescope goes, and which course each course is there."""
-    for c in state.courses():
-        if state.has_documents(c.id, SOURCE):
-            state.save_documents(c.id, [], SOURCE)
-    state.save_gradescope_courses({})
-    state.forget_source(SOURCE)
+def forget(e: Engine) -> None:
+    """Turned off: what came from Gradescope goes, with your courses there (which is which stays,
+    in config.toml: turned on again, they needn't be found out again)."""
+    for c in e.state.courses():
+        if e.state.has_documents(c.id, SOURCE):
+            e.state.save_documents(c.id, [], SOURCE)
+    e.state.save_gradescope_courses([])
+    e.state.forget_source(SOURCE)
 
 
-async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None,
+def read_courses(e: Engine, courses: list[int] | None = None) -> list[tuple[int, int | None]]:
+    """The courses Gradescope is read for (`courses`: None, all): those synced and shown, each
+    with the tool in its menu that opens Gradescope (None: none does)."""
+    return [(c.id, tool_of(e.state, c.id)) for c in e.state.courses()
+            if (courses is None or c.id in courses) and e.is_selected(c) and c.id not in e.settings.hidden]
+
+
+def _keep(e: Engine, course: int, there: dict[str, Any], now: datetime) -> None:
+    taken: set[str] = set()
+    docs = [document(course, there, a, taken, now) for a in there["assignments"]]
+    first = not e.state.has_documents(course, SOURCE)
+    e.state.save_documents(course, docs, SOURCE)
+    e.state.record_arrivals(course, [(d.kind, d.id, d.raw["unlock_at"]) for d in docs], first=first)
+
+
+def _link(e: Engine, links: dict[int, int | None]) -> None:
+    set_gradescope_courses(e.config_file, links)
+    for course, there in links.items():
+        if there is None:
+            e.settings.gradescope_courses.pop(course, None)
+        else:
+            e.settings.gradescope_courses[course] = there
+
+
+async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None, visit: Visit | None = None,
                transport: httpx.AsyncBaseTransport | None = None, gap: float | None = None) -> str | None:
     """Each course's assignments on Gradescope (`courses`: None, all that are synced and shown), as
-    a sync does it, in one `Visit`. What went wrong (None: nothing), also kept in state.sources. A
-    course that went wrong keeps what it had; one whose menu has no Gradescope any more loses them.
-    Nothing to do with a token (only a browser's sign-in opens tools), nor while Gradescope is
-    left alone (`resting`)."""
+    a sync does it. `visit`: the app's, kept from sync to sync (None: one for this). What went
+    wrong (None: nothing), also kept in state.sources. A course that went wrong keeps what it had;
+    one that isn't linked to a course there (any more) loses them. Nothing to do with a token
+    (only a browser's sign-in opens tools), nor while Gradescope is left alone (`resting`)."""
     if client.auth.cookies is None:
         return None
     if resting(e.state):
         return REFUSED
-    known = e.state.gradescope_courses()  # by Canvas course: {course (there; None: the tool isn't its), name, term, staff}
-    failed: str | None = None
-    now = datetime.now(timezone.utc)
-    async with Visit(client, transport, gap) as visit:
-        for c in e.state.courses():
-            if (courses is not None and c.id not in courses) or not e.is_selected(c) or c.id in e.settings.hidden:
-                continue
-            tool = tool_of(e.state, c.id)
-            was = known.get(c.id)
-            if tool is None:
-                if e.state.has_documents(c.id, SOURCE):
-                    e.state.save_documents(c.id, [], SOURCE)
-                known.pop(c.id, None)
-                continue
-            if was and (was["staff"] or was["course"] is None):  # (nothing of yours there: not asked again)
-                continue
-            try:
-                there = await visit.course(c.id, tool, was["course"] if was else None)
-            except GradescopeError as err:
-                failed = failed or err.reason
-                if err.reason in ENDS_VISIT:
-                    break
-                if err.reason == NO_COURSE:  # (the next sync opens the tool again, to see)
-                    known.pop(c.id, None)
-                continue
-            known[c.id] = {k: there[k] if there else None for k in ("course", "name", "term")} | {"staff": bool(there and there["staff"])}
-            if there is None or there["staff"]:
-                continue
-            taken: set[str] = set()
-            docs = [document(c.id, there, a, taken, now) for a in there["assignments"]]
-            first = not e.state.has_documents(c.id, SOURCE)
-            e.state.save_documents(c.id, docs, SOURCE)
-            e.state.record_arrivals(c.id, [(d.kind, d.id, d.raw["unlock_at"]) for d in docs], first=first)
-    e.state.save_gradescope_courses(known)
+    if visit is not None:
+        failed = await _sync(e, client, courses, visit)
+    else:
+        async with Visit(transport, gap) as visit:
+            failed = await _sync(e, client, courses, visit)
     e.state.record_source(SOURCE, failed)
     e.state.commit()
+    return failed
+
+
+async def _sync(e: Engine, client: CanvasClient, courses: list[int] | None, visit: Visit) -> str | None:
+    mine = read_courses(e, courses)
+    links = e.settings.gradescope_courses
+    now = datetime.now(timezone.utc)
+    failed: str | None = None
+    opened: dict[int, dict[str, Any]] = {}  # what opening a course's tool showed of it, by course
+    doors = [(c, tool) for c, tool in mine if tool is not None]
+    if visit.door not in doors:  # (a course that's linked to one there, for choice: opening it lands on a page that's read)
+        visit.door = next(((c, t) for c, t in doors if links.get(c)), doors[0] if doors else None)
+    try:
+        # A course not linked yet whose menu has Gradescope: its tool is opened, to learn which course it is there.
+        for c, tool in doors:
+            if c not in links:
+                try:
+                    there = await visit.open(client, c, tool)
+                except GradescopeError as err:
+                    if err.reason in ENDS_VISIT:
+                        raise
+                    failed = failed or err.reason
+                    continue
+                _link(e, {c: there["course"] if there else 0})
+                if there:
+                    opened[c] = there
+        # Not signed in: through a linked course's tool, whose page is then read for it.
+        if visit.site is None and visit.door and visit.door[0] not in opened and links.get(visit.door[0]):
+            there = await visit.open(client, *visit.door)
+            if there and there["course"] == links[visit.door[0]]:
+                opened[visit.door[0]] = there
+        linked = [(c, tool) for c, tool in mine if links.get(c)]
+        # Your courses there, as its first page lists them (to choose from in Settings; and which you're on the staff of).
+        staff: set[int] = set()
+        if linked:
+            listed = await visit.home(client)
+            e.state.save_gradescope_courses(listed)
+            staff = {x["id"] for x in listed if x["staff"]}
+        for c, tool in mine:
+            there_id = links.get(c)
+            if not there_id or there_id in staff:  # (not linked; or nothing of yours there)
+                if e.state.has_documents(c, SOURCE):
+                    e.state.save_documents(c, [], SOURCE)
+                continue
+            try:
+                there = opened.get(c) or await visit.course(client, there_id)
+            except GradescopeError as err:
+                if err.reason in ENDS_VISIT:
+                    raise
+                failed = failed or err.reason
+                if err.reason == NO_COURSE and tool is not None:  # (the next sync opens the tool again, to see)
+                    _link(e, {c: None})
+                continue
+            if not there["staff"]:
+                _keep(e, c, there, now)
+    except GradescopeError as err:
+        return failed or err.reason
     return failed

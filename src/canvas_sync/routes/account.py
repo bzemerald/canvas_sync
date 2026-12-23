@@ -16,7 +16,8 @@ from pydantic import BaseModel
 from .. import access, assistants, ed, gradescope
 from ..api import Auth, parse_json, signed_out
 from ..backend import Backend, canvas_command, mcp_args
-from ..config import Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses
+from ..config import (Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses,
+                      set_gradescope_courses)
 from ..courses import course_label
 from ..engine import Engine
 from ..local import MoveError, move_sync_folder, open_path
@@ -85,6 +86,11 @@ class EdLinkRequest(BaseModel):
 
 class OnRequest(BaseModel):
     on: bool
+
+
+class GradescopeLinkRequest(BaseModel):
+    gradescope: int  # a course there
+    course: int | None  # the course it is (None: none)
 
 
 def routes(b: Backend) -> APIRouter:
@@ -164,6 +170,7 @@ def routes(b: Backend) -> APIRouter:
         new.save()
         new.set_auth(new_auth)
         b.account = new
+        b.leave_gradescope()
         b.update_files()
         if not b.choosing():  # (else the first sync starts once the courses are chosen)
             b.try_sync()  # what you signed in for
@@ -240,6 +247,7 @@ def routes(b: Backend) -> APIRouter:
         account.user = me.get("name") or account.user
         account.save()
         account.set_auth(new_auth)
+        b.leave_gradescope()
         return account_info()
 
     @r.post("/account/signout")
@@ -248,6 +256,7 @@ def routes(b: Backend) -> APIRouter:
         assert b.account is not None
         b.unless_syncing()
         b.account.clear_token()
+        b.leave_gradescope()
         return account_info()
 
     # -- Ed (ed.py) ---------------------------------------------------------------------------
@@ -328,16 +337,16 @@ def routes(b: Backend) -> APIRouter:
         assert account is not None
         auth = account.auth()
         with b.engine() as e:
-            known = e.state.gradescope_courses()
+            links = {there: cid for cid, there in e.settings.gradescope_courses.items() if there}
             resting = gradescope.resting(e.state)
             return {
                 "on": account.gradescope,
                 "can": auth is None or auth.cookies is not None,  # (only a browser's sign-in opens tools: not a token)
                 **e.state.source(gradescope.SOURCE),  # ok_at, error, error_at: how it went last
                 "resting_until": resting.isoformat() if resting else None,
-                # Each course read there: what Gradescope calls it; whether you're on its staff (nothing of yours).
-                "courses": [{"id": c.id, "label": course_label(c, e.settings), "there": known[c.id]["name"], "staff": known[c.id]["staff"]}
-                            for c in e.state.courses() if c.id in known and known[c.id]["course"]],
+                # Your courses there (staff: you're on its staff, and there's nothing of yours), each with the course it is.
+                "courses": [{**x, "course": links.get(x["id"])} for x in e.state.gradescope_courses()],
+                "canvas": [{"id": c.id, "label": course_label(c, e.settings), "term": c.term} for c in e.state.courses()],
             }
 
     @r.get("/gradescope")
@@ -356,10 +365,30 @@ def routes(b: Backend) -> APIRouter:
         if req.on:
             b.try_sync()  # (one's running: the next brings Gradescope)
         else:
+            b.leave_gradescope()
             with b.engine() as e:
-                gradescope.forget(e.state)
+                gradescope.forget(e)
                 e.state.commit()
                 e.reindex()
+        return gradescope_info()
+
+    @r.put("/gradescope/link")
+    def link_gradescope(req: GradescopeLinkRequest) -> dict[str, Any]:
+        """Which course a course on Gradescope is (for one whose menu doesn't open it); None: none
+        (and its tool isn't asked again). The next sync reads it; what the course had from another goes now."""
+        b.unless_syncing()
+        with b.engine() as e:
+            changes = {cid: 0 for cid, there in e.settings.gradescope_courses.items() if there == req.gradescope}
+            if req.course is not None:
+                if e.state.course(req.course) is None:
+                    raise HTTPException(404, "no such course")
+                changes[req.course] = req.gradescope
+            set_gradescope_courses(e.config_file, changes)
+            for cid in changes:
+                if e.state.has_documents(cid, gradescope.SOURCE):
+                    e.state.save_documents(cid, [], gradescope.SOURCE)
+            e.state.commit()
+            e.reindex()
         return gradescope_info()
 
     # -- AI apps (assistants.py) ----------------------------------------------------------------

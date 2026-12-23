@@ -371,14 +371,20 @@ function EdSection({ syncing }: { syncing: boolean }) {
 function GradescopeSection({ syncing }: { syncing: boolean }) {
   const [state, setState] = useState<api.GradescopeState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     if (!syncing) void api.gradescope().then(setState, () => {}); // (again after a sync: how it went)
   }, [syncing]);
   if (!state) return null;
-  const turn = (on: boolean) => {
+  const act = (call: Promise<api.GradescopeState>) => {
     setError(null);
-    void api.setGradescope(on).then(setState, (e) => setError(friendly((e as Error).message)));
+    void call.then(setState, (e) => setError(friendly((e as Error).message)));
   };
+  const turn = (on: boolean) => act(api.setGradescope(on));
+  // As Gradescope lists them (the newest term first): those that are courses of yours (or on whose staff you are), then the rest.
+  const linked = state.courses.filter((c) => c.course !== null || (c.staff && !c.old));
+  const others = state.courses.filter((c) => !linked.includes(c));
+  const canvas = [...state.canvas].sort((a, b) => termRank(b.term) - termRank(a.term));
   const wrong = error
     ?? (!state.can ? t("It takes signing in to Canvas with SSO: an access token can't open Gradescope.")
       : !state.on ? null
@@ -400,16 +406,30 @@ function GradescopeSection({ syncing }: { syncing: boolean }) {
         <Toggle on={state.on} onChange={turn} disabled={!state.can && !state.on} />
       </Row>
       {state.on && state.courses.length > 0 && (
-        <Row label={t("Courses")}>
-          <div className="w-full space-y-2">
-            {state.courses.map((c) => (
-              <div key={c.id} className="flex items-baseline gap-4">
-                <p className="w-64 min-w-0 shrink-0 truncate text-sm">{c.label}</p>
-                <p className={`min-w-0 text-xs text-muted ${c.staff ? "" : "truncate"}`}>
-                  {c.staff ? t("You're on its staff there: nothing of yours to read") : c.there}
-                </p>
-              </div>
-            ))}
+        <Row label={t("Courses")} hint={others.length > 0 && (
+          <button onClick={() => setShowAll(!showAll)} className="text-accent hover:underline">
+            {showAll ? t("Only the matched ones") : tn("1 more Gradescope course that isn't one of your courses", "{n} more Gradescope courses that aren't any of your courses", { n: others.length })}
+          </button>
+        )}>
+          <div className="w-full">
+            <p className="mb-2 text-xs leading-relaxed text-muted">{t("A course is matched by opening Gradescope from its menu. For one whose menu doesn't have it, select the course here; the next sync reads it.")}</p>
+            <div className="space-y-2">
+              {[...linked, ...(showAll ? others : [])].map((c) => (
+                <div key={c.id} className={`flex items-center gap-4 ${c.old && c.course === null ? "opacity-60" : ""}`}>
+                  <div className="w-64 min-w-0 shrink-0">
+                    <p className="truncate text-sm">{c.name || c.title}</p>
+                    <p className={`text-xs text-muted ${c.staff ? "" : "truncate"}`}>
+                      {c.staff ? t("You're on its staff there: nothing of yours to read") : [c.name && c.title !== c.name ? c.title : "", c.term].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <select value={c.course ?? ""} disabled={syncing} onChange={(e) => act(api.linkGradescope(c.id, e.target.value ? Number(e.target.value) : null))}
+                    className="max-w-56 min-w-0 shrink rounded-md border border-line bg-bg px-2 py-1 text-sm">
+                    <option value="">{t("None of your courses")}</option>
+                    {canvas.map((x) => <option key={x.id} value={x.id}>{x.term ? `${x.label} · ${x.term}` : x.label}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
           </div>
         </Row>
       )}

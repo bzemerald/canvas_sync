@@ -49,6 +49,27 @@ def student_page(rows: list[str], name: str = "MATH 54 &amp; friends") -> str:
             f'<tbody>{"".join(rows)}</tbody></table>')
 
 
+def box(course: int, name: str, title: str) -> str:
+    return (f'<a class="courseBox " data-loginrequired="false" href="/courses/{course}"><h3 class="courseBox--shortname" title="{name}">{name}</h3>'
+            f'<div class="courseBox--name" title="{title}">{title}</div><div class="courseBox--assignments"><div class="left">3 assignments</div></div></a>')
+
+
+def home_page(student: list[tuple[str, list[str]]], staff: list[tuple[str, list[str]]] = (), older: list[tuple[str, list[str]]] = ()) -> str:
+    """Gradescope's first page: your courses term by term (each a term and its `box`es), those you're
+    on the staff of first, the older ones folded away."""
+    terms = lambda ts: "".join(f'<h3 class="courseList--term">{term}</h3><div class="courseList--coursesForTerm">{"".join(boxes)}</div>' for term, boxes in ts)  # noqa: E731
+    out = '<h1 class="pageHeading">Course Dashboard</h1><div id="account-show">'
+    if staff:
+        out += (f'<h2 class="pageHeading">Instructor Courses</h2><div class="courseList">{terms(staff)}'
+                '<button class="courseBox courseBox-new js-createNewCourse" type="button">Create a new course</button></div><hr class="courseListDivider" />')
+    out += (f'<h2 class="pageHeading">Student Courses</h2><div class="courseList">{terms(student)}'
+            '<button class="courseBox courseBox-new js-enrollInCourse" type="button">Add a course</button>')
+    if older:
+        out += f'<button class="js-viewInactive" type="button">See older courses</button><div class="courseList--inactiveCourses">{terms(older)}</div>'
+    return out + ('</div></div><div class="actionBar"><button class="js-enrollInCourse tiiBtn actionBar--action" type="button">Enroll in Course</button>'
+                  '<button class="js-createNewCourse tiiBtn actionBar--action" type="button">Create Course</button></div>')
+
+
 STAFF_PAGE = ('<header class="courseHeader"><h1 class="courseHeader--title">MATH 54</h1></header>'
               '<section class="courseDashboard"><div data-react-class="AssignmentsTable" data-react-props="{}"></div></section>')
 
@@ -57,6 +78,8 @@ class FakeGradescope:
     def __init__(self) -> None:
         self.courses = {1: COURSE}  # by Canvas course, the course there its tool opens
         self.pages = {COURSE: student_page([])}  # what each course's page says
+        self.home = home_page([("Fall 2026", [box(COURSE, "MATH 54", "Linear Algebra &amp; Differential Equations")])])  # its first page
+        self.session = "g1"  # the sign-in it gives now, and takes (another: the old one has run out)
         self.lands: str | None = None  # where a launch ends instead of on the course
         self.gradescope_tool = True  # False: the tool's page opens something else
         self.refuses: int | None = None  # the status a course's page is refused with
@@ -102,10 +125,15 @@ class FakeGradescope:
         if host == GS:
             if path == "/auth/lti/1_3/xyz/login":
                 self.asked.append("sign-in")
-                return httpx.Response(200, headers={"set-cookie": "_gradescope_session=g1; path=/"},
+                return httpx.Response(200, headers={"set-cookie": f"_gradescope_session={self.session}; path=/"},
                                       html=f'<form action="{TII}/oidc/proxy" method="post"><input name="login_hint" value="tii-you"><input name="state" value="{req.url.params["login_hint"]}"></form>')
-            if "_gradescope_session=g1" not in req.headers.get("cookie", ""):
+            if path == "/login":
+                return httpx.Response(200, html="<form>Log in</form>")
+            if f"_gradescope_session={self.session}" not in req.headers.get("cookie", ""):
                 return httpx.Response(302, headers={"location": f"{GS}/login"})
+            if path == "/":
+                self.asked.append("/")
+                return httpx.Response(self.refuses or 200, html=self.home)
             if path == "/auth/lti/1_3/callback":
                 assert form["id_token"] == "turnitin-says-you"
                 return httpx.Response(302, headers={"location": self.lands or f"/courses/{self.courses[int(form['state'])]}"})

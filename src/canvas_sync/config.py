@@ -236,6 +236,7 @@ class Settings:
     term_order: list[str] = field(default_factory=list)   # the sidebar, as you arranged it
     course_order: list[int] = field(default_factory=list)
     ed_courses: dict[int, int] = field(default_factory=dict)  # a course's Ed course (0: none, as you chose)
+    gradescope_courses: dict[int, int] = field(default_factory=dict)  # a course's course on Gradescope (0: none)
     withheld: list[Thing] = field(default_factory=list)  # what AI apps aren't shown (access.py)
     shared: list[Thing] = field(default_factory=list)  # hidden courses they're shown all the same
 
@@ -284,6 +285,7 @@ class Settings:
             term_order=[str(x) for x in sidebar.get("term_order", [])],
             course_order=[int(x) for x in sidebar.get("course_order", [])],
             ed_courses={int(k): int(v) for k, v in data.get("ed", {}).get("courses", {}).items()},
+            gradescope_courses={int(k): int(v) for k, v in data.get("gradescope", {}).get("courses", {}).items()},
             withheld=_withheld(data),
             shared=_withheld(data, "shared"),
         )
@@ -582,6 +584,18 @@ def set_ed_courses(path: Path, links: dict[int, int]) -> None:
         courses = doc.setdefault("ed", tomlkit.table()).setdefault("courses", tomlkit.table())
         for course_id, ed_id in links.items():
             courses[str(course_id)] = ed_id
+
+
+def set_gradescope_courses(path: Path, links: dict[int, int | None]) -> None:
+    """Which course on Gradescope is each of these courses' ([gradescope.courses]; 0: none; None:
+    not known any more, to be found out again)."""
+    with _editing(path) as doc:
+        courses = doc.setdefault("gradescope", tomlkit.table()).setdefault("courses", tomlkit.table())
+        for course_id, there in links.items():
+            if there is None:
+                courses.pop(str(course_id), None)
+            else:
+                courses[str(course_id)] = there
 
 
 def _put_place(doc: Any, course_id: int, place: str, items: list[Entry]) -> None:

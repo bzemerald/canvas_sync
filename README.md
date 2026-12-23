@@ -202,6 +202,7 @@ In `.canvas/config.toml`, besides the sync settings:
   `links`, each a list of the course's own things (and web links), with your name for each
   and whether it's hidden.
 - `[ed.courses]` says which Ed course each course is (0: none).
+- `[gradescope.courses]` says which course on Gradescope each course is (0: none).
 
 ## How your changes are treated
 

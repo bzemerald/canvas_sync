@@ -55,7 +55,9 @@ without the Canvas website or Finder.
     it, so it's off until turned on (Settings; `gradescope` in `~/.config/canvas-sync/config.toml`)
     and asks no more than a person would (`Visit`: one sign-in a sync, a page at a time with a
     pause, and at a refusal it stops and is left alone for hours, `resting`). Anything new that
-    asks Gradescope something goes through `Visit`. Which course each is there: state.db.
+    asks Gradescope something goes through `Visit` (the app keeps one, signed in from sync to
+    sync: `Backend.gradescope`). Which course each is there: `[gradescope.courses]`, found by
+    opening the course's tool, or chosen in Settings from your courses there (state.db).
   - `paths.py`: where canvas-sync's own things are in a sync folder (`.canvas`, its config.toml,
     notes), and `under` (whether a path is in a folder).
   - `state.py`: `.canvas/state.db` (SQLite).
@@ -271,6 +273,7 @@ without the Canvas website or Finder.
       as deleted. (`migrate_folder_names`: folders older versions renamed on disk go back.)
     - `[course_icons]`, `[sidebar]` order, hidden courses.
     - `[ed.courses]`: each course's Ed course (0: none, as chosen).
+    - `[gradescope.courses]`: each course's course on Gradescope (0: none).
     - `[assistant]` `withheld`: what AI apps aren't shown (access.py), a list of things; `shared`:
       the hidden courses they're shown all the same. (Rows that say more than a thing are another
       version's: not read, and left as they are.)

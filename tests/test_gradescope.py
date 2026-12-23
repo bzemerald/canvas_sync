@@ -13,10 +13,11 @@ from fastapi.testclient import TestClient
 
 from canvas_sync import Engine, content, gradescope, server
 from canvas_sync.api import Auth, CanvasClient
-from canvas_sync.config import Account
+from canvas_sync.config import Account, Settings, set_gradescope_courses
 from canvas_sync.models import Course
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
-from fake_gradescope import COURSE, GRADESCOPE, GS, STAFF_PAGE, TII, TOOL, FakeGradescope, row, score, student_page, text, times
+from fake_gradescope import (COURSE, GRADESCOPE, GS, STAFF_PAGE, TII, TOOL, FakeGradescope, box, home_page, row, score, student_page,
+                             text, times)
 
 SSO = Auth(cookies={"canvas_session": "s"})
 
@@ -48,8 +49,8 @@ def run(fake: FakeCanvas, gs: FakeGradescope, work, auth: Auth | str = SSO, root
 def read(fake: FakeCanvas, gs: FakeGradescope, auth: Auth = SSO):
     """Course 1's Gradescope, as a visit opens it."""
     async def work(client, transport, _):
-        async with gradescope.Visit(client, transport, gap=0) as visit:
-            return await visit.course(1, TOOL)
+        async with gradescope.Visit(transport, gap=0) as visit:
+            return await visit.open(client, 1, TOOL)
 
     return run(fake, gs, work, auth)
 
@@ -71,12 +72,22 @@ def synced(root: Path, fake: FakeCanvas, gs: FakeGradescope) -> Path:
         row("DSP MT2", text("No Submission")),
     ])
     gs.pages[501] = student_page([row("Midterm 1", score("55.0", "80.0"), 21, 211)], "PHYSICS 7B")
+    gs.home = home_page([("Fall 2026", [box(COURSE, "MATH 54", "Linear Algebra &amp; Differential Equations"), box(501, "PHYSICS 7B", "Physics")])],
+                        staff=[("Fall 2026", [box(600, "DATA C88C", "Data C88C")])], older=[("Spring 2021", [box(700, "CS 61B (Public)", "Data Structures")])])
     return root
 
 
-def sync(root: Path, fake: FakeCanvas, gs: FakeGradescope, auth: Auth | str = SSO, gap: float = 0):
+def links(root: Path) -> dict[int, int]:
+    return Settings.load(root / ".canvas" / "config.toml").gradescope_courses
+
+
+def sync(root: Path, fake: FakeCanvas, gs: FakeGradescope, auth: Auth | str = SSO, gap: float = 0, times: int = 1):
+    """A sync's reading of Gradescope. `times`: so many, one after another, as the app does them: signed in the same."""
     async def work(client, transport, e):
-        return await gradescope.sync(e, client, transport=transport, gap=gap)
+        if times == 1:
+            return await gradescope.sync(e, client, transport=transport, gap=gap)
+        async with gradescope.Visit(transport, gap) as visit:
+            return [await gradescope.sync(e, client, visit=visit) for _ in range(times)]
 
     return run(fake, gs, work, auth, root)
 
@@ -172,20 +183,49 @@ def test_a_sync_reads_each_course_as_its_assignments(synced: Path, fake: FakeCan
         assert [a["title"] for a in content.CourseContent.of(e, 2).grades()["assignments"]] == ["Midterm 1"]
         assert content.news(e.state, e.root, 1)["assignment"] == {}
         assert e.state.source("gradescope")["error"] is None
-        assert e.state.gradescope_courses() == {1: {"course": COURSE, "name": "MATH 54 & friends", "term": "Fall 2026", "staff": False},
-                                                2: {"course": 501, "name": "PHYSICS 7B", "term": "Fall 2026", "staff": False}}
+        # Which course each is there, as opening its tool said; and your courses there, as its first page lists them.
+        assert e.settings.gradescope_courses == {1: COURSE, 2: 501}
+        assert e.state.gradescope_courses() == [
+            {"id": 600, "name": "DATA C88C", "title": "Data C88C", "term": "Fall 2026", "staff": True, "old": False},
+            {"id": COURSE, "name": "MATH 54", "title": "Linear Algebra & Differential Equations", "term": "Fall 2026", "staff": False, "old": False},
+            {"id": 501, "name": "PHYSICS 7B", "title": "Physics", "term": "Fall 2026", "staff": False, "old": False},
+            {"id": 700, "name": "CS 61B (Public)", "title": "Data Structures", "term": "Spring 2021", "staff": False, "old": True},
+        ]
     # One that comes later is news, until it's handed in.
     gs.pages[501] = student_page([row("Midterm 1", score("55.0", "80.0"), 21, 211), row("Lab 6", text("No Submission"), 22)], "PHYSICS 7B")
     sync(synced, fake, gs)
     with Engine(synced) as e:
         assert content.news(e.state, e.root, 2)["assignment"] == {"gs-22": False}
-    # A course whose menu has no Gradescope any more loses what came from it.
+    # A course keeps its course there when its menu loses Gradescope (it's read through another's), until it's unlinked.
     with Engine(synced) as e:
         e.state.save_tabs(2, [])
     sync(synced, fake, gs)
     with Engine(synced) as e:
+        assert len(e.state.documents(2, "assignment", "gradescope")) == 2
+    set_gradescope_courses(synced / ".canvas" / "config.toml", {2: 0})
+    sync(synced, fake, gs)
+    with Engine(synced) as e:
         assert not e.state.has_documents(2, "gradescope") and e.state.has_documents(1, "gradescope")
-        assert list(e.state.gradescope_courses()) == [1]
+
+
+def test_a_course_is_one_you_chose_there(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    """A course whose menu doesn't open Gradescope is read once it's said which course it is there."""
+    with Engine(synced) as e:
+        e.state.save_tabs(2, [])
+    sync(synced, fake, gs)
+    assert links(synced) == {1: COURSE}
+    with Engine(synced) as e:
+        assert not e.state.has_documents(2, "gradescope")
+    set_gradescope_courses(synced / ".canvas" / "config.toml", {2: 501})
+    gs.asked.clear()
+    assert sync(synced, fake, gs) is None
+    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/", "/courses/501"]  # (signed in through the course that has it)
+    with Engine(synced) as e:
+        assert [d.title for d in e.state.documents(2, "assignment", "gradescope")] == ["Midterm 1"]
+    # With no course to sign in through, it can't be read, and that's said.
+    with Engine(synced) as e:
+        e.state.save_tabs(1, [])
+    assert sync(synced, fake, gs) == gradescope.NO_DOOR
 
 
 def test_a_sync_asks_no_more_than_a_person_would(synced: Path, fake: FakeCanvas, gs: FakeGradescope, monkeypatch):
@@ -195,25 +235,39 @@ def test_a_sync_asks_no_more_than_a_person_would(synced: Path, fake: FakeCanvas,
         waited.append(seconds)
 
     monkeypatch.setattr(gradescope.asyncio, "sleep", sleep)
-    # The first time, each course's tool is opened, to learn which course it is there.
+    # The first time, each course's tool is opened, to learn which course it is there; then its first page.
     sync(synced, fake, gs, gap=5)
-    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "sign-in", "/courses/501"]
-    assert len(waited) == 1 and 4 < waited[0] <= 5  # (a pause before the second)
-    # From then on: signed in once, then each page asked for by itself, one at a time.
+    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "sign-in", "/courses/501", "/"]
+    assert len(waited) == 2 and all(4 < w <= 5 for w in waited)  # (a pause before each but the first)
+    # From then on, signed in once (through a course, whose page that shows), then a page at a time.
     gs.asked.clear(), waited.clear()
     sync(synced, fake, gs, gap=5)
-    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/courses/501"]
-    assert len(waited) == 1
-    # Not with a token (it can't open tools), and a course you're on the staff of isn't asked again.
+    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/", "/courses/501"]
+    assert len(waited) == 2
+    # The app stays signed in from sync to sync: only the pages. When that has run out, it signs in again.
+    gs.asked.clear()
+    assert sync(synced, fake, gs, times=2) == [None, None]
+    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/", "/courses/501", "/", f"/courses/{COURSE}", "/courses/501"]
+
+    async def twice_with_a_sign_in_run_out(client, transport, e):
+        async with gradescope.Visit(transport, 0) as visit:
+            await gradescope.sync(e, client, visit=visit)
+            gs.asked.clear()
+            gs.session = "g2"
+            monkeypatch.setattr(gradescope, "FRESH", 0)
+            return await gradescope.sync(e, client, visit=visit)
+
+    assert run(fake, gs, twice_with_a_sign_in_run_out, root=synced) is None
+    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/", f"/courses/{COURSE}", "/courses/501"]
+    # Not with a token (it can't open tools); and a course you're on the staff of there isn't asked for.
     gs.asked.clear()
     assert sync(synced, fake, gs, auth="t") is None and gs.asked == []
+    gs.home = home_page([("Fall 2026", [box(501, "PHYSICS 7B", "Physics")])], staff=[("Fall 2026", [box(COURSE, "MATH 54", "Linear Algebra")])])
     gs.pages[COURSE] = STAFF_PAGE
-    sync(synced, fake, gs)
-    gs.asked.clear()
-    sync(synced, fake, gs)
-    assert gs.asked == ["sign-in", "/courses/501"]
+    assert sync(synced, fake, gs) is None
+    assert gs.asked == ["sign-in", f"/courses/{COURSE}", "/", "/courses/501"]
     with Engine(synced) as e:
-        assert e.state.gradescope_courses()[1]["staff"] is True
+        assert not e.state.has_documents(1, "gradescope") and e.state.has_documents(2, "gradescope")
 
 
 def test_when_gradescope_objects_it_is_left_alone(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
@@ -234,7 +288,7 @@ def test_when_gradescope_objects_it_is_left_alone(synced: Path, fake: FakeCanvas
         assert gradescope.resting(e.state, datetime.now(timezone.utc) + gradescope.REST + timedelta(minutes=1)) is None
         e.state.db.execute("UPDATE sources SET error_at = ? WHERE name = 'gradescope'",
                            ((datetime.now(timezone.utc) - gradescope.REST - timedelta(minutes=1)).isoformat(),))
-    assert sync(synced, fake, gs) is None and gs.asked == ["sign-in", f"/courses/{COURSE}", "/courses/501"]
+    assert sync(synced, fake, gs) is None and gs.asked == ["sign-in", f"/courses/{COURSE}", "/", "/courses/501"]
 
 
 def test_settings_turn_it_on_and_off(synced: Path, fake: FakeCanvas, gs: FakeGradescope, tmp_path: Path, monkeypatch):
@@ -263,8 +317,23 @@ def test_settings_turn_it_on_and_off(synced: Path, fake: FakeCanvas, gs: FakeGra
         assert state["phase"] == "done" and state["gradescope_error"] is None
         info = api.get("/api/gradescope").json()
         assert info["error"] is None and info["ok_at"] and info["resting_until"] is None
-        # (Course 2 is only in the state: the sync, which asks Canvas for the courses, didn't go there.)
-        assert info["courses"] == [{"id": 1, "label": "MATH 221", "there": "MATH 54 & friends", "staff": False}]
+        # Your courses there, each with the course it is. (Course 2 is only in the state: the sync,
+        # which asks Canvas for the courses, didn't go there.)
+        assert [(c["id"], c["name"], c["staff"], c["old"], c["course"]) for c in info["courses"]] == [
+            (600, "DATA C88C", True, False, None), (COURSE, "MATH 54", False, False, 1), (501, "PHYSICS 7B", False, False, None),
+            (700, "CS 61B (Public)", False, True, None)]
+        assert [c["id"] for c in info["canvas"]] == [1, 2]
+        assert [h["title"] for h in api.get("/api/search", params={"q": "Lab"}).json()] == ["Lab 1"]
+        # A course there is one of yours when you say so; and isn't, which takes what it had from there.
+        info = api.put("/api/gradescope/link", json={"gradescope": 501, "course": 2}).json()
+        assert {c["id"]: c["course"] for c in info["courses"]}[501] == 2 and links(synced) == {1: COURSE, 2: 501}
+        info = api.put("/api/gradescope/link", json={"gradescope": COURSE, "course": None}).json()
+        assert {c["id"]: c["course"] for c in info["courses"]}[COURSE] is None and links(synced) == {1: 0, 2: 501}
+        assert api.get("/api/search", params={"q": "Lab"}).json() == []
+        assert api.put("/api/gradescope/link", json={"gradescope": COURSE, "course": 9}).status_code == 404
+        api.put("/api/gradescope/link", json={"gradescope": COURSE, "course": 1})
+        api.post("/api/sync", json={})
+        wait_for_sync(api)
         assert [h["title"] for h in api.get("/api/search", params={"q": "Lab"}).json()] == ["Lab 1"]
         # Gradescope objecting is said with the sync.
         gs.refuses = 429
@@ -277,4 +346,5 @@ def test_settings_turn_it_on_and_off(synced: Path, fake: FakeCanvas, gs: FakeGra
         assert Account.load().gradescope is False
         assert api.get("/api/search", params={"q": "Lab"}).json() == []
     with Engine(synced) as e:
-        assert e.state.documents(source="gradescope") == [] and e.state.gradescope_courses() == {}
+        assert e.state.documents(source="gradescope") == [] and e.state.gradescope_courses() == []
+        assert e.settings.gradescope_courses == {1: COURSE, 2: 501}  # (which is which stays)

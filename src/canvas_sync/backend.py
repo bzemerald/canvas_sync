@@ -101,6 +101,7 @@ class Backend:
         self.counting = threading.Lock()
         self.tasks: set[asyncio.Task[Any]] = set()
         self.downloads: dict[str, Any] = {}  # recordings' videos on their way to files (kaltura.Download), by id
+        self.gradescope = gradescope.Visit()  # the sign-in to Gradescope, kept from sync to sync
 
     # -- every request ------------------------------------------------------------------------
 
@@ -170,6 +171,15 @@ class Backend:
         task = asyncio.create_task(work)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+
+    def leave_gradescope(self) -> None:
+        """Its sign-in was the account's as it was (signed out since, or another's now), or it's turned off."""
+        old, self.gradescope = self.gradescope, gradescope.Visit()
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:  # (not on the loop: it's let go as it is)
+            return
+        self.spawn(old.http.aclose())
 
     def update_files(self) -> None:
         """The sync folder and app.toml as an older version left them, the way this one keeps them."""
@@ -248,7 +258,7 @@ def _due(last: datetime | None, every: timedelta, now: datetime) -> bool:
 
 
 async def _sync_canvas(account: Account, client: CanvasClient, course_ids: list[int] | None, scope: Scope | None,
-                       job: SyncJob) -> None:
+                       job: SyncJob, visit: gradescope.Visit) -> None:
     with Engine(account.root, client) as e:
         courses = None
         if course_ids is not None:
@@ -276,7 +286,7 @@ async def _sync_canvas(account: Account, client: CanvasClient, course_ids: list[
             def saying(source: str) -> None:
                 job.current = source
 
-            job.ed_error = await other_sources(e, account, [x.course.id for x in plan.snapshots], client, saying)
+            job.ed_error = await other_sources(e, account, [x.course.id for x in plan.snapshots], client, saying, visit)
             if account.gradescope:
                 job.gradescope_error = e.state.source(gradescope.SOURCE)["error"]
 
@@ -286,7 +296,7 @@ async def _run_sync(b: Backend, auth: Auth, course_ids: list[int] | None, scope:
     assert account is not None
     try:
         async with b.canvas(auth) as client:
-            await _sync_canvas(account, client, course_ids, scope, job)
+            await _sync_canvas(account, client, course_ids, scope, job, b.gradescope)
             keep_sign_in(account, client, auth)
 
         job.phase, job.done, job.total, job.current = "indexing", 0, 0, ""

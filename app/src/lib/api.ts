@@ -688,18 +688,23 @@ export const connectEd = (token: string) => post<EdState>("/ed/connect", { token
 export const disconnectEd = () => post<EdState>("/ed/disconnect", {});
 /** Which course an Ed course is (null: none). */
 export const linkEd = (edCourse: number, course: number | null) => put<EdState>("/ed/link", { ed: edCourse, course });
-/** Gradescope: whether it's read when syncing, how that went, and which course each course is there. */
+/** Gradescope: whether it's read when syncing, how that went, and which course each course there is. */
 export interface GradescopeState {
   on: boolean;
   can: boolean; // signed in to Canvas in a way that opens tools (SSO, not a token)
   ok_at: string | null; // when it last worked
   error: string | null; // what went wrong since (errors.ts: gradescopeSaying)
   resting_until: string | null; // Gradescope objected: it's left alone until then
-  courses: { id: number; label: string; there: string | null; staff: boolean }[]; // (staff: nothing of yours there)
+  // Your courses there, as its first page lists them (staff: you're on its staff, and nothing there is yours;
+  // old: under its "older courses"), each with the course it is.
+  courses: { id: number; name: string; title: string; term: string | null; staff: boolean; old: boolean; course: number | null }[];
+  canvas: { id: number; label: string; term: string | null }[]; // the courses one can be
 }
 export const gradescope = () => api<GradescopeState>("/gradescope");
 /** On: a sync brings it. Off: what came from it goes. */
 export const setGradescope = (on: boolean) => put<GradescopeState>("/gradescope", { on });
+/** Which course a course on Gradescope is (null: none). The next sync reads it. */
+export const linkGradescope = (there: number, course: number | null) => put<GradescopeState>("/gradescope/link", { gradescope: there, course });
 /** The sync folder's config.toml, in a text editor. */
 export const openConfig = () => post<{ opened: string }>("/open/config", {});
 

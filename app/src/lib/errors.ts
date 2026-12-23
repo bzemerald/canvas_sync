@@ -91,6 +91,7 @@ const GRADESCOPE_SAYS: Record<string, string> = {
   "can't reach Gradescope": t("Can't reach Gradescope. Check your internet connection."),
   "Gradescope refused": t("Gradescope refused to answer, so Canvas Sync is leaving it alone for a few hours."),
   "signed out of Gradescope": t("Gradescope signed out partway. The next sync signs in again."),
+  "no course opens Gradescope": t("None of the courses you sync opens Gradescope from its menu, so there's no way to sign in to it."),
   "Gradescope changed": t("Gradescope changed its pages, and Canvas Sync doesn't understand them for now. Please wait for an app update."),
   "the tool didn't open a course on Gradescope": t("A course's Gradescope link didn't open a course there. Open it once in your browser: it may ask you to link your account."),
 };

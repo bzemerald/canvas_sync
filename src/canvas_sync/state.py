@@ -76,8 +76,8 @@ CREATE TABLE IF NOT EXISTS picks (
 );
 -- Your courses on Ed, as Ed last listed them (which Canvas course each is: config.toml's [ed]).
 CREATE TABLE IF NOT EXISTS ed_courses (id INTEGER PRIMARY KEY, raw TEXT);
--- Which course on Gradescope each course is, as opening its tool said (gradescope.sync).
-CREATE TABLE IF NOT EXISTS gradescope_courses (course_id INTEGER PRIMARY KEY, raw TEXT);
+-- Your courses on Gradescope, as it last listed them (which course each is: config.toml's [gradescope]).
+CREATE TABLE IF NOT EXISTS gradescope_courses (id INTEGER PRIMARY KEY, raw TEXT);
 -- Where things come from besides Canvas (Ed, Kaltura, Gradescope): when it last worked, and what
 -- went wrong since (and when that last was).
 CREATE TABLE IF NOT EXISTS sources (name TEXT PRIMARY KEY, ok_at TEXT, error TEXT, error_at TEXT);
@@ -341,12 +341,15 @@ class State:
     def ed_courses(self) -> list[dict]:
         return [json.loads(r[0]) for r in self.db.execute("SELECT raw FROM ed_courses ORDER BY id")]
 
-    def save_gradescope_courses(self, courses: dict[int, dict]) -> None:
+    def save_gradescope_courses(self, courses: list[dict]) -> None:
         self.db.execute("DELETE FROM gradescope_courses")
-        self.db.executemany("INSERT INTO gradescope_courses VALUES (?, ?)", [(c, json.dumps(raw)) for c, raw in courses.items()])
+        self.db.executemany("INSERT INTO gradescope_courses VALUES (?, ?)",
+                            [(c["id"], json.dumps(c | {"n": n})) for n, c in enumerate(courses)])
 
-    def gradescope_courses(self) -> dict[int, dict]:
-        return {r[0]: json.loads(r[1]) for r in self.db.execute("SELECT course_id, raw FROM gradescope_courses")}
+    def gradescope_courses(self) -> list[dict]:
+        """In Gradescope's order (the newest term first)."""
+        rows = [json.loads(r[0]) for r in self.db.execute("SELECT raw FROM gradescope_courses")]
+        return [{k: v for k, v in c.items() if k != "n"} for c in sorted(rows, key=lambda c: c["n"])]
 
     def record_source(self, name: str, error: str | None = None) -> None:
         """How fetching from a source went just now: fine (None), or what went wrong."""

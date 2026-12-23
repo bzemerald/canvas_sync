@@ -437,12 +437,13 @@ def gradescope_(
         there = [(c, tool) for c in picked if (tool := gradescope.tool_of(engine.state, c.id)) is not None]
         if not there:
             raise fail("none of these courses has Gradescope in its menu")
-        linked = engine.state.gradescope_courses()  # (which course each is there, when a sync has found out)
+        linked = engine.settings.gradescope_courses  # (which course each is there, when a sync has found out)
         read: list[dict | str] = []
-        async with gradescope.Visit(client) as visit:
+        async with gradescope.Visit() as visit:
             for c, tool in there:
                 try:
-                    r = await visit.course(c.id, tool, (linked.get(c.id) or {}).get("course"))
+                    known = linked.get(c.id)
+                    r = await visit.course(client, known) if known and visit.site else await visit.open(client, c.id, tool)
                     read.append(r or "its Gradescope tool opens something else")
                 except gradescope.GradescopeError as err:
                     read.append(err.reason)
