@@ -4,20 +4,22 @@ Gradescope tool as a browser signed in to Canvas opens it; no more asked of it t
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from typer.testing import CliRunner
 
-from canvas_sync import Engine, content, documents, gradescope, server
+from canvas_sync import Engine, cli, content, documents, gradescope, server
 from canvas_sync.access import things_of
 from canvas_sync.agent import create_server
 from canvas_sync.catalog import catalog
 from canvas_sync.api import Auth, CanvasClient
 from canvas_sync.config import Account, Settings, save_withheld, set_gradescope_courses
-from canvas_sync.models import Course
+from canvas_sync.models import Course, Document
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
 from fake_gradescope import (COURSE, GRADESCOPE, GS, STAFF_PAGE, TII, TOOL, FakeGradescope, box, home_page, row, score, student_page,
                              submission_page, text, times)
@@ -420,14 +422,22 @@ def test_settings_turn_it_on_and_off(synced: Path, app: TestClient, gs: FakeGrad
         api.post("/api/sync", json={})
         assert wait_for_sync(api)["gradescope_error"] == gradescope.REFUSED
         assert api.get("/api/gradescope").json()["resting_until"]
-        # Off: what came from Gradescope goes, with which course is which there, and its rest.
+        # Off: what came from Gradescope goes, with which course is which there. Not its rest:
+        # turned on again, it's still left alone.
+        resting = api.get("/api/gradescope").json()["resting_until"]
         info = api.put("/api/gradescope", json={"on": False}).json()
-        assert (info["on"], info["courses"], info["ok_at"], info["resting_until"]) == (False, [], None, None)
+        assert (info["on"], info["courses"], info["ok_at"], info["resting_until"]) == (False, [], None, resting)
         assert Account.load().gradescope is False
         assert api.get("/api/search", params={"q": "Lab"}).json() == []
     with Engine(synced) as e:
         assert e.state.documents(source="gradescope") == [] and e.state.gradescope_courses() == []
         assert e.settings.gradescope_courses == {1: COURSE, 2: 501}  # (which is which stays)
+        assert gradescope.resting(e.state) is not None
+    gs.refuses = None
+    gs.asked.clear()
+    with app as api:
+        api.put("/api/gradescope", json={"on": True})
+        assert wait_for_sync(api)["gradescope_error"] == gradescope.REFUSED and gs.asked == []
 
 
 def test_a_token_reads_it_too(root: Path, fake: FakeCanvas, gs: FakeGradescope):
@@ -526,3 +536,216 @@ def test_ai_apps_are_given_it_as_the_rest(synced: Path, fake: FakeCanvas, gs: Fa
     save_withheld(synced / ".canvas" / "config.toml", things_of(["grades"]))
     lab = tool("read", course="1", kind="assignment", id="gs-11")
     assert "score" not in lab and "2 / 3" not in lab["content"] and "grades" in lab["withheld"]
+
+
+def test_a_page_is_read_whatever_it_says():
+    page = student_page([
+        row("Lab 4: Breaking CAPTCHAs", score("-1.0", "10.0"), 11, 111),  # (points taken off, below nothing)
+        row("Quiz 2", text("Time Expired"), 12),  # (words it isn't known by)
+    ]).replace("<thead>", "").replace("</thead>", "").replace("<tbody>", "").replace("</tbody>", "")  # (a header that's just a row)
+    listed = gradescope.assignments(page)
+    assert [(a["title"], a["status"], a["score"], a["out_of"]) for a in listed] == [
+        ("Lab 4: Breaking CAPTCHAs", "graded", -1.0, 10.0), ("Quiz 2", "time expired", None, None)]
+    # Where you are with it is said in words Canvas has: not handed in, as far as is known, and not missing for that.
+    there = {"course": COURSE, "url": f"{GS}/courses/{COURSE}"}
+    late = listed[1] | {"due": "2020-01-01T00:00:00Z"}
+    assert gradescope.document(1, there, late, set(), datetime.now(timezone.utc)).raw["submission"] == {
+        "workflow_state": "unsubmitted", "score": None, "late": False, "missing": False}
+
+
+def test_a_title_that_says_captcha_isnt_a_refusal(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    gs.pages[COURSE] = student_page([row("Lab 4: Breaking CAPTCHAs", text("Submitted"), 11, 111)])
+    assert sync(synced, fake, gs) is None
+    with Engine(synced) as e:
+        assert [d.title for d in e.state.documents(1, "assignment", "gradescope")] == ["Lab 4: Breaking CAPTCHAs"]
+        assert gradescope.resting(e.state) is None
+
+
+def test_a_refusal_is_what_is_said_whatever_else_went_wrong(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    sync(synced, fake, gs)
+    gs.pages[COURSE] = "<p>Something new</p>"  # (one course's page can't be read)
+    gs.refused = {"/courses/501"}  # (and then Gradescope objects)
+    assert sync(synced, fake, gs) == gradescope.REFUSED
+    with Engine(synced) as e:
+        assert gradescope.resting(e.state) is not None
+    gs.asked.clear()
+    assert sync(synced, fake, gs) == gradescope.REFUSED and gs.asked == []
+
+
+def test_a_course_whose_tool_stops_opening_doesnt_stop_the_others(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    sync(synced, fake, gs)
+    gs.lands_for[1] = "/auth/lti/link"  # (course 1's tool lands on an account to link, from now on)
+    gs.pages[501] = student_page([row("Midterm 1", score("55.0", "80.0"), 21, 211), row("Lab 6", text("No Submission"), 22)], "PHYSICS 7B")
+    for _ in range(2):
+        gs.asked.clear()
+        assert sync(synced, fake, gs) == gradescope.NO_COURSE
+        assert gs.asked == ["sign-in", "sign-in", "/courses/501", "/"]  # (signed in through the other course, which is read)
+        with Engine(synced) as e:
+            assert [d.title for d in e.state.documents(2, "assignment", "gradescope")] == ["Midterm 1", "Lab 6"]
+            assert len(e.state.documents(1, "assignment", "gradescope")) == 4  # (what it had stays)
+        assert links(synced) == {2: 501}  # (its tool is opened again each sync, to see)
+    gs.lands_for.clear()
+    assert sync(synced, fake, gs) is None and links(synced) == {1: COURSE, 2: 501}
+
+
+def test_nothing_is_left_open_while_gradescope_is_waited_for(synced: Path, fake: FakeCanvas, gs: FakeGradescope, monkeypatch):
+    """Every page is a wait: others (the app, opening something) write to the state meanwhile."""
+    pause, waits = gradescope.Visit._pause, []
+
+    async def writing(self) -> None:
+        other = sqlite3.connect(synced / ".canvas" / "state.db", timeout=0)
+        other.execute("BEGIN IMMEDIATE")  # (raises when the sync holds it)
+        other.rollback()
+        other.close()
+        waits.append(1)
+        await pause(self)
+
+    monkeypatch.setattr(gradescope.Visit, "_pause", writing)
+    assert sync(synced, fake, gs, times=2) == [None, None]
+    assert len(waits) == 6  # (each a page asked for)
+
+
+def test_an_assignment_keeps_its_id(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    """Its id goes by whether the page gives it something of yours to open, which comes and goes."""
+    gs.submissions[LAB_1] = submission_page("4.0", QUESTIONS, total="5.0")
+    sync(synced, fake, gs)
+    with Engine(synced) as e:
+        e.state.mark_seen(1)
+    due = times("2026-08-27 11:47:00 -0700", "2026-09-01 23:59:00 -0700")
+    gs.pages[COURSE] = student_page([
+        row("Lab 1", score("4.0", "5.0"), 11, 111, times("2026-08-27 11:47:00 -0700", "2026-09-22 18:17:00 -0700")),
+        row("Homework 9", text("No Submission"), times=due),  # (closed: its button is gone)
+        row("Homework 10", text("Submitted"), 13, 113),
+        row("DSP MT2", score("30.0", "40.0"), 14, 114),  # (graded: now there's a submission of yours)
+        row("Homework 11", text("No Submission"), 15),
+    ])
+    assert sync(synced, fake, gs) is None
+    with Engine(synced) as e:
+        listed = {a["title"]: a for a in content.CourseContent.of(e, 1).items("assignment")}
+        assert {t: a["id"] for t, a in listed.items()} == {
+            "Lab 1": "gs-11", "Homework 9": "gs-12", "Homework 10": "gs-13", "DSP MT2": "gs-t-dsp-mt2", "Homework 11": "gs-15"}
+        assert listed["DSP MT2"]["url"] == f"{GS}/courses/{COURSE}/assignments/14/submissions/114" and listed["DSP MT2"]["score"] == 30.0
+        assert content.news(e.state, e.root, 1)["assignment"] == {"gs-15": False}  # (only the one that's new)
+
+
+def test_a_course_that_had_nothing_there_has_news_later(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    gs.pages[501] = student_page([], "PHYSICS 7B")
+    sync(synced, fake, gs)
+    gs.pages[501] = student_page([row("Lab 6", text("No Submission"), 22)], "PHYSICS 7B")  # (no times said)
+    sync(synced, fake, gs)
+    with Engine(synced) as e:
+        assert content.news(e.state, e.root, 2)["assignment"] == {"gs-22": False}
+        assert content.news(e.state, e.root, 1)["assignment"] == {}
+
+
+def test_courses_synced_as_favorites_are_read(synced: Path, fake: FakeCanvas, gs: FakeGradescope):
+    """Syncing your starred courses: which those are is kept, so what's read after Canvas knows."""
+    config = synced / ".canvas" / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace('select = "active"', 'select = "favorites"'), encoding="utf-8")
+    assert Settings.load(config).select == "favorites"
+    fake.course["is_favorite"] = True
+    pull(synced, fake)
+    with Engine(synced) as e:
+        assert [(c.id, c.is_favorite, e.is_selected(c)) for c in e.state.courses()] == [(1, True, True), (2, False, False)]
+        assert e.state.course(1).is_favorite
+        assert [c for c, _ in gradescope.read_courses(e)] == [1]
+    assert sync(synced, fake, gs) is None
+    with Engine(synced) as e:
+        assert e.state.has_documents(1, "gradescope") and not e.state.has_documents(2, "gradescope")
+    # Unstarred on Canvas: not one of them any more, though it's still in the state.
+    fake.course["is_favorite"] = False
+    pull(synced, fake)
+    with Engine(synced) as e:
+        assert gradescope.read_courses(e) == []
+
+
+def test_what_isnt_expected_doesnt_stop_a_sync(synced: Path, fake: FakeCanvas, gs: FakeGradescope, monkeypatch):
+    sync(synced, fake, gs)
+
+    # The browser closed under it (the account changed meanwhile): it can't be reached, and that's all.
+    async def closed(client, transport, e):
+        async with gradescope.Visit(transport, 0) as visit:
+            await gradescope.sync(e, client, visit=visit)
+            await visit.http.aclose()
+            return await gradescope.sync(e, client, visit=visit)
+
+    assert run(fake, gs, closed, root=synced) == gradescope.UNREACHABLE
+    # Something read that isn't what's expected.
+    monkeypatch.setattr(gradescope, "courses_there", lambda page: [{"name": "no id"}])
+    assert sync(synced, fake, gs) == gradescope.CHANGED
+    with Engine(synced) as e:
+        assert e.state.source("gradescope")["error"] == gradescope.CHANGED and len(e.state.documents(1, "assignment", "gradescope")) == 4
+
+
+def test_a_submissions_page_is_put_in_the_assignment_as_it_is_then(synced: Path, fake: FakeCanvas, gs: FakeGradescope, monkeypatch):
+    """A sync may read the course again while a submission's page is waited for: what it read stays."""
+    gs.submissions[LAB_1] = submission_page("4.0", QUESTIONS, total="5.0")
+    sync(synced, fake, gs)
+    page = gradescope.Visit.page
+
+    async def meanwhile(self, client, path, accept=None):
+        got = await page(self, client, path, accept)
+        with Engine(synced) as other:  # (regraded, and a sync saw it)
+            d = other.state.document(1, "assignment", "gs-11")
+            d.raw["submission"]["score"] = 5.0
+            other.state.update_document(d)
+        return got
+
+    monkeypatch.setattr(gradescope.Visit, "page", meanwhile)
+
+    async def open_it(client, transport, e):
+        async with gradescope.Visit(transport, 0) as visit:
+            return await gradescope.fetch_detail(e, client, visit, 1, "gs-11")
+
+    assert run(fake, gs, open_it, root=synced) is True
+    with Engine(synced) as e:
+        raw = e.state.document(1, "assignment", "gs-11").raw
+        assert raw["submission"]["score"] == 5.0 and raw["gradescope"]["detail"]["of"] == ["graded", 5.0]
+
+
+def test_handed_in_on_canvas_is_canvas_to_say():
+    """Named alike, but another piece of work: Canvas has it handed in, Gradescope has nothing."""
+    canvas = {"name": "Lab 1", "due_at": None, "submission_types": ["online_upload"],
+              "submission": {"workflow_state": "submitted", "submitted_at": "2026-09-01T00:00:00Z"}}
+    there = {"due_at": "2026-09-02T00:00:00Z", "html_url": f"{GS}/courses/{COURSE}", "source": "gradescope",
+             "submission": {"workflow_state": "unsubmitted", "score": None, "late": False, "missing": True},
+             "gradescope": {"course": COURSE, "assignment": 11, "on_canvas": "31"}}
+    docs = documents.together([Document(1, "assignment", "31", "Lab 1", "", canvas),
+                               Document(1, "assignment", "gs-11", "Lab 1", "", there, "gradescope")])
+    mine = next(d for d in docs if d.id == "31").raw
+    assert mine["submission"] == canvas["submission"] and mine["submission_types"] == ["online_upload"]
+    assert mine["due_at"] == "2026-09-02T00:00:00Z" and mine["gradescope"]["url"] == f"{GS}/courses/{COURSE}"
+    assert content.submission(mine)["status"] == "submitted"
+
+
+def test_the_command_minds_the_switch_and_the_rest(synced: Path, fake: FakeCanvas, gs: FakeGradescope, monkeypatch):
+    real = httpx.AsyncClient
+    fake.valid_sessions = {"s"}
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.host != httpx.URL(BASE).host:
+            return gs.handle(req)
+        return ("canvas_session=s" in req.headers.get("cookie", "") and gs.canvas(req)) or fake.handle(req)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)}))
+    monkeypatch.setattr(Account, "token", lambda self: SSO.secret())
+    monkeypatch.setattr(Account, "set_auth", lambda self, auth: None)
+    monkeypatch.setattr(gradescope, "GAP", 0)
+    on = True
+    monkeypatch.setattr(Account, "load", classmethod(lambda cls: Account(BASE, synced, "Test", gradescope=on)))
+    said = lambda: " ".join(CliRunner().invoke(cli.app, ["gradescope"]).output.split())  # noqa: E731
+    on = False
+    assert "Gradescope is off" in said() and gs.asked == []
+    on = True
+    out = said()
+    assert "Lab 1" in out and "Midterm 1" in out
+    # Refused: said, with the course that wasn't asked for; and kept, so the app leaves it alone too.
+    gs.asked.clear()
+    gs.refuses = 429
+    out = said()
+    assert "Gradescope refused" in out and "not read (Gradescope refused)" in out and gs.asked == ["sign-in", f"/courses/{COURSE}"]
+    with Engine(synced) as e:
+        assert gradescope.resting(e.state) is not None
+    gs.asked.clear()
+    assert "left alone until" in said() and gs.asked == []
+

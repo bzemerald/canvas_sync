@@ -423,12 +423,17 @@ def gradescope_(
     courses: Annotated[Optional[list[str]], typer.Argument(help="Course ids, codes or names (default: those you sync and show)")] = None,
     as_json: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Show your assignments on Gradescope and what they got, read now as a sync reads them
-    Nothing is kept."""
+    """Show your assignments on Gradescope and what they got, read now as a sync reads them.
+    Nothing is kept. Only when Gradescope is turned on (the app's Settings), and not while it's
+    left alone after objecting."""
+    if not account().gradescope:
+        raise fail("Gradescope is off: turn it on in the app's Settings (or `gradescope = true` in ~/.config/canvas-sync/config.toml)")
 
     async def body(engine: Engine) -> list[tuple[str, dict | str]]:
         client = engine.client
         assert client is not None
+        if until := gradescope.resting(engine.state):
+            raise fail(f"Gradescope objected, and is left alone until {until.astimezone():%H:%M on %b %d}")
         known = engine.state.courses()
         picked = (pick_courses(known, courses) if courses
                   else [c for c in known if engine.is_selected(c) and c.id not in engine.settings.hidden])
@@ -445,7 +450,11 @@ def gradescope_(
                     read.append(r or "its Gradescope tool opens something else")
                 except gradescope.GradescopeError as err:
                     read.append(err.reason)
+                    if err.reason == gradescope.REFUSED:  # (the app leaves it alone too, from now)
+                        engine.state.record_source(gradescope.SOURCE, gradescope.REFUSED)
+                        engine.state.commit()
                     if err.reason in gradescope.ENDS_VISIT:
+                        read += [f"not read ({err.reason})"] * (len(there) - len(read))
                         break
         return [(course_label(c, engine.settings), r) for (c, _), r in zip(there, read)]
 

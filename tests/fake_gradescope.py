@@ -102,6 +102,8 @@ class FakeGradescope:
         self.home = home_page([("Fall 2026", [box(COURSE, "MATH 54", "Linear Algebra &amp; Differential Equations")])])  # its first page
         self.session = "g1"  # the sign-in it gives now, and takes (another: the old one has run out)
         self.lands: str | None = None  # where a launch ends instead of on the course
+        self.lands_for: dict[int, str] = {}  # the same, for one Canvas course's launch
+        self.refused: set[str] = set()  # the pages (by path) refused, whatever the rest are
         self.gradescope_tool = True  # False: the tool's page opens something else
         self.refuses: int | None = None  # the status a course's page is refused with
         self.submissions: dict[str, str] = {}  # each submission's page, by its path
@@ -158,11 +160,11 @@ class FakeGradescope:
                 return httpx.Response(self.refuses or 200, html=self.home)
             if path == "/auth/lti/1_3/callback":
                 assert form["id_token"] == "turnitin-says-you"
-                return httpx.Response(302, headers={"location": self.lands or f"/courses/{self.courses[int(form['state'])]}"})
+                return httpx.Response(302, headers={"location": self.lands_for.get(int(form["state"])) or self.lands or f"/courses/{self.courses[int(form['state'])]}"})
             if (m := re.fullmatch(r"/courses/(\d+)", path)) and int(m[1]) in self.pages:
                 self.asked.append(path)
-                if self.refuses:
-                    return httpx.Response(self.refuses, html="<p>Slow down</p>")
+                if self.refuses or path in self.refused:
+                    return httpx.Response(self.refuses or 429, html="<p>Slow down</p>")
                 return httpx.Response(200, html=self.pages[int(m[1])])
             if path in self.submissions:
                 self.asked.append(path)

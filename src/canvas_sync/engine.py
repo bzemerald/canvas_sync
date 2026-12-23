@@ -111,13 +111,20 @@ class Engine:
         return course.id in s.include or s.select == "active" or course.is_favorite
 
     async def plan(self, courses: list[Course] | None = None, scope: Scope | None = None) -> Plan:
-        """Look at Canvas and the disk and work out what a pull would do. Changes nothing.
+        """Look at Canvas and the disk and work out what a pull would do. Nothing on disk
+        changes (asked for every course, it notes which are starred).
 
         With a `scope` (a term, course, folder or file), only courses under it are checked
         and only actions for files in it are kept. An explicit scope also covers courses
         `pull` would normally skip, since you asked for them."""
         if courses is None:
-            courses = self.courses_in(scope) if scope else [c for c in await self.courses() if self.is_selected(c)]
+            if scope:
+                courses = self.courses_in(scope)
+            else:
+                listed = await self.courses()
+                self.state.save_favorites(c.id for c in listed if c.is_favorite)  # (what's read after Canvas goes by it)
+                self.state.commit()
+                courses = [c for c in listed if self.is_selected(c)]
         snaps = await asyncio.gather(*(discover_course(self._api(), c) for c in courses))
         planner = Planner(self.root, self.state, self.layout, self.settings)
         plan = Plan([], [], list(snaps))

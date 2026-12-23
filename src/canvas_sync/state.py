@@ -23,7 +23,8 @@ def _now() -> str:
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS courses (
-    id INTEGER PRIMARY KEY, name TEXT, code TEXT, term TEXT, synced_at TEXT
+    id INTEGER PRIMARY KEY, name TEXT, code TEXT, term TEXT, synced_at TEXT,
+    favorite INTEGER NOT NULL DEFAULT 0  -- starred on Canvas (which courses sync may go by it)
 );
 CREATE TABLE IF NOT EXISTS files (
     id INTEGER PRIMARY KEY,
@@ -81,6 +82,8 @@ CREATE TABLE IF NOT EXISTS gradescope_courses (id INTEGER PRIMARY KEY, raw TEXT)
 -- Where things come from besides Canvas (Ed, Kaltura, Gradescope): when it last worked, and what
 -- went wrong since (and when that last was).
 CREATE TABLE IF NOT EXISTS sources (name TEXT PRIMARY KEY, ok_at TEXT, error TEXT, error_at TEXT);
+-- Courses one of them has been read for: what a course has there after that is news.
+CREATE TABLE IF NOT EXISTS read_from (course_id INTEGER, source TEXT, PRIMARY KEY (course_id, source));
 """
 
 KEEP_OPENED = 2000  # rows of `opened` (and of `picks`) kept: the oldest go
@@ -128,6 +131,8 @@ class State:
             self.db.execute("ALTER TABLE documents ADD COLUMN source TEXT NOT NULL DEFAULT 'canvas'")
         if "error_at" not in {r[1] for r in self.db.execute("PRAGMA table_info(sources)")}:  # (from before Gradescope)
             self.db.execute("ALTER TABLE sources ADD COLUMN error_at TEXT")
+        if "favorite" not in {r[1] for r in self.db.execute("PRAGMA table_info(courses)")}:  # (from before it was kept)
+            self.db.execute("ALTER TABLE courses ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
 
     def close(self) -> None:
         self.db.commit()
@@ -239,9 +244,14 @@ class State:
 
     def save_course(self, c: Course) -> None:
         self.db.execute(
-            "INSERT OR REPLACE INTO courses (id, name, code, term, synced_at) VALUES (?, ?, ?, ?, ?)",
-            (c.id, c.name, c.code, c.term, _now()),
+            "INSERT OR REPLACE INTO courses (id, name, code, term, synced_at, favorite) VALUES (?, ?, ?, ?, ?, ?)",
+            (c.id, c.name, c.code, c.term, _now(), int(c.is_favorite)),
         )
+
+    def save_favorites(self, starred: Iterable[int]) -> None:
+        """Which courses are starred on Canvas now, of all it lists (one unstarred may not sync any more)."""
+        ids = sorted(set(starred))
+        self.db.execute(f"UPDATE courses SET favorite = id IN ({', '.join('?' * len(ids))})", ids)
 
     def last_synced(self) -> datetime | None:
         """When a pull last stored a course."""
@@ -252,12 +262,12 @@ class State:
             return None
 
     def courses(self) -> list[Course]:
-        rows = self.db.execute("SELECT id, name, code, term FROM courses ORDER BY term, code")
-        return [Course(r["id"], r["name"], r["code"], r["term"]) for r in rows]
+        rows = self.db.execute("SELECT id, name, code, term, favorite FROM courses ORDER BY term, code")
+        return [Course(r["id"], r["name"], r["code"], r["term"], bool(r["favorite"])) for r in rows]
 
     def course(self, course_id: int) -> Course | None:
-        r = self.db.execute("SELECT id, name, code, term FROM courses WHERE id = ?", (course_id,)).fetchone()
-        return Course(r["id"], r["name"], r["code"], r["term"]) if r else None
+        r = self.db.execute("SELECT id, name, code, term, favorite FROM courses WHERE id = ?", (course_id,)).fetchone()
+        return Course(r["id"], r["name"], r["code"], r["term"], bool(r["favorite"])) if r else None
 
     def synced_at(self) -> dict[int, str]:
         """When each course was last synced."""
@@ -364,8 +374,24 @@ class State:
         row = self.db.execute("SELECT ok_at, error, error_at FROM sources WHERE name = ?", (name,)).fetchone()
         return {"ok_at": row[0], "error": row[1], "error_at": row[2]} if row else {"ok_at": None, "error": None, "error_at": None}
 
-    def forget_source(self, name: str) -> None:
-        self.db.execute("DELETE FROM sources WHERE name = ?", (name,))
+    def forget_source(self, name: str, but: str | None = None) -> None:
+        """`but`: what went wrong that's kept, with when (it outlasts the source being turned off)."""
+        if but is None:
+            self.db.execute("DELETE FROM sources WHERE name = ?", (name,))
+        else:
+            self.db.execute("DELETE FROM sources WHERE name = ? AND error IS NOT ?", (name, but))
+            self.db.execute("UPDATE sources SET ok_at = NULL WHERE name = ?", (name,))
+        self.db.execute("DELETE FROM read_from WHERE source = ?", (name,))
+
+    def was_read(self, course_id: int, source: str) -> bool:
+        """Whether a course has been read from a source before (`mark_read`)."""
+        return self.db.execute("SELECT 1 FROM read_from WHERE course_id = ? AND source = ?", (course_id, source)).fetchone() is not None
+
+    def mark_read(self, course_id: int, source: str, read: bool = True) -> None:
+        if read:
+            self.db.execute("INSERT OR IGNORE INTO read_from VALUES (?, ?)", (course_id, source))
+        else:
+            self.db.execute("DELETE FROM read_from WHERE course_id = ? AND source = ?", (course_id, source))
 
     # -- what's new -------------------------------------------------------------------
 

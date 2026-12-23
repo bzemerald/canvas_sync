@@ -97,13 +97,17 @@ def _graded(raw: dict[str, Any]) -> bool:
 def _with_gradescope(raw: dict[str, Any], there: dict[str, Any]) -> dict[str, Any]:
     """A Canvas assignment with what Gradescope knows of it: when it's due, where Canvas doesn't
     say; and where you are with it (it's handed in there), until Canvas has a grade for it, which
-    is then the one that counts (a course may scale Gradescope's)."""
+    is then the one that counts (a course may scale Gradescope's). Handed in on Canvas and not
+    there, it's Canvas's as it is, but for the times."""
     out = dict(raw)
     for when in ("due_at", "unlock_at", "lock_at"):
         out[when] = raw.get(when) or there.get(when)
+    mine, theirs = raw.get("submission") or {}, there.get("submission") or {}
+    out["gradescope"] = {**(there.get("gradescope") or {}), "url": there.get("html_url")}
+    if mine.get("submitted_at") and not _graded(raw) and theirs.get("workflow_state") == "unsubmitted":
+        return out
     # (Not handed in on Canvas, whatever it says: opened from Canvas if that's how it's reached.)
     out["submission_types"] = [t for t in raw.get("submission_types") or [] if t == "external_tool"]
-    mine, theirs = raw.get("submission") or {}, there.get("submission") or {}
     if _graded(raw):  # (when it was handed in, and whether late, are still Gradescope's to say)
         out["submission"] = {**mine, "submitted_at": mine.get("submitted_at") or theirs.get("submitted_at"),
                              "late": mine.get("late") or theirs.get("late")}
@@ -111,7 +115,6 @@ def _with_gradescope(raw: dict[str, Any], there: dict[str, Any]) -> dict[str, An
         out["submission"] = theirs
         if _graded(there):
             out["points_possible"] = there.get("points_possible")
-    out["gradescope"] = {**(there.get("gradescope") or {}), "url": there.get("html_url")}
     return out
 
 
