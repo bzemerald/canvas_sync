@@ -567,8 +567,7 @@ function AssistantSection() {
     <>
     <Section id="ai" title={t("AI assistants")}>
       <p className="mb-1 text-xs leading-relaxed text-muted">
-        {t("Allow external AI apps (such as ChatGPT or Claude) to search and read your synced course content.")}{" "}
-        {t("You install it in the AI app yourself, from a file Canvas Sync gives you. It reads what's synced here, and can't change anything.")}
+        {t("Allow external AI apps (such as ChatGPT or Claude) to search and read your synced course content.")}
       </p>
       {of.apps && installed.length === 0 && <Row label={t("Link an external AI app")}><span className="text-sm text-muted">{t("No supported AI app found on this computer.")}</span></Row>}
       {installed.map((a) => (
