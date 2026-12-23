@@ -16,13 +16,13 @@ import type { ViewName } from "../lib/things";
 import { useReloads } from "../lib/useLoaded";
 import { BrandIcon, brandOf } from "./BrandIcon";
 import { Button } from "./Dialog";
+import { PluginGuide } from "./PluginGuide";
 
 export function useAssistants() {
   const [apps, setApps] = useState<api.Assistant[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [given, setGiven] = useState<Record<string, boolean>>({}); // handed over just now: opened in the app, or not
-  const [guided, setGuided] = useState<Record<string, boolean>>({}); // told how it's installed (one that's added by hand)
   const [links, setLinks] = useState<Awaited<ReturnType<typeof api.assistantLinks>> | null>(null);
   useEffect(() => void api.assistants().then(setApps, () => setApps([])), []);
   // Who's linked, as it is now: an app just installed says so here once it has started the server.
@@ -44,26 +44,21 @@ export function useAssistants() {
       setBusy(null);
     }
   };
-  // One that's added in the AI app by hand says how first; the click after that downloads it.
-  const give = (a: api.Assistant) => {
-    if (!a.opens && !guided[a.id]) return setGuided((x) => ({ ...x, [a.id]: true }));
-    void act(a, async () => {
-      const { opened } = await api.assistantPackage(a.id);
-      setGiven((x) => ({ ...x, [a.id]: opened }));
-    });
-  };
-  return { apps, setApps, links, busy, errors, given, guided, act, give };
+  const give = (a: api.Assistant) => void act(a, async () => {
+    const { opened } = await api.assistantPackage(a.id);
+    setGiven((x) => ({ ...x, [a.id]: opened }));
+  });
+  return { apps, setApps, links, busy, errors, given, act, give };
 }
 export type Assistants = ReturnType<typeof useAssistants>;
 
-/** What to do with an AI app's package: how it's installed, for one added by hand (before it's
- * downloaded, and after); where to go on, for one that was handed over (null: nothing yet). */
-export function assistantSaid(a: api.Assistant, { given, guided }: Assistants): string | null {
-  const how = t("After it's downloaded, in the ChatGPT app go to Plugins (top left) → Add (top right) → Upload plugin archive, drag the downloaded plugin in, then click Add plugin.");
-  if (!(a.id in given)) return guided[a.id] ? how : null;
-  return given[a.id] ? t("Continue in Claude Desktop.")
+/** What became of an AI app's package, handed over just now (null: it wasn't): where to go on, or
+ * where it was saved. (How one that's added by hand is added: PluginGuide, before it's downloaded.) */
+export function assistantSaid(a: api.Assistant, { given }: Assistants): string | null {
+  return !(a.id in given) ? null
+    : given[a.id] ? t("Continue in Claude Desktop.")
     : a.opens ? t("Saved to Downloads as {file}. Open it to install it in {app}.", { file: a.package, app: a.name })
-    : `${t("Saved to Downloads as {file}.", { file: a.package })} ${how}`;
+    : t("Saved to Downloads as {file}.", { file: a.package });
 }
 
 /** Whether an AI app is linked, as `canvas mcp` noted when the app started it: linked now (and
@@ -87,18 +82,22 @@ export function AssistantLinked({ link }: { link: api.AssistantLink | undefined 
   );
 }
 
-/** An AI app's button, which hands its package over. `onOld`: also the way to take out an older
- * version's entry that's still in the app's config file. */
-export function AssistantButtons({ app: a, of: { busy, give, guided }, onOld }: {
+/** An AI app's button, which hands its package over: at once, where opening it is the app asking
+ * to install it; for one that's added there by hand, a dialog first that shows how, and downloads
+ * it. `onOld`: also the way to take out an older version's entry that's still in the app's config file. */
+export function AssistantButtons({ app: a, of, onOld }: {
   app: api.Assistant;
   of: Assistants;
   onOld?: (a: api.Assistant) => void;
 }) {
+  const { busy, give } = of;
+  const [guiding, setGuiding] = useState(false);
   return (
     <>
-      <Button disabled={busy !== null} onClick={() => give(a)}>
-        {a.opens ? t("Install in {app}…", { app: a.name }) : guided[a.id] ? t("Download the Plugin") : t("Get the Plugin")}
+      <Button disabled={busy !== null} onClick={() => (a.opens ? give(a) : setGuiding(true))}>
+        {a.opens ? t("Install in {app}…", { app: a.name }) : t("Get the Plugin…")}
       </Button>
+      {guiding && <PluginGuide app={a} of={of} saved={assistantSaid(a, of)} onClose={() => setGuiding(false)} />}
       {onOld && a.old && <Button disabled={busy !== null} onClick={() => onOld(a)}>{t("Remove Old Link…")}</Button>}
     </>
   );

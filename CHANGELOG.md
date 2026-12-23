@@ -19,7 +19,7 @@ new version.
   token is the other.
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT
-  (the first click says how it's added there, the next downloads it), and no longer writes to
+  (a dialog shows how it's added there, in words and a small animation, and downloads it), and no longer writes to
   their settings files.
 - What's installed in an AI app starts the Canvas Sync you last opened, wherever it is: moving or
   reinstalling the app doesn't break the link.
