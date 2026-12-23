@@ -13,6 +13,8 @@ new version.
   app opens" is "Sync when the app starts": it's when the app is launched, not when its window
   comes back.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
+- Settings' parts are in a new order: Account, Sync, Search, Gradescope, Ed, AI assistants,
+  Appearance, General.
 - Settings says how you're signed in to Canvas: with SSO, or with an access token.
 - Signing in to Canvas starts on the sign-in page (SSO), now the first of the two ways; an access
   token is the other.

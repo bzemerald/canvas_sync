@@ -98,9 +98,8 @@ export function Settings({ account, sync, onSync, onAccount }: {
 
   const last = sync?.running ? null : sync?.last_synced ?? sync?.finished_at ?? null;
   const parts: [string, string][] = [
-    ["account", t("Account")], ["sync", t("Sync")],
-    ...(account?.set_up ? [["ed", "Ed"], ["gradescope", "Gradescope"]] as [string, string][] : []),
-    ["search", t("Search")], ...(account?.set_up ? [["ai", t("AI assistants")] as [string, string]] : []),
+    ["account", t("Account")], ["sync", t("Sync")], ["search", t("Search")],
+    ...(account?.set_up ? [["gradescope", "Gradescope"], ["ed", "Ed"], ["ai", t("AI assistants")]] as [string, string][] : []),
     ["appearance", t("Appearance")], ["general", t("General")],
   ];
   const { scroller, at, go } = useParts(parts.map(([id]) => id));
@@ -170,14 +169,13 @@ export function Settings({ account, sync, onSync, onAccount }: {
           )}
         </Section>
 
-        {account?.set_up && <EdSection syncing={!!sync?.running} />}
-        {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} />}
-
         <Section id="search" title={t("Search")}>
           <LauncherKeysRow />
           <MeaningRow />
         </Section>
 
+        {account?.set_up && <GradescopeSection syncing={!!sync?.running} auth={account.auth} />}
+        {account?.set_up && <EdSection syncing={!!sync?.running} />}
         {account?.set_up && <AssistantSection />}
 
         <Section id="appearance" title={t("Appearance")}>
