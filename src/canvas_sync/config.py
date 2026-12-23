@@ -336,26 +336,39 @@ def _withheld(data: dict[str, Any], key: str = "withheld") -> list[Thing]:
     return list(dict.fromkeys(t for t in map(_withheld_thing, rows if isinstance(rows, list) else []) if t is not None))
 
 
+def _acted_on(d: Any) -> bool:
+    """Whether a row of [assistant] withheld or shared is one this version acts on, and so rewrites:
+    a view of no course, or a course (access.py). Any other is left as it is."""
+    from .access import VIEWS  # (it reads this module)
+
+    thing = _withheld_thing(d) if isinstance(d, dict) else None
+    return thing is not None and (thing.type == "course" or (thing.type == "view" and thing.course is None and thing.view in VIEWS))
+
+
 def save_withheld(path: Path, things: list[Thing], shared: list[Thing] | None = None) -> None:
     """What AI apps aren't shown ([assistant] withheld), and the hidden courses they are all the
-    same (`shared`; None: as they are); none: nothing about it is kept. Rows that aren't
-    understood here stay."""
+    same (`shared`; None: as they are); none: nothing about it is kept. Rows this version doesn't
+    act on (another's, or not understood) stay as they are."""
     with _editing(path, spaced=True) as doc:
         table = doc.get("assistant")
         if table is None:
             if not things and not shared:
                 return
             table = doc["assistant"] = tomlkit.table()
+        if not isinstance(table, dict):
+            raise ConfigError("[assistant] in config.toml isn't a table")
         for key, new in (("withheld", things), ("shared", shared)):
             if new is None:
                 continue
             old = table.get(key, [])
             rows = tomlkit.array()
-            for d in [t.to_dict(compact=True) for t in new] + [
-                    dict(d) for d in (old if isinstance(old, list) else []) if _withheld_thing(d) is None]:
-                row = tomlkit.inline_table()
-                row.update(d)
-                rows.append(row)
+            kept = [d for d in (old if isinstance(old, list) else []) if not _acted_on(d)]
+            for d in [t.to_dict(compact=True) for t in new] + [dict(d) if isinstance(d, dict) else d for d in kept]:
+                if isinstance(d, dict):
+                    row = tomlkit.inline_table()
+                    row.update(d)
+                    d = row
+                rows.append(d)
             if key in table:
                 del table[key]
             if len(rows):
@@ -792,9 +805,9 @@ class Account:
     root: Path
     user: str | None = None  # your name on Canvas, as of signing in
     ed_region: str | None = None  # where your Ed account is (us, au, eu), once signed in there
-    ed_user: str | None = None  # (your name on Ed, as older versions kept it)
     gradescope: bool = False  # read Gradescope when syncing (gradescope.py): off until turned on in Settings
     ed: bool = False  # read Ed when syncing (ed.py): off until turned on in Settings
+    user_id: int | None = None  # who you are on Canvas (None: signed in with a version that didn't keep it)
 
     @classmethod
     def load(cls) -> Account | None:
@@ -805,17 +818,28 @@ class Account:
         root = os.environ.get("CANVAS_ROOT") or data.get("root")
         if not url or not root:
             return None
+        who = data.get("user_id")
         return cls(url.rstrip("/"), Path(root).expanduser(), data.get("user") or None,
-                   data.get("ed_region") or None, data.get("ed_user") or None, bool(data.get("gradescope")),
+                   data.get("ed_region") or None, bool(data.get("gradescope")),
                    # (Connected with a token, in a version that asked for one: on, and signed in anew.)
-                   bool(data["ed"] if "ed" in data else data.get("ed_region")))
+                   bool(data["ed"] if "ed" in data else data.get("ed_region")),
+                   who if isinstance(who, int) else None)
+
+    def is_person(self, base_url: str, me: dict[str, Any]) -> bool:
+        """Whether who signed in (Canvas's profile of them, at that site) is who this account is.
+        (Kept by a version that didn't note who: the same name will do.)"""
+        if base_url != self.base_url:
+            return False
+        if self.user_id is not None and isinstance(me.get("id"), int):
+            return me["id"] == self.user_id
+        return not self.user or not me.get("name") or me["name"] == self.user
 
     def save(self) -> None:
         ACCOUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
         doc = tomlkit.document()
         doc["base_url"] = self.base_url
         doc["root"] = str(self.root)
-        for key in ("user", "ed_region", "ed_user", "gradescope", "ed"):
+        for key in ("user", "user_id", "ed_region", "gradescope", "ed"):
             if getattr(self, key):
                 doc[key] = getattr(self, key)
         write_whole(ACCOUNT_FILE, tomlkit.dumps(doc))
@@ -849,6 +873,11 @@ class Account:
         """Forget the sign-in to Ed; and the token older versions asked for, made in Ed's settings."""
         if self.ed_region:
             delete_secret(f"edstem-session:{self.ed_region}")
+            delete_secret(f"edstem:{self.ed_region}")
+
+    def clear_old_ed_token(self) -> None:
+        """Forget the token older versions asked for: nothing signs in with it any more."""
+        if self.ed_region and get_secret(f"edstem:{self.ed_region}"):
             delete_secret(f"edstem:{self.ed_region}")
 
 

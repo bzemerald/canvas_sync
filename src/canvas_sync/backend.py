@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import Header, HTTPException, Request
 from pydantic import BaseModel
 
-from . import gradescope, migrations
+from . import ed, gradescope, kaltura, migrations
 from .api import Auth, CanvasClient, CanvasError
 from .assistants import canvas_command, mcp_args  # noqa: F401  (as the routes and tests have them)
 from .config import PREFS_FILE, Account, AppPrefs
@@ -173,24 +173,50 @@ class Backend:
         task.add_done_callback(self.tasks.discard)
 
     def leave_gradescope(self) -> None:
-        """Its sign-in was the account's as it was (signed out since, or another's now), or it's turned off."""
-        old, self.gradescope = self.gradescope, gradescope.Visit()
+        """Its sign-in was the account's as it was (signed out since, or another's now), or it's turned off.
+        (Kaltura's player sessions were that account's too.)"""
+        kaltura.forget()
         try:
             asyncio.get_running_loop()
-        except RuntimeError:  # (not on the loop: it's let go as it is)
+        except RuntimeError:  # (not on the loop, so nothing's using it: it's let go as it is)
+            self.gradescope = gradescope.Visit()
             return
-        self.spawn(old.http.aclose())
+        self.spawn(self.gradescope.leave())  # (after what it's asking now, if a sync has it)
 
-    def gradescope_off(self) -> None:
+    def forget(self, *sources: Any) -> None:
+        """What came from these (ed, gradescope) goes, from the folder and what search finds. (Not
+        quick: off the loop.)"""
+        with self.engine() as e:
+            for source in sources:
+                source.forget(e)
+            e.state.commit()
+            e.reindex()
+
+    async def gradescope_off(self) -> None:
         """Gradescope isn't read any more: what came from it goes."""
         assert self.account is not None
         self.account.gradescope = False
         self.account.save()
         self.leave_gradescope()
-        with self.engine() as e:
-            gradescope.forget(e)
-            e.state.commit()
-            e.reindex()
+        await asyncio.to_thread(self.forget, gradescope)
+
+    async def ed_off(self) -> None:
+        """Ed isn't read any more: its sign-in is forgotten and what came from it goes."""
+        assert self.account is not None
+        self.account.clear_ed_token()
+        self.account.ed, self.account.ed_region = False, None
+        self.account.save()
+        await asyncio.to_thread(self.forget, ed)
+
+    async def another_person(self) -> None:
+        """Who's signed in to Canvas isn't who was: Ed and Gradescope were theirs, so they're off
+        until turned on again, their sign-ins forgotten, and what came from them goes."""
+        assert self.account is not None
+        self.account.clear_ed_token()
+        self.account.ed, self.account.ed_region, self.account.gradescope = False, None, False
+        self.account.save()
+        self.leave_gradescope()
+        await asyncio.to_thread(self.forget, ed, gradescope)
 
     def update_files(self) -> None:
         """The sync folder and app.toml as an older version left them, the way this one keeps them."""

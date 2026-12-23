@@ -29,6 +29,8 @@ def keychain(monkeypatch, tmp_path) -> dict[str, str]:
     monkeypatch.setattr(Account, "token", lambda self: saved.get(self.base_url))
     monkeypatch.setattr(Account, "set_token", lambda self, t: saved.__setitem__(self.base_url, t))
     monkeypatch.setattr(Account, "clear_token", lambda self: saved.pop(self.base_url, None))
+    for name, fake in (("get_secret", saved.get), ("set_secret", saved.__setitem__), ("delete_secret", lambda n: saved.pop(n, None))):
+        monkeypatch.setattr(f"canvas_sync.config.{name}", fake)  # (Ed's sign-in: never the real Keychain)
     return saved
 
 
@@ -69,6 +71,9 @@ def test_prefs(root, tmp_path, keychain):
         config = root / ".canvas" / "config.toml"
         assert Settings.load(config).select == "favorites" and "# Which courses" in config.read_text(encoding="utf-8")  # comments kept
         assert api.post("/api/prefs", json={"select": "all"}).status_code == 400
+        # Refused, nothing of it is kept.
+        assert api.post("/api/prefs", json={"auto_sync": 30, "select": "all"}).status_code == 400
+        assert api.get("/api/prefs").json()["auto_sync"] == 180
     (tmp_path / PREFS).write_text("language = 3\nauto_sync = \"soon\"\n")  # edited by hand, badly
     assert AppPrefs.load(tmp_path / PREFS) == AppPrefs()
 
@@ -94,7 +99,7 @@ def test_sign_in_from_scratch(tmp_path, canvas, keychain):
         assert r.json() == {"set_up": True, "signed_in": True, "auth": "token", "base_url": BASE, "root": str((tmp_path / "Canvas").resolve()),
                             "user": "Test"}
         assert keychain == {BASE: "good"}
-        assert Account.load() == Account(BASE, (tmp_path / "Canvas").resolve(), "Test")
+        assert Account.load() == Account(BASE, (tmp_path / "Canvas").resolve(), "Test", user_id=42)
         assert api.get("/api/courses").status_code == 200
         # Which courses sync is chosen first: Canvas keeps most past courses "active".
         assert api.get("/api/health").json()["choosing"] is True
@@ -730,7 +735,20 @@ def test_find_the_canvas_typed(root, tmp_path, keychain, monkeypatch):
     """Before signing in: whether the address is Canvas, where it sends you, or the Canvas it links to."""
     def handle(req: httpx.Request) -> httpx.Response:
         host, path = req.url.host, req.url.path
-        if host in ("canvas.test", "school.instructure.com") and path == "/api/v1/users/self":
+        if host in ("canvas.test", "school.instructure.com", "canvas.instructure.com") and path == "/api/v1/users/self":
+            return httpx.Response(401, json={"status": "unauthenticated", "errors": [{"message": "user authorization required"}]})
+        if host == "door.test":
+            return httpx.Response(302, headers={"location": "https://school.instructure.com/login"})
+        if host == "school.instructure.com":
+            return httpx.Response(200, html="<h1>Log in</h1>")
+        if host == "help.test" and path == "/":
+            return httpx.Response(200, html='<a href="https://canvas.instructure.com/login">Free</a> <a href="https://community.instructure.com">Help</a> '
+                                            '<a href="https://school.instructure.com">Ours</a>')
+        if host == "sso.test":
+            return httpx.Response(302, headers={"location": "https://idp.test/cas/login?service=x"})
+        if host == "idp.test":
+            return httpx.Response(200, html="<form>Sign in</form>")
+        if False:
             return httpx.Response(401, json={"status": "unauthenticated", "errors": [{"message": "user authorization required"}]})
         if host == "old.test":
             return httpx.Response(301, headers={"location": f"https://canvas.test{path}"})
@@ -749,6 +767,12 @@ def test_find_the_canvas_typed(root, tmp_path, keychain, monkeypatch):
         assert site("about.test") == {"url": "https://school.instructure.com", "linked": True}
         assert site("other.test")["detail"] == "not a Canvas site"
         assert site("down.test")["detail"] == "can't reach the site"
+        # A front door that takes the path off on the way to Canvas: where it led is asked.
+        assert site("door.test") == {"url": "https://school.instructure.com", "linked": False}
+        # Instructure's own Canvas, linked from a page about Canvas, doesn't come before the school's.
+        assert site("help.test") == {"url": "https://school.instructure.com", "linked": True}
+        # Everything behind the school's sign-in: it can't be told, so it's for signing in to tell.
+        assert site("sso.test") == {"url": "https://sso.test", "linked": False, "unsure": True}
 
 
 def test_preferences_changed_many_at_once_are_all_kept(root, tmp_path):
@@ -766,3 +790,107 @@ def test_preferences_changed_many_at_once_are_all_kept(root, tmp_path):
         now = api.get("/api/prefs").json()
         assert now["sync_on_launch"] is False and now["auto_sync"] in minutes
         assert not list((tmp_path).rglob("*.tmp"))  # (nothing left half written)
+
+
+@pytest.fixture
+def who(monkeypatch) -> dict:
+    """Who Canvas says signs in (change it: someone else does)."""
+    me = {"id": 42, "name": "Test"}
+
+    async def _who(url, auth):
+        return dict(me)
+    monkeypatch.setattr(account_routes, "_who", _who)
+    return me
+
+
+def from_elsewhere(root: Path) -> None:
+    """A post from Ed and an assignment from Gradescope, as syncs left them in the folder."""
+    from canvas_sync.models import Document
+    with Engine(root) as e:
+        e.state.save_documents(1, [Document(1, "post", "ed-1", "A question", "", {"source": "ed"})], "ed")
+        e.state.save_documents(1, [Document(1, "assignment", "gs-1", "HW 1", "", {"source": "gradescope"})], "gradescope")
+        e.state.commit()
+
+
+def elsewhere(root: Path) -> list[str]:
+    with Engine(root) as e:
+        return [d.id for s in ("ed", "gradescope") for d in e.state.documents(1, source=s)]
+
+
+def test_signing_in_again_keeps_ed_and_gradescope_but_not_for_someone_else(root, tmp_path, canvas, keychain, who, monkeypatch):
+    monkeypatch.setattr(backend.Backend, "try_sync", lambda self: None)  # (what a sync would do to them isn't this test's)
+    pull(root, canvas)
+    from_elsewhere(root)
+    keychain |= {BASE: "t", "edstem-session:au": "theirs"}
+    with client(Account(BASE, root, "Test", "au", True, True, 42), tmp_path) as api:
+        setup = lambda: api.post("/api/account/setup", json={"url": "canvas.test", "token": "good", "root": str(root)})  # noqa: E731
+        # The same person, signed in again (after signing out, say): as it was.
+        assert setup().status_code == 200
+        now = Account.load()
+        assert (now.ed, now.gradescope, now.ed_region) == (True, True, "au") and keychain["edstem-session:au"] == "theirs"
+        assert elsewhere(root) == ["ed-1", "gs-1"]
+
+        # Someone else, on the same Canvas, in the same folder: Ed and Gradescope were the other's.
+        who |= {"id": 43, "name": "Other"}
+        assert setup().json()["user"] == "Other"
+        now = Account.load()
+        assert (now.ed, now.gradescope, now.ed_region, now.user_id) == (False, False, None, 43)
+        assert "edstem-session:au" not in keychain and elsewhere(root) == []
+
+
+def test_a_new_sign_in_that_is_someone_elses_takes_ed_and_gradescope_off(root, tmp_path, canvas, keychain, who):
+    pull(root, canvas)
+    from_elsewhere(root)
+    keychain |= {BASE: "t", "edstem-session:au": "theirs"}
+    with client(Account(BASE, root, "Test", "au", True, True), tmp_path) as api:  # (kept by a version that didn't note who)
+        assert api.post("/api/account/credentials", json={"token": "new"}).json()["user"] == "Test"
+        assert Account.load().user_id == 42 and Account.load().ed and elsewhere(root) == ["ed-1", "gs-1"]
+        who |= {"id": 43, "name": "Other"}
+        assert api.post("/api/account/credentials", json={"token": "newer"}).json()["user"] == "Other"
+        now = Account.load()
+        assert (now.ed, now.gradescope, now.ed_region) == (False, False, None)
+        assert "edstem-session:au" not in keychain and elsewhere(root) == []
+
+
+def test_signing_out_forgets_the_sign_in_to_ed(root, tmp_path, canvas, keychain):
+    keychain |= {BASE: "t", "edstem-session:au": "theirs"}
+    with client(Account(BASE, root, "Test", "au", ed=True), tmp_path) as api:
+        assert api.post("/api/account/signout").json()["signed_in"] is False
+        assert keychain == {}
+
+
+def test_gradescopes_sign_in_isnt_closed_under_a_sync(tmp_path):
+    """Leaving Gradescope (signed out, a new sign-in) waits for what a sync is asking it."""
+    import asyncio
+
+    async def go() -> None:
+        b = backend.Backend(None, "s", tmp_path / PREFS)
+        visit = b.gradescope
+        async with visit._one:  # (a sync is asking)
+            b.leave_gradescope()
+            await asyncio.sleep(0)
+            assert not visit.http.is_closed
+        await asyncio.gather(*b.tasks)
+        assert b.gradescope is visit and not visit.http.is_closed and visit.site is None
+        await visit.http.aclose()
+    asyncio.run(go())
+
+
+def test_odd_rows_of_what_ai_apps_arent_shown_stay_and_stop_nothing(root, tmp_path, keychain):
+    """config.toml edited by hand, or by another version: rows that aren't acted on here are left
+    as they are, and what's chosen in Settings is still kept."""
+    config = root / ".canvas" / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8") + '\n[assistant]\nwithheld = ["grades", {type = "view", view = "files"}, '
+                      '{type = "view", view = "grades", course = 1}, {type = "doc", course = 1, kind = "assignment", id = "10"}]\n', encoding="utf-8")
+    with client(Account(BASE, root), tmp_path) as api:
+        got = api.put("/api/assistants/access", json={"withheld": ["grades"]})
+        assert got.status_code == 200 and got.json()["withheld"] == ["grades"]
+        text = config.read_text(encoding="utf-8")
+        assert all(row in text for row in ('"grades",', '{type = "view", view = "grades", course = 1}',
+                                           '{type = "doc", course = 1, kind = "assignment", id = "10"}'))
+        assert '{type = "view", view = "files"}' not in text
+        assert api.put("/api/assistants/access", json={"withheld": []}).json()["withheld"] == []
+        assert 'course = 1, kind = "assignment"' in config.read_text(encoding="utf-8")
+
+        config.write_text("assistant = 3\n", encoding="utf-8")  # (not a table at all: said, not a crash)
+        assert api.put("/api/assistants/access", json={"withheld": ["grades"]}).status_code == 400

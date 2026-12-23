@@ -22,6 +22,8 @@ from canvas_sync.models import Course
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
 from fake_ed import ED_DISCUSSION, TOKEN, FakeEd
 
+SESSION = "edstem-session:au"  # where the Keychain has the sign-in to Ed
+
 
 @pytest.fixture
 def fake_ed() -> FakeEd:
@@ -48,10 +50,10 @@ def web(fake: FakeCanvas, fake_ed: FakeEd, monkeypatch, tmp_path) -> dict[str, s
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handle)}))
     saved: dict[str, str] = {BASE: "t"}
     monkeypatch.setattr("canvas_sync.config.ACCOUNT_FILE", tmp_path / "home" / "config.toml")
-    monkeypatch.setattr(Account, "token", lambda self: saved.get(self.base_url))
-    monkeypatch.setattr(Account, "ed_token", lambda self: saved.get(f"edstem:{self.ed_region}"))
-    monkeypatch.setattr(Account, "set_ed_token", lambda self, region, t: saved.__setitem__(f"edstem:{region}", t))
-    monkeypatch.setattr(Account, "clear_ed_token", lambda self: saved.pop(f"edstem:{self.ed_region}", None))
+    monkeypatch.delenv("CANVAS_TOKEN", raising=False)
+    monkeypatch.setattr("canvas_sync.config.get_secret", saved.get)
+    monkeypatch.setattr("canvas_sync.config.set_secret", saved.__setitem__)
+    monkeypatch.setattr("canvas_sync.config.delete_secret", lambda name: saved.pop(name, None))
     return saved
 
 
@@ -94,7 +96,7 @@ def test_turned_on_it_signs_in_through_canvas(root, tmp_path, fake, fake_ed, web
         info = api.get("/api/ed").json()
         assert info["on"] and info["error"] is None and info["ok_at"]
         assert {c["id"]: c["course"] for c in info["courses"]} == {501: 1, 502: None}
-        assert web["edstem:au"] == TOKEN and links(root) == {1: 501} and fake_ed.sign_ins == 1
+        assert web[SESSION] == TOKEN and links(root) == {1: 501} and fake_ed.sign_ins == 1
         assert Account.load().ed_region == "au" and Account.load().ed is True
         # The sign-in is kept, and renewed with each sync: not signed in again.
         api.post("/api/sync", json={})
@@ -119,11 +121,12 @@ def test_turned_on_it_signs_in_through_canvas(root, tmp_path, fake, fake_ed, web
         # Off: the sign-in is forgotten and what came from Ed goes; which course is which stays, for turning it on again.
         info = api.put("/api/ed", json={"on": False}).json()
         assert (info["on"], info["courses"], info["ok_at"]) == (False, [], None)
-        assert "edstem:au" not in web and Account.load().ed is False
+        assert not {SESSION, "edstem:au"} & web.keys() and Account.load().ed is False
         assert links(root) == {1: 502}
 
 
 def test_ed_failing_doesnt_stop_a_sync(root, tmp_path, fake, fake_ed, web):
+    pull(root, fake)
     with client(root, tmp_path) as api:
         api.put("/api/ed", json={"on": True})
         wait_for_sync(api)
@@ -136,14 +139,14 @@ def test_ed_failing_doesnt_stop_a_sync(root, tmp_path, fake, fake_ed, web):
         assert len(info["courses"]) == 2  # what came from Ed before stays
 
         # A sign-in Ed doesn't take any more (it ran out, or was ended there): signed in anew, through Canvas.
-        web["edstem:au"] = "ended"
+        web[SESSION] = "ended"
         fake_ed.status = 200
         api.post("/api/sync", json={})
         assert wait_for_sync(api)["ed_error"] is None
-        assert web["edstem:au"] == TOKEN and fake_ed.sign_ins == 2
+        assert web[SESSION] == TOKEN and fake_ed.sign_ins == 2
 
         # Two-step sign-in on the Ed account: it wants a code, and that's said. No course with Ed in its menu: so is that.
-        web["edstem:au"] = "ended"
+        web[SESSION] = "ended"
         fake_ed.gives = "x." + base64.urlsafe_b64encode(b'{"type":"2fa"}').decode().rstrip("=") + ".y"
         api.post("/api/sync", json={})
         assert wait_for_sync(api)["ed_error"] == "Ed asks for a second step"
@@ -173,7 +176,7 @@ def linked(root, fake, fake_ed, web) -> FakeEd:
 
 
 def test_pull_on_the_command_line_syncs_ed_too(root, linked, web, monkeypatch):
-    web["edstem:au"] = TOKEN
+    web[SESSION] = TOKEN
     monkeypatch.setattr(Account, "load", classmethod(lambda cls: Account(BASE, root, "Test", ed_region="au", ed=True)))
     linked.thread(501, 9001, "HW 3 megathread", user=1)
     result = CliRunner().invoke(cli.app, ["pull"])
@@ -331,7 +334,7 @@ def test_ed_posts_are_listed_with_what_else_is_on_ed(root, tmp_path, linked, web
         it = content.CourseContent(e.state, e.root, 1).item("post", "ed-9001")
         assert [(r["author"], r["staff"], r["html"]) for r in it["replies"]] == [("Prof Ed", True, "<p>Q2 has a typo: it's x^2</p>")]
 
-    web["edstem:au"] = TOKEN
+    web[SESSION] = TOKEN
     app = server.create_app(Account(BASE, root, "Test", ed_region="au"), "s", prefs_path=tmp_path / "prefs.toml")
     with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
         it = api.get("/api/courses/1/items/post/ed-9003").json()  # opened: its replies are fetched
@@ -409,3 +412,104 @@ def test_what_staff_answered_on_a_copy_of_an_announcement_is_found(root, fake, l
         assert names == {"ed-9002"}  # (the pinned one is the student's own, by name too)
         new = content.news(e.state, e.root, 1)
         assert "ed-9002" in new["post"] and "ed-9001" not in new["announcement"]
+
+
+def with_ed(root: Path, *courses: Course) -> None:
+    """Courses synced, each with Ed in its menu (tool: 50 + its id)."""
+    with Engine(root) as e:
+        for c in courses:
+            e.state.save_course(c)
+            e.state.save_tabs(c.id, [{**ED_DISCUSSION, "id": f"context_external_tool_{50 + c.id}"}])
+        e.state.commit()
+
+
+def sign_in_anew(root: Path, monkeypatch, opens: dict[int, int | str]) -> tuple[list[int], str | None]:
+    """A sync's sign-in to Ed with none kept, where each course's Ed opens that Ed course (or goes
+    wrong that way): the courses tried, and what went wrong."""
+    tried: list[int] = []
+
+    async def sign_in(client, course, tool, transport=None):
+        tried.append(course)
+        if isinstance(there := opens[course], str):
+            raise ed.EdError(there)
+        return "au", TOKEN, there
+
+    async def read(e, token, region, courses=None):
+        return None
+
+    monkeypatch.setattr(ed, "sign_in", sign_in)
+    monkeypatch.setattr(ed, "read", read)
+
+    async def go():
+        with Engine(root) as e:
+            return await ed.sync(e, Account(BASE, root, "Test", ed=True), None)
+    return tried, asyncio.run(go())
+
+
+def test_a_course_whose_ed_doesnt_open_isnt_the_only_way_in(root, web, monkeypatch):
+    """Signing in goes through a course's Ed: a past course's may not open any more, and the next is tried."""
+    with_ed(root, Course(1, "Old", "MATH 1", "Fall 2025"), Course(2, "New", "MATH 2", "Spring 2026"),
+            Course(3, "Linked", "MATH 3", "Fall 2025"))
+    set_ed_courses(root / ".canvas" / "config.toml", {3: 503})
+    # The course linked to an Ed course first, then the newest.
+    assert sign_in_anew(root, monkeypatch, {3: ed.CHANGED, 2: 502, 1: 501}) == ([3, 2], None)
+    assert links(root) == {3: 503, 2: 502} and web[SESSION] == TOKEN
+    del web[SESSION]
+    assert sign_in_anew(root, monkeypatch, {3: ed.CHANGED, 2: ed.CHANGED, 1: ed.CHANGED}) == ([3, 2, 1], "Ed changed")
+    # What isn't about the course ends it there.
+    assert sign_in_anew(root, monkeypatch, {3: ed.SIGNED_OUT, 2: 502, 1: 501}) == ([3], "signed out of Canvas")
+
+
+def test_signing_in_doesnt_take_an_ed_course_from_the_course_it_is(root, web, monkeypatch):
+    """A lecture and its section both open the same Ed course: it stays the one it was linked to."""
+    with_ed(root, Course(1, "Calculus", "MATH 53-LEC", "Fall 2026"), Course(2, "Calculus", "MATH 53-DIS", "Fall 2026"))
+    config = root / ".canvas" / "config.toml"
+    set_ed_courses(config, {1: 501})
+    with Engine(root) as e:
+        e.state.save_tabs(1, [])  # (the lecture's menu has no Ed: the section's is the way in)
+        e.state.commit()
+    assert sign_in_anew(root, monkeypatch, {2: 501}) == ([2], None)
+    assert links(root) == {1: 501}
+
+
+def test_whatever_goes_wrong_with_ed_the_sync_goes_on(root, tmp_path, fake, fake_ed, web, monkeypatch):
+    pull(root, fake)
+    with client(root, tmp_path) as api:
+        api.put("/api/ed", json={"on": True})
+        assert wait_for_sync(api)["ed_error"] is None
+
+        async def odd(*a, **kw):
+            raise KeyError("region")
+        monkeypatch.setattr(ed, "session", odd)
+        api.post("/api/sync", json={})
+        state = wait_for_sync(api)
+        assert (state["phase"], state["ed_error"]) == ("done", "Ed changed")
+        assert api.get("/api/ed").json()["error"] == "Ed changed"
+
+
+def test_the_token_an_older_version_asked_for_is_forgotten(root, tmp_path, fake, fake_ed, web):
+    """Connected with a token from Ed's settings, in a version that asked for one: Ed is on, signed
+    in anew through Canvas, and the token isn't kept (nor a name on Ed, which nothing reads)."""
+    pull(root, fake)
+    account_file = tmp_path / "home" / "config.toml"
+    account_file.parent.mkdir()
+    account_file.write_text(f'base_url = "{BASE}"\nroot = "{root}"\ned_region = "au"\ned_user = "Ann Ed"\n')
+    web["edstem:au"] = "typed"
+    account = Account.load()
+    assert account.ed is True and account.ed_token() is None
+    app = server.create_app(account, "s", prefs_path=tmp_path / "prefs.toml")
+    with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
+        api.post("/api/sync", json={})
+        assert wait_for_sync(api)["ed_error"] is None
+    assert web == {BASE: "t", SESSION: TOKEN} and fake_ed.sign_ins == 1
+    assert "ed_user" not in account_file.read_text()
+
+    # No course opens Ed for it: the token goes all the same (nothing would sign in with it).
+    web.pop(SESSION)
+    web["edstem:au"] = "typed"
+    fake.tabs = []
+    pull(root, fake)
+    with TestClient(server.create_app(Account.load(), "s", prefs_path=tmp_path / "prefs.toml"), headers={"Authorization": "Bearer s"}) as api:
+        api.post("/api/sync", json={})
+        assert wait_for_sync(api)["ed_error"] == "no course opens Ed"
+    assert web == {BASE: "t"}

@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from .. import access, assistants, ed, gradescope
 from ..api import Auth, parse_json, signed_out
 from ..backend import Backend, canvas_command, mcp_args
-from ..config import (Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses,
+from ..config import (CHOICES, Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses,
                       set_gradescope_courses)
 from ..courses import course_label
 from ..engine import Engine
@@ -106,11 +106,14 @@ def routes(b: Backend) -> APIRouter:
     @r.post("/prefs")
     def set_prefs(req: PrefsRequest) -> dict[str, Any]:
         changes = {k: v for k, v in req.model_dump().items() if v is not None and k != "select"}
+        if req.select is not None:  # (checked first: nothing's kept of a change that's refused)
+            if b.account is None:
+                raise HTTPException(409, "not set up")
+            if req.select not in CHOICES["select"]:
+                raise HTTPException(400, f"select must be one of {sorted(CHOICES['select'])}")
         try:
             AppPrefs.change(b.prefs_path, **changes)
             if req.select is not None:
-                if b.account is None:
-                    raise HTTPException(409, "not set up")
                 set_course_select(b.config(), req.select)
         except ConfigError as err:
             raise HTTPException(400, str(err))
@@ -141,8 +144,8 @@ def routes(b: Backend) -> APIRouter:
             me = await _who(account.base_url, saved)
         except HTTPException as err:
             return {"ok": False, "error": err.detail}
-        if me.get("name") and me["name"] != account.user:
-            account.user = me["name"]
+        if (me.get("name") and me["name"] != account.user) or (account.user_id is None and _id(me) is not None):
+            account.user, account.user_id = me.get("name") or account.user, account.user_id or _id(me)
             account.save()
         return {"ok": True, "user": account.user}
 
@@ -160,14 +163,21 @@ def routes(b: Backend) -> APIRouter:
         me = await _who(url, new_auth)
         account = b.account
         root = Path(req.root).expanduser() if req.root else (account.root if account else DEFAULT_ROOT.expanduser())
-        new = Account(url, sync_folder(root, url), me.get("name") or None)
+        new = Account(url, sync_folder(root, url), me.get("name") or None, user_id=_id(me))
+        same = account is not None and account.is_person(url, me)
+        if account and same:  # (signed in again: Ed and Gradescope stay as they were)
+            new.ed, new.ed_region, new.gradescope = account.ed, account.ed_region, account.gradescope
         if account and account.base_url != url:
             account.clear_token()  # signed out of the old site
+        if account and not same:
+            account.clear_ed_token()
         new.save()
         new.set_auth(new_auth)
         b.account = new
         b.leave_gradescope()
         b.update_files()
+        if account and not same:  # (what the folder has from the other's Ed and Gradescope)
+            await asyncio.to_thread(b.forget, ed, gradescope)
         if not b.choosing():  # (else the first sync starts once the courses are chosen)
             b.try_sync()  # what you signed in for
         return account_info()
@@ -240,18 +250,22 @@ def routes(b: Backend) -> APIRouter:
         assert account is not None
         new_auth = req.auth()
         me = await _who(account.base_url, new_auth)
-        account.user = me.get("name") or account.user
+        if not account.is_person(account.base_url, me):  # (someone else, after all)
+            b.unless_syncing()
+            await b.another_person()
+        account.user, account.user_id = me.get("name") or account.user, _id(me) or account.user_id
         account.save()
         account.set_auth(new_auth)
         b.leave_gradescope()
         return account_info()
 
     @r.post("/account/signout")
-    def sign_out() -> dict[str, Any]:
-        """Forget the token or sign-in. Files, settings and what's been synced stay; signing in again resumes."""
+    async def sign_out() -> dict[str, Any]:
+        """Forget the token or sign-in, and Ed's. Files, settings and what's been synced stay; signing in again resumes."""
         assert b.account is not None
         b.unless_syncing()
         b.account.clear_token()
+        b.account.clear_ed_token()
         b.leave_gradescope()
         return account_info()
 
@@ -282,16 +296,11 @@ def routes(b: Backend) -> APIRouter:
         if req.on:
             account.ed = True
             account.save()
-            b.try_sync()  # (one's running: the next brings Ed)
+            if not b.choosing():  # (else the first sync brings it, once the courses are chosen)
+                b.try_sync()  # (one's running: the next brings Ed)
         else:
             b.unless_syncing()
-            account.clear_ed_token()
-            account.ed, account.ed_region, account.ed_user = False, None, None
-            account.save()
-            with b.engine() as e:
-                ed.forget(e)
-                e.state.commit()
-                e.reindex()
+            await b.ed_off()
         return ed_info()
 
     @r.put("/ed/link")
@@ -338,11 +347,12 @@ def routes(b: Backend) -> APIRouter:
         assert account is not None
         if not req.on:
             b.unless_syncing()
-            b.gradescope_off()
+            await b.gradescope_off()
         else:
             account.gradescope = True
             account.save()
-            b.try_sync()  # (one's running: the next brings Gradescope)
+            if not b.choosing():
+                b.try_sync()  # (one's running: the next brings Gradescope)
         return gradescope_info()
 
     @r.put("/gradescope/link")
@@ -458,38 +468,68 @@ def _canvas_site(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def _id(me: dict[str, Any]) -> int | None:
+    """Who Canvas's profile says you are."""
+    return me["id"] if isinstance(me.get("id"), int) else None
+
+
 # Canvas sites Instructure hosts, as a page links to them ("https://umich.instructure.com/login").
 _INSTRUCTURE = re.compile(r"https://((?:[a-z0-9-]+\.)+instructure\.com)\b", re.I)
+# Instructure's own, which any page about Canvas may link to: a school's comes first.
+_NOT_A_SCHOOL = ("canvas.", "community.", "status.", "learn.")
+_SIGN_IN = re.compile(r"(?<![a-z])(log[-_]?in|sign[-_]?in|saml2?|sso|cas|idp|oauth2?|adfs|shibboleth)(?![a-z])", re.I)
 
 
-async def _canvas_at(http: httpx.AsyncClient, url: str) -> str | None:
+def _origin(url: httpx.URL) -> str:
+    return f"{url.scheme}://{url.netloc.decode()}"
+
+
+async def _asked(http: httpx.AsyncClient, url: str) -> tuple[str | None, bool]:
     """The Canvas site answering at `url` (or where it sends you), if one does: signed out,
-    Canvas's API says so in JSON; elsewhere it's a page, or an error from some other server."""
+    Canvas's API says so in JSON; elsewhere it's a page, or an error from some other server. And,
+    when none did, whether that's for want of a sign-in (sent to a sign-in page, or refused
+    without a word), so it may be Canvas all the same."""
     resp = await http.get(f"{url}/api/v1/users/self")
     try:
         body = parse_json(resp)
     except ValueError:
-        return None
-    if not isinstance(body, dict) or not {"errors", "id"} & body.keys():
-        return None
-    return f"{resp.url.scheme}://{resp.url.netloc.decode()}"
+        body = None
+    if isinstance(body, dict) and {"errors", "id"} & body.keys():
+        return _origin(resp.url), False
+    moved = _origin(resp.url) != url or resp.url.path != "/api/v1/users/self"
+    return None, (moved and bool(_SIGN_IN.search(str(resp.url)))) or resp.status_code == 401
+
+
+async def _canvas_at(http: httpx.AsyncClient, url: str) -> str | None:
+    return (await _asked(http, url))[0]
 
 
 async def _find_canvas(url: str) -> dict[str, Any]:
     """Where Canvas is, from a site's address: there, or where that sends you; or, for a school's
-    page about Canvas (canvas.it.umich.edu), the Canvas it links to (`linked`). Else a 400."""
+    page about Canvas (canvas.it.umich.edu), the Canvas it links to (`linked`). A site that wants
+    a sign-in before it says anything may be Canvas: it's given as typed, `unsure` (signing in
+    there tells). Else a 400."""
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=True) as http:
-            if found := await _canvas_at(http, url):
+            found, unsure = await _asked(http, url)
+            if found:
                 return {"url": found, "linked": False}
             page = await http.get(url)
+            if (there := _origin(page.url)) != url:  # (the page moved, and took the API's path off on the way)
+                try:
+                    if found := await _canvas_at(http, there):
+                        return {"url": found, "linked": False}
+                except httpx.HTTPError:
+                    pass
             hosts = dict.fromkeys(h.lower() for h in _INSTRUCTURE.findall(page.text) if not h.lower().startswith("www."))
-            for host in list(hosts)[:5]:
+            for host in sorted(hosts, key=lambda h: h.startswith(_NOT_A_SCHOOL))[:5]:
                 try:
                     if found := await _canvas_at(http, f"https://{host}"):
                         return {"url": found, "linked": True}
                 except httpx.HTTPError:
                     continue
+            if unsure:
+                return {"url": url, "linked": False, "unsure": True}
     except httpx.HTTPError:
         raise HTTPException(400, "can't reach the site")
     raise HTTPException(400, "not a Canvas site")

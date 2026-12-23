@@ -25,7 +25,7 @@ def keep_sign_in(account: Account, client: CanvasClient, auth: Auth) -> None:
 
 async def other_sources(e: Engine, account: Account, course_ids: list[int], client: CanvasClient | None = None,
                         saying: Callable[[str], None] = lambda _: None, visit: gradescope.Visit | None = None) -> str | None:
-    """Ed, when it's connected: what went wrong there (None: nothing; the rest synced anyway).
+    """Ed, when it's turned on: what went wrong there (None: nothing; the rest synced anyway).
     And, with `client`, each course's recordings on Kaltura, and its assignments on Gradescope when
     that's turned on (what went wrong there is in state.sources; `visit`: the app's sign-in there,
     kept from sync to sync). `saying`: told which it's at."""
