@@ -13,6 +13,8 @@ new version.
   app opens" is "Sync when the app starts": it's when the app is launched, not when its window
   comes back.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
+- Signed in with an access token, a course with a Media Gallery still has its Recordings tab: it
+  says recordings take a sign-in on the sign-in page, and offers that, or the gallery in your browser.
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
   and no longer writes to their settings files.

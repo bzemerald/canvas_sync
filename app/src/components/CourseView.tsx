@@ -65,12 +65,14 @@ export function useItemOpener(course: number) {
   return { activate, pending };
 }
 
-/** The views of a course with something in them (the rest aren't shown as tabs). */
+/** The views of a course with something in them (the rest aren't shown as tabs). Recordings
+ * too when they're there but can't be read (`locked_gallery`): the tab says what it takes. */
 export function viewsWithContent(overview: Overview | null): Set<ViewName> {
   const c = overview?.counts;
   const has: Record<ViewName, boolean> = {
     overview: true, modules: !!c?.modules, announcements: !!c?.announcements, ed: !!c?.ed, assignments: !!c?.assignments,
-    grades: !!c?.grades, files: c ? c.files > 0 : true, syllabus: !!c?.syllabus, pages: !!c?.pages, recordings: !!c?.recordings,
+    grades: !!c?.grades, files: c ? c.files > 0 : true, syllabus: !!c?.syllabus, pages: !!c?.pages,
+    recordings: !!c?.recordings || overview?.locked_gallery != null,
     tools: true, canvas: true,
   };
   return new Set((Object.keys(has) as ViewName[]).filter((v) => has[v]));
@@ -615,14 +617,19 @@ export function CourseDoc({ course, kind, id, onSeen }: {
 }
 
 /** A list on the left, the selected item on the right, like a mail client. */
-export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
+export function CourseReader({ course, of, selected, onSelect, onSeen, box, syncing, onBrowserSignIn }: {
   course: Course;
   of: DocKind | "ed"; // what it lists
   selected: string | null;
   onSelect: (id: string) => void;
   onSeen: () => void;
   box: SearchBox; // the list shows what matches, best first (by name, and the text inside)
+  syncing: boolean; // a sync is running (an empty list may not stay so)
+  onBrowserSignIn: () => void; // sign in on the sign-in page, in the token's place
 }) {
+  // Recordings the sign-in can't read (a token's): the gallery they're in.
+  const overview = useOverview(course.id);
+  const lockedGallery = of === "recording" ? overview?.locked_gallery ?? null : null;
   const items = useLoaded(`items:${course.id}:${of}`, () => (of === "ed" ? api.edItems(course.id) : api.items(course.id, of)).catch(() => []), { follow: true }).value ?? null;
   // Opened here: no dot, even if the list was fetched before opening it marked it seen.
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -700,6 +707,9 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
       </div>
     );
   }
+  if (lockedGallery !== null && list?.length === 0 && !searching) {
+    return <GalleryLocked course={course.id} tool={lockedGallery} onSignIn={onBrowserSignIn} />;
+  }
   return (
     <div className="flex min-h-0 flex-1">
       <ul ref={listEl} tabIndex={0} data-keys onKeyDown={onKeyDown}
@@ -708,7 +718,14 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
         style={{ width: listWidth }} className="focus-quiet shrink-0 overflow-y-auto border-r border-line p-2" aria-label={t("List")}>
         {searching && !narrowing.loading && <li><FilterNote n={list?.length ?? 0} box={box} narrowing={narrowing} /></li>}
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
-        {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{t("Nothing here")}</li>}
+        {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
+        {lockedGallery !== null && !!list?.length && (
+          // (Read before, with a sign-in on the sign-in page: still listed, but nothing new comes and none plays.)
+          <li className="mb-2 rounded-md bg-chip px-2.5 py-2 text-xs leading-relaxed text-muted">
+            {t("With an access token, new recordings aren't synced and videos can't be played.")}{" "}
+            <button onClick={onBrowserSignIn} className="text-accent hover:underline">{t("Open the sign-in page…")}</button>
+          </li>
+        )}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
           : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (
           <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
@@ -730,6 +747,26 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box }: {
             onLoaded={(it) => it.new && seen(it.id)}
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+/** In place of a course's recordings when the sign-in is a token: its menu has a Media Gallery,
+ * which only a sign-in on the sign-in page opens. Signing in that way (a sync then reads them),
+ * or the gallery itself, in the browser. */
+function GalleryLocked({ course, tool, onSignIn }: { course: number; tool: number; onSignIn: () => void }) {
+  const { launch, pending } = useLaunch(course);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 pb-10 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-chip text-muted"><Lock className="size-5" /></span>
+      <h2 className="text-base font-medium">{t("Recordings can't be read with an access token")}</h2>
+      <p className="max-w-md text-sm leading-relaxed text-muted">
+        {t("This course has a Media Gallery, where lecture recordings usually are. It only opens for someone signed in on your school's sign-in page: sign in that way, and the recordings and their transcripts are synced here.")}
+      </p>
+      <div className="mt-1 flex flex-wrap justify-center gap-2">
+        <Button primary onClick={onSignIn}>{t("Open the sign-in page…")}</Button>
+        <Button disabled={pending === "gallery"} onClick={() => launch("gallery", { tool_id: tool })}>{t("Open Media Gallery in your browser")}</Button>
       </div>
     </div>
   );

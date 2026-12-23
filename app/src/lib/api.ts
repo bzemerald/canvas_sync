@@ -174,6 +174,9 @@ export interface Overview {
     syllabus: boolean;
     grades: boolean;
   };
+  /** Its Media Gallery (the tool), when this sign-in can't open it (a token's): its recordings are
+   * there, unread. */
+  locked_gallery: number | null;
 }
 
 export interface Course {

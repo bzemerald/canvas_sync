@@ -122,8 +122,11 @@ def routes(b: Backend) -> APIRouter:
 
     @r.get("/courses/{course_id}/overview")
     def course_overview(course_id: int) -> dict[str, Any]:
+        assert b.account is not None
         with b.engine() as e:
-            return content.CourseContent.of(e, course_id).overview()
+            out = content.CourseContent.of(e, course_id).overview()
+            out["locked_gallery"] = kaltura.locked(e.state, course_id, b.account.auth())
+            return out
 
     @r.get("/courses/{course_id}/modules")
     def course_modules(course_id: int) -> list[dict[str, Any]]:

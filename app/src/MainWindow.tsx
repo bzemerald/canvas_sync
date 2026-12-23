@@ -59,7 +59,7 @@ import {
 import { ownFrame, useTrafficLights } from "./lib/window";
 import { startUpdateChecks } from "./lib/update";
 import { friendly } from "./lib/errors";
-import { SignInDialog, browserSignIn } from "./components/SignIn";
+import { SignInDialog, browserSignIn, cancelled } from "./components/SignIn";
 import { t, tn } from "./lib/i18n";
 import { reload, useLoaded, useReloads } from "./lib/useLoaded";
 
@@ -545,6 +545,18 @@ export function MainWindow() {
       return false;
     }
     return runSync(scope, label);
+  };
+  /** A sign-in on the sign-in page in the token's place (it opens courses' tools, which a token
+   * doesn't: their recordings), then a sync, which reads what that brings. */
+  const signInOnPage = async () => {
+    if (!account?.base_url) return;
+    try {
+      setAccount(await api.replaceCredentials({ cookies: await browserSignIn(account.base_url) }));
+      refresh();
+      void runSync({}, t("All courses"));
+    } catch (e) {
+      if (!cancelled(e)) fail(t("Couldn't sign in"))(e);
+    }
   };
   const openMenu = (items: MenuItem[], x: number, y: number) => setMenu({ x, y, items });
   const reveal = (path: string) => void api.openPath(path, { reveal: true });
@@ -1072,6 +1084,8 @@ export function MainWindow() {
           onSelect={(id) => replaceView({ ...cv, item: id, found: undefined })}
           onSeen={seenChanged}
           box={box}
+          syncing={!!sync?.running}
+          onBrowserSignIn={() => void signInOnPage()}
         />
       );
     }

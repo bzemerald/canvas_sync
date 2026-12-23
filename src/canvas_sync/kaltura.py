@@ -24,12 +24,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from . import __version__
-from .api import CanvasClient, CanvasError, signed_out
+from .api import Auth, CanvasClient, CanvasError, signed_out
 from .models import Document
 from .times import time_of
 
 if TYPE_CHECKING:
     from .engine import Engine
+    from .state import State
 
 SOURCE = "kaltura"  # in state.sources, and documents' `source`
 API = "https://www.kaltura.com/api_v3"
@@ -356,11 +357,18 @@ async def _course(e: Engine, client: CanvasClient, course: int, tool: int, trans
         await s.http.aclose()
 
 
-def tool_of(e: Engine, course: int) -> int | None:
+def tool_of(state: State, course: int) -> int | None:
     """The course's Media Gallery, if its menu has one."""
     from .content import tools
 
-    return next((t["id"] for t in tools(e.state, course) if (t["label"] or "").strip().casefold() == TOOL_LABEL), None)
+    return next((t["id"] for t in tools(state, course) if (t["label"] or "").strip().casefold() == TOOL_LABEL), None)
+
+
+def locked(state: State, course: int, auth: Auth | None) -> int | None:
+    """The course's Media Gallery, when this sign-in can't open it (a token's: only a browser's
+    opens tools): its recordings are there, unread, and the app says so. (Going by the menu: whether
+    the gallery is Kaltura's, and has anything, isn't known until it's opened.)"""
+    return tool_of(state, course) if auth is not None and auth.cookies is None else None
 
 
 async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None,
@@ -373,7 +381,7 @@ async def sync(e: Engine, client: CanvasClient, courses: list[int] | None = None
     slots = asyncio.Semaphore(3)
 
     async def one(course: int) -> str | None:
-        tool = tool_of(e, course)
+        tool = tool_of(e.state, course)
         if tool is None:
             if e.state.has_documents(course, SOURCE):
                 e.state.save_documents(course, [], SOURCE)
