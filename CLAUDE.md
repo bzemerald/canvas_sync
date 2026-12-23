@@ -313,6 +313,9 @@ Rules, learned the hard way:
   syncing is fine.
 - **Leave the user's own customizations alone.** An odd setting the user made isn't a test
   leftover.
+- **Give the screen back.** Before `front.sh`, note what's in front (`idle.sh` says: VS Code, the
+  terminal). When you're done in the app, bring that forward again: `osascript -e 'tell
+  application "System Events" to set frontmost of process "Code" to true'`.
 - **Check the screen before driving it.** After a while idle the Mac shows its screen saver, or
   locks: window captures come back black. `CGSSessionScreenIsLocked` (Quartz's
   `CGSessionCopyCurrentDictionary()`) tells which: locked, stop (keystrokes would go to the
