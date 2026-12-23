@@ -18,7 +18,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -710,6 +710,16 @@ class AppPrefs:
         if any(k in data for k in ("tab_order", "hidden_tabs", "overview_order", "overview_hidden")):
             cls.load(path).save(path)
 
+    @classmethod
+    def change(cls, path: Path | None = None, **changes: Any) -> AppPrefs:
+        """app.toml with these changed, the rest as it is. One change at a time: the app's
+        requests come in on threads of their own, several at once (a slider dragged along), and
+        each would write over what another had just changed."""
+        with _writing:
+            prefs = replace(cls.load(path), **changes)
+            prefs.save(path)
+            return prefs
+
     def save(self, path: Path | None = None) -> None:
         if self.language not in LANGUAGES:
             raise ConfigError(f"language must be one of {LANGUAGES}")
@@ -735,7 +745,8 @@ class AppPrefs:
                 doc.add(tomlkit.nl())
                 doc.add(tomlkit.comment(f"Every course's {place}, unless arranged for itself (as in config.toml)."))
                 doc[place] = _rows(getattr(self, place))
-        write_whole(path, tomlkit.dumps(doc))
+        with _writing:  # (two at once would share the file it's written beside)
+            write_whole(path, tomlkit.dumps(doc))
 
 
 @dataclass

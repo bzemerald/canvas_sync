@@ -745,3 +745,20 @@ def test_find_the_canvas_typed(root, tmp_path, keychain, monkeypatch):
         assert site("about.test") == {"url": "https://school.instructure.com", "linked": True}
         assert site("other.test")["detail"] == "not a Canvas site"
         assert site("down.test")["detail"] == "can't reach the site"
+
+
+def test_preferences_changed_many_at_once_are_all_kept(root, tmp_path):
+    """A slider dragged along its stops, a switch flipped meanwhile: requests on threads of their
+    own, each changing app.toml. None fails, and no change is lost to another's."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with client(Account(BASE, root), tmp_path) as api:
+        minutes = [0, 30, 60, 180, 360, 1440] * 5
+        with ThreadPoolExecutor(8) as pool:
+            slid = list(pool.map(lambda m: api.post("/api/prefs", json={"auto_sync": m}).status_code, minutes))
+            flipped = pool.submit(lambda: api.post("/api/prefs", json={"sync_on_launch": False}).status_code)
+            more = list(pool.map(lambda m: api.post("/api/prefs", json={"auto_sync": m}).status_code, minutes))
+        assert set(slid + more + [flipped.result()]) == {200}
+        now = api.get("/api/prefs").json()
+        assert now["sync_on_launch"] is False and now["auto_sync"] in minutes
+        assert not list((tmp_path).rglob("*.tmp"))  # (nothing left half written)

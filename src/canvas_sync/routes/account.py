@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from .. import access, assistants, ed
 from ..api import Auth, parse_json, signed_out
 from ..backend import Backend, canvas_command, mcp_args
-from ..config import Account, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses
+from ..config import Account, AppPrefs, ConfigError, Settings, save_withheld, set_course_select, set_ed_courses
 from ..courses import course_label
 from ..engine import Engine
 from ..local import MoveError, move_sync_folder, open_path
@@ -98,7 +98,7 @@ def routes(b: Backend) -> APIRouter:
     def set_prefs(req: PrefsRequest) -> dict[str, Any]:
         changes = {k: v for k, v in req.model_dump().items() if v is not None and k != "select"}
         try:
-            replace(b.prefs(), **changes).save(b.prefs_path)
+            AppPrefs.change(b.prefs_path, **changes)
             if req.select is not None:
                 if b.account is None:
                     raise HTTPException(409, "not set up")

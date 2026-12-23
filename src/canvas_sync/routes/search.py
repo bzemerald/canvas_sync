@@ -4,7 +4,7 @@ can go to by name (catalog.py), and search by meaning (meaning.py)."""
 from __future__ import annotations
 
 import asyncio
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from .. import finding, meaning
 from ..backend import Backend
 from ..catalog import abbreviations, catalog
+from ..config import AppPrefs
 from ..engine import Engine
 from ..meaning import Meaning
 
@@ -109,7 +110,7 @@ def routes(b: Backend) -> APIRouter:
     @r.post("/meaning")
     async def set_meaning(req: MeaningRequest) -> dict[str, Any]:
         """Turn searching by meaning on (getting it ready, if it isn't) or off."""
-        replace(b.prefs(), meaning=req.on).save(b.prefs_path)
+        AppPrefs.change(b.prefs_path, meaning=req.on)
         if not req.on:
             meaning.forget(b.home)
         elif b.meaning_job.phase not in ("downloading", "indexing"):
