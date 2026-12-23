@@ -412,12 +412,12 @@ export const zh: Record<string, string> = {
 
   // -- settings
   "Same as the system": "跟随系统",
-  "Never": "不自动同步",
-  "Every 30 minutes": "每 30 分钟",
-  "Every hour": "每小时",
-  "Every 3 hours": "每 3 小时",
-  "Every 6 hours": "每 6 小时",
-  "Every day": "每天",
+  "Never": "从不",
+  "30 min": "30 分钟",
+  "1 hour": "1 小时",
+  "3 hours": "3 小时",
+  "6 hours": "6 小时",
+  "1 day": "1 天",
   "Account": "账号",
   "Canvas user": "Canvas 用户",
   "Paste the token": "粘贴令牌",

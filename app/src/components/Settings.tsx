@@ -24,10 +24,10 @@ import { LanguagePicker } from "./LanguagePicker";
 import { updateSaying } from "./VersionLine";
 import { switchAccount } from "./Setup";
 import { SignInDialog, inputClass } from "./SignIn";
-import { Slider, Toggle } from "./Controls";
+import { Segmented, Toggle } from "./Controls";
 
 const AUTO_SYNC: [number, string][] = [
-  [0, t("Never")], [30, t("Every 30 minutes")], [60, t("Every hour")], [180, t("Every 3 hours")], [360, t("Every 6 hours")], [1440, t("Every day")],
+  [0, t("Never")], [30, t("30 min")], [60, t("1 hour")], [180, t("3 hours")], [360, t("6 hours")], [1440, t("1 day")],
 ];
 const BAR = 45; // the bar's height: a part gone to stops just under it
 
@@ -135,8 +135,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
           {prefs && (
             <>
               <Row label={t("Sync automatically")} hint={t("While the app is running or in background, it syncs from Canvas this often.")}>
-                <Slider label={t("Sync automatically")} value={prefs.auto_sync} stops={AUTO_SYNC}
-                  onChange={(m) => void update({ auto_sync: m })} />
+                <Segmented value={prefs.auto_sync} options={AUTO_SYNC} onChange={(m) => void update({ auto_sync: m })} />
               </Row>
               <Row label={t("Sync when the app opens")}>
                 <Toggle on={prefs.sync_on_launch} onChange={(v) => void update({ sync_on_launch: v })} />

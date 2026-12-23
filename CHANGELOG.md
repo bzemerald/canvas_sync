@@ -8,7 +8,7 @@ new version.
 
 - Settings is laid out anew: a bar at the top goes to each part, settings read left to right
   (what it's called, then its choices, all in sight), parts are divided by a line, and nothing
-  sits in boxes. How often to sync is a slider, the language a choice among three, and what AI
+  sits in boxes. How often to sync and the language are choices laid side by side, and what AI
   apps can read (each sort of thing, each course) is on the page, not in dialogs.
 - AI apps are linked by what you install in them yourself: Settings → AI assistants gives you an
   extension for Claude (it opens in Claude, which asks before installing) or a plugin for ChatGPT,
