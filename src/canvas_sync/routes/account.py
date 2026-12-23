@@ -71,7 +71,9 @@ class TokenRequest(BaseModel):
 
 
 class AccessRequest(BaseModel):
-    withheld: list[str]  # the views AI apps aren't shown (access.VIEWS)
+    """What AI apps aren't shown; what's left out stays."""
+    withheld: list[str] | None = None  # the views (access.VIEWS)
+    courses: list[int] | None = None  # the courses, all of each
 
 
 class EdLinkRequest(BaseModel):
@@ -320,12 +322,14 @@ def routes(b: Backend) -> APIRouter:
         return {"command": canvas_command(), "args": mcp_args()}
 
     def shared() -> dict[str, Any]:
-        return {"views": list(access.VIEWS), "withheld": access.withheld_views(Settings.load(b.config()).withheld)}
+        things = Settings.load(b.config()).withheld
+        return {"views": list(access.VIEWS), "withheld": access.withheld_views(things),
+                "courses": access.withheld_courses(things)}
 
     @r.get("/assistants/access")
     def assistant_access() -> dict[str, Any]:
         """What AI apps may read (access.py), every one of them alike: the views that can be
-        withheld, and those that are."""
+        withheld, those that are, and the courses that are."""
         try:
             return shared()
         except ConfigError as err:
@@ -335,7 +339,9 @@ def routes(b: Backend) -> APIRouter:
     def set_assistant_access(req: AccessRequest) -> dict[str, Any]:
         """Takes effect at an AI app's next question: `canvas mcp` reads it each time."""
         try:
-            save_withheld(b.config(), access.things_of(req.withheld))
+            now = shared()
+            save_withheld(b.config(), access.things_of(now["withheld"] if req.withheld is None else req.withheld,
+                                                       now["courses"] if req.courses is None else req.courses))
             return shared()
         except (ValueError, ConfigError) as err:
             raise HTTPException(400, str(err))

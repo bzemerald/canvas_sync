@@ -13,7 +13,7 @@ import { chooseLauncherKeys, keysLabel, keysOf, setKeys, useLauncherKeys } from 
 import { fileManager, isMac } from "../lib/keys";
 import { termRank } from "../lib/terms";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
-import { AssistantPermissions, AssistantRow, useAssistants } from "./Assistants";
+import { AssistantAccessRows, AssistantRow, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
 import { Button, Dialog } from "./Dialog";
@@ -527,7 +527,7 @@ function AssistantSection() {
       </div>
       {of.apps && installed.length === 0 && <p className="px-4 py-3 text-sm text-muted">{t("No supported AI app found on this computer.")}</p>}
       {installed.map((a) => <AssistantRow key={a.id} app={a} of={of} onOld={ask} className="px-4" />)}
-      <AssistantPermissions className="px-4" />
+      <AssistantAccessRows className="px-4" />
       {how && servers && (
         <details className="px-4 py-3">
           <summary className="cursor-default text-xs text-muted select-none hover:text-fg">{t("Add to another app by hand")}</summary>

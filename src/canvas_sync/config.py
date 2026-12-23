@@ -156,13 +156,14 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 # kinds = ["file", "announcement"]    # optional: file | page | assignment | announcement | syllabus | post
 # content = false                     # true: also match text inside files and pages, not just names
 
-# What AI apps (canvas mcp) aren't shown, as set in the app (Settings → AI assistants →
-# Permissions): each a view, of no course: that sort of thing in every course. Views: files,
-# announcements, assignments, pages, syllabus, modules, ed, recordings, grades.
+# What AI apps (canvas mcp) aren't shown, as set in the app (Settings → AI assistants): a view,
+# of no course (that sort of thing in every course: files, announcements, assignments, pages,
+# syllabus, modules, ed, recordings, grades), or a course, all of it.
 #
 # [assistant]
 # withheld = [
 #     {type = "view", view = "grades"},
+#     {type = "course", course = 12345},
 # ]
 """
 

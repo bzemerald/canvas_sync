@@ -51,7 +51,7 @@
 4. If your Mac asks whether Canvas Sync may use your keychain, click **Always Allow**. That's
    where it keeps the token.
 5. *(Optional)* EdStem: In Settings, connect to EdStem with a token made on Ed's *Settings → API Tokens* page.
-6. *(Optional)* AI assistants: the last step of setting up (or Settings → AI assistants, any time) gives you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
+6. *(Optional)* AI assistants: the last steps of setting up (or Settings → AI assistants, any time) give you a file to install in Claude Desktop (an extension) or ChatGPT Desktop (Work/Codex; a plugin), which lets it see your courses.
 
 The first sync downloads all your courses' files, which can take a few minutes. After that it syncs when the app opens and every hour (both can be changed in Settings).
 
@@ -107,9 +107,9 @@ Paths stay inside the sync folder, and `.canvas/` and the tokens are never hande
 
 What it hands over is yours to say: Settings → AI assistants → Permissions turns each sort of
 thing off or on (files, announcements, assignments, pages, the syllabus, modules, Ed, recordings,
-grades), for every AI app alike, from its next question (`[assistant] withheld` in config.toml).
-What's off is left out of every tool, and the assistant is told it isn't shared, not that there's
-none.
+grades), and Courses to share turns a whole course off or on; both for every AI app alike, from
+its next question (`[assistant] withheld` in config.toml). What's off is left out of every tool,
+and the assistant is told it isn't shared, not that there's none.
 
 An AI app gets it by what you install in that app, a file Canvas Sync makes: Settings → AI
 assistants in the app, or `canvas addon`.

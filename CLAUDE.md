@@ -72,7 +72,7 @@ without the Canvas website or Finder.
     `MCPServer`). Read-only: nothing marked seen or recorded, no Canvas or Ed calls.
     `access.py`: what AI apps may read, for every tool alike (`Scope`): the student withholds
     things in Settings (config.toml's `[assistant] withheld`, things; for now views of no course:
-    that sort of thing in every course), from every AI app alike. A new tool asks its `Scope`,
+    that sort of thing in every course; and courses, all of each), from every AI app alike. A new tool asks its `Scope`,
     and its result says what was left out (`note`).
     `assistants.py`: what's installed in AI apps to use it, a package of each app's own kind that
     the app hands over (Settings; `canvas addon`) and the user installs there: Claude's extension
@@ -105,9 +105,9 @@ without the Canvas website or Finder.
     what it went over too fast to have been on, lit as if it had been (`data-hover`).
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
-    the courses; last, the first time, linking an AI app or skipping it).
-    `Assistants.tsx`: the AI apps found here and handing each its package, for that step and Settings;
-    and what they may read (`AssistantPermissions`: a switch for each view that can be withheld).
+    the courses; last, the first time, linking an AI app or skipping it, and what a linked one may read).
+    `Assistants.tsx`: the AI apps found here and handing each its package, for those steps and Settings;
+    and what they may read (`useAccess`: a switch for each view that can be withheld, and for each course).
   - `src/components/FileBrowser.tsx`, `HitBrowser.tsx` (search results); what they share as a
     file manager (selecting, Quick Look, keys, dragging, the menu) is `Browser.ts` (`useBrowser`).
   - `src/Launcher.tsx`: the search window (⌘⇧Space).

@@ -15,8 +15,9 @@ new version.
 - Settings → AI assistants → Permissions chooses what AI apps can read: a switch each for files,
   announcements, assignments, pages, the syllabus, modules, Ed, recordings and grades, the same for
   every AI app, from its next question.
-- Setting up for the first time ends by offering to link the AI apps found on this computer; it
-  can be skipped, and done later in Settings.
+- Courses to share, below it, keeps a whole course from AI apps.
+- Setting up for the first time ends by offering to link the AI apps found on this computer (it
+  can be skipped, and done later in Settings), and then asks what they can read.
 - `canvas addon claude` and `canvas addon chatgpt` write those files from the command line.
 - The sidebar can be put away, with the button beside the window's controls: the page takes its
   room, and the toolbar the whole top of the window.

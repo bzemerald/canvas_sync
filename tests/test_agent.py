@@ -390,3 +390,35 @@ view = "grades"
         assert kept == [{"type": "view", "view": "files"}, {"type": "view", "view": "announcements", "parts": ["author"]}]
         assert api.put("/api/assistants/access", json={"withheld": []}).json()["withheld"] == []
         assert tomlkit.parse(config.read_text()).unwrap()["assistant"]["withheld"] == kept[1:]
+
+
+def test_a_course_that_isnt_shared(root, course):
+    synced(root, course)
+    assert [c["code"] for c in ok(root, "list_courses")["courses"]] == ["MATH 221"]
+    assert ok(root, "search", query="hw 6")["results"] and ok(root, "upcoming")["assignments"]
+    save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
+
+    # It's in no list, and nothing of it is found: only that some courses aren't shared is said.
+    listed = ok(root, "list_courses", include_hidden=True)
+    assert listed["courses"] == [] and "some courses" in listed["withheld"] and "MATH" not in listed["withheld"]
+    for name, args in (("search", {"query": "hw 6"}), ("upcoming", {}), ("whats_new", {}), ("local_changes", {})):
+        got = ok(root, name, **args)
+        assert not (got.get("results") or got.get("assignments") or got.get("new") or got.get("files")), name
+        assert name == "local_changes" or "some courses" in got["withheld"], name  # (nothing changed: nothing left out)
+    top = ok(root, "list_files", folder="Fall 2026")
+    assert top["entries"] == [] and "some courses" in top["withheld"]  # (its folder isn't listed)
+    # Asked for by name, or by a path in it: refused, saying it isn't shared.
+    for name, args in (("course_overview", {"course": "221"}), ("grades", {"course": "1"}), ("modules", {"course": "1"}),
+                       ("list_items", {"course": "1", "kind": "assignment"}), ("search", {"query": "hw", "course": "1"}),
+                       ("read", {"course": "1", "kind": "assignment", "id": "10"}), ("list_files", {"course": "1"}),
+                       ("list_files", {"folder": f"{COURSE}/Files"}), ("read", {"path": f"{COURSE}/Files/hw6.pdf"})):
+        failed, said = call(root, name, **args)
+        assert failed and "doesn't share this course" in said and "Courses to share" in said, (name, args)
+
+    # The app keeps courses and views apart: changing one leaves the other.
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        assert api.get("/api/assistants/access").json() | {"views": 0} == {"views": 0, "withheld": [], "courses": [1]}
+        assert api.put("/api/assistants/access", json={"withheld": ["grades"]}).json()["courses"] == [1]
+        got = api.put("/api/assistants/access", json={"courses": []}).json()
+        assert got["courses"] == [] and got["withheld"] == ["grades"]
+    assert ok(root, "list_courses")["courses"] and call(root, "grades", course="1")[0]  # (shared again, but for its grades)

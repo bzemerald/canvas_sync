@@ -600,13 +600,16 @@ export interface AssistantPreview {
 }
 export const assistants = () => api<Assistant[]>("/assistants");
 /** What AI apps may read (src/canvas_sync/access.py), every one of them alike: the views that can
- * be withheld, in the order to list them, and those that are. */
+ * be withheld, in the order to list them, and those that are; the courses that are, all of each. */
 export interface AssistantAccess {
   views: ViewName[];
   withheld: ViewName[];
+  courses: number[];
 }
 export const assistantAccess = () => api<AssistantAccess>("/assistants/access");
-export const setAssistantAccess = (withheld: ViewName[]) => put<AssistantAccess>("/assistants/access", { withheld });
+/** (What's left out stays as it is.) */
+export const setAssistantAccess = (changes: { withheld?: ViewName[]; courses?: number[] }) =>
+  put<AssistantAccess>("/assistants/access", changes);
 /** Puts the app's package in Downloads. `opened`: in the app, which asks; else it's shown there. */
 export const assistantPackage = (id: string) =>
   api<{ path: string; opened: boolean }>(`/assistants/${id}/package`, { method: "POST" });

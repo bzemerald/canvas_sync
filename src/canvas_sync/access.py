@@ -1,10 +1,11 @@
 """What AI apps may read of the courses (`canvas mcp`): one place says, so every tool says the same.
 
-The student withholds things in the app (Settings → AI assistants → Permissions), from every
-AI app alike: config.toml's [assistant] `withheld`, each a thing as in things.py. For now what
-can be withheld is one of a course's views, of no course in particular: that sort of thing in
-every course (grades, what's on Ed...). A thing in several views (an announcement on Ed) is
-withheld with any of them.
+The student withholds things in the app (Settings → AI assistants), from every AI app alike:
+config.toml's [assistant] `withheld`, each a thing as in things.py. For now what can be withheld
+is one of a course's views, of no course in particular: that sort of thing in every course
+(grades, what's on Ed...); and a course, all of it (what's in its folder too). A thing in several
+views (an announcement on Ed) is withheld with any of them. What's shared of a course is what
+the views leave.
 
 What a result left out for that is named in it (`withheld`), and a call for only that is refused,
 saying so: the assistant can tell the student it isn't shared, not that there's none.
@@ -16,19 +17,21 @@ from collections.abc import Iterable
 from typing import Any
 
 from .documents import on_ed
-from .things import Thing, view
+from .paths import under
+from .things import Thing, course_thing, view
 
 # What can be withheld, in the order Settings lists it.
 VIEWS = ("files", "announcements", "assignments", "pages", "syllabus", "modules", "ed", "recordings", "grades")
 KIND_VIEW = {"file": "files", "announcement": "announcements", "assignment": "assignments", "page": "pages",
              "syllabus": "syllabus", "post": "ed", "recording": "recordings"}
-_NAMES = {"ed": "Ed", "syllabus": "the syllabus", "recordings": "lecture recordings"}  # (the rest: as the view)
-WHERE = "Canvas Sync's Settings → AI assistants → Permissions"
+COURSES = "courses"  # what a result left out, when it's whole courses (never which)
+_NAMES = {COURSES: "some courses", "ed": "Ed", "syllabus": "the syllabus", "recordings": "lecture recordings"}  # (the rest: as the view)
+WHERE = "Canvas Sync's Settings → AI assistants"
 
 
-def names(views: Iterable[str]) -> list[str]:
-    """Views as an assistant is told of them, in Settings' order."""
-    return [_NAMES.get(v, v) for v in VIEWS if v in set(views)]
+def names(kept: Iterable[str]) -> list[str]:
+    """What's withheld as an assistant is told of it: courses, then views in Settings' order."""
+    return [_NAMES.get(v, v) for v in (COURSES, *VIEWS) if v in set(kept)]
 
 
 def views_of(kind: str, doc_id: str | None = None) -> tuple[str, ...]:
@@ -43,12 +46,17 @@ def withheld_views(things: Iterable[Thing]) -> list[str]:
     return [v for v in VIEWS if v in off]
 
 
-def things_of(views: Iterable[str]) -> list[Thing]:
-    """Views as config.toml has them withheld; ValueError naming one that can't be."""
+def withheld_courses(things: Iterable[Thing]) -> list[int]:
+    """The courses among what's withheld."""
+    return sorted({t.course for t in things if t.type == "course" and t.course is not None})
+
+
+def things_of(views: Iterable[str], courses: Iterable[int] = ()) -> list[Thing]:
+    """Views and courses as config.toml has them withheld; ValueError naming a view that can't be."""
     wanted = list(dict.fromkeys(views))
     if bad := [v for v in wanted if v not in VIEWS]:
         raise ValueError(f"can't be withheld: {', '.join(map(str, bad))} (what can: {', '.join(VIEWS)})")
-    return [view(None, v) for v in VIEWS if v in wanted]
+    return [view(None, v) for v in VIEWS if v in wanted] + [course_thing(c) for c in sorted(set(courses))]
 
 
 class Refused(Exception):
@@ -58,9 +66,33 @@ class Refused(Exception):
 class Scope:
     """What one call may give. What it had to leave out is kept (`note` puts it in the result)."""
 
-    def __init__(self, withheld: Iterable[Thing]):
+    def __init__(self, withheld: Iterable[Thing], dirs: dict[int, str] | None = None):
+        """`dirs`: each course's folder in the sync folder (a withheld course's is withheld)."""
+        withheld = list(withheld)
         self.withheld = frozenset(withheld_views(withheld))
+        self.courses = frozenset(withheld_courses(withheld))
+        self.dirs = [d for c, d in (dirs or {}).items() if c in self.courses]
         self.kept: set[str] = set()
+
+    def course(self, course_id: int | None) -> bool:
+        """Whether a course is shared; one that isn't counts as left out."""
+        if course_id in self.courses:
+            self.kept.add(COURSES)
+            return False
+        return True
+
+    def path(self, path: str) -> bool:
+        """Whether a path in the sync folder isn't in a course that's not shared."""
+        if any(under(path, d) for d in self.dirs):
+            self.kept.add(COURSES)
+            return False
+        return True
+
+    def need_course(self, course_id: int | None = None, path: str | None = None) -> None:
+        """For a call about one course (or a path, maybe in one): refused if it isn't shared."""
+        if course_id in self.courses or (path is not None and any(under(path, d) for d in self.dirs)):
+            raise Refused(f"The student doesn't share this course with AI apps ({WHERE} → Courses to share "
+                          "changes that). Tell them so: don't say there's nothing in it.")
 
     def allows(self, *views: str) -> bool:
         """Whether all of these views are shared; those that aren't count as left out."""
@@ -76,7 +108,7 @@ class Scope:
         """For a call that's only about these views: refused if one isn't shared."""
         if off := self.withheld.intersection(views):
             what = " or ".join(names(off))
-            raise Refused(f"The student doesn't share {what} with AI apps ({WHERE} changes that). "
+            raise Refused(f"The student doesn't share {what} with AI apps ({WHERE} → Permissions changes that). "
                           "Tell them so: don't say there is none.")
 
     def note(self, out: dict[str, Any]) -> dict[str, Any]:

@@ -150,8 +150,16 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         """A Canvas link (relative to the site) or another one (Ed's), whole."""
         return whole_url(url, account.base_url)
 
-    def course_of(e: Engine, wanted: str) -> Course:
+    def sharing(e: Engine) -> Scope:
+        """What this call may give, as the student has it set now."""
+        return Scope(e.settings.withheld, {c.id: e.layout.course_dir(c).as_posix() for c in e.state.courses()})
+
+    def course_of(e: Engine, wanted: str, may: Scope) -> Course:
+        """The course called `wanted`, of those shared with AI apps (one that isn't: refused)."""
         found = pick_courses(e.state.courses(), wanted, e.settings)
+        if found and all(c.id in may.courses for c in found):
+            may.need_course(found[0].id)
+        found = [c for c in found if c.id not in may.courses]
         if len(found) > 1:  # one that's called just that, if there's one
             w = wanted.strip().lower()
             found = [c for c in found if w in (str(c.id), c.code.lower(), course_label(c, e.settings).lower())] or found
@@ -162,11 +170,13 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 f"{course_label(c, e.settings)} (id {c.id})" for c in found) + ". Say which, by its id.")
         return found[0]
 
-    def shown(e: Engine, course: str | None) -> list[Course]:
-        """The courses a tool looks at: the one asked for, or else every one synced and not hidden."""
+    def shown(e: Engine, course: str | None, may: Scope) -> list[Course]:
+        """The courses a tool looks at: the one asked for, or else every one synced, not hidden,
+        and shared with AI apps."""
         if course:
-            return [course_of(e, course)]
-        return [c for c in e.state.courses() if c.id not in e.settings.hidden and c.id not in e.settings.exclude]
+            return [course_of(e, course, may)]
+        return [c for c in e.state.courses()
+                if c.id not in e.settings.hidden and c.id not in e.settings.exclude and may.course(c.id)]
 
     def brief(e: Engine, c: Course, s: dict[str, Any], may: Scope) -> dict[str, Any]:
         """One of a course's items (content.py's summary of it), for an assistant. (How it was
@@ -247,13 +257,14 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         with engine() as e:
             synced = e.state.synced_at()
             out = []
+            may = sharing(e)
             for c in content.courses(e):
-                if (c["hidden"] or c["excluded"]) and not include_hidden:
+                if not may.course(c["id"]) or ((c["hidden"] or c["excluded"]) and not include_hidden):
                     continue
                 out.append({"id": c["id"], "code": c["label"], "name": c["name"], "term": c["term_label"],
                             "new": c["new"], "synced_at": synced.get(c["id"]), "folder": c["dir"],
                             **({"hidden": True} if c["hidden"] else {}), **({"not_syncing": True} if c["excluded"] else {})})
-            return {"sync_root": str(e.root), "courses": out}
+            return may.note({"sync_root": str(e.root), "courses": out})
 
     @tool
     def search(query: str, course: str | None = None, kinds: list[str] | None = None, since: str | None = None,
@@ -274,21 +285,22 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         if bad := set(kinds or []) - set(KINDS):
             raise ToolError(f"kinds must be among {', '.join(KINDS)} (not {', '.join(sorted(bad))})")
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             if source == "ed":
                 may.need("ed")
-            ids = [course_of(e, course).id] if course else None
+            ids = [course_of(e, course, may).id] if course else None
             shared = [k for k in kinds or KINDS if may.shows(k)]
             if not shared:
                 return may.note({"results": []})
             limit = max(1, min(limit, LIST_MAX))
-            # A kind not shared isn't searched. What's on Ed among the kinds that are (an
-            # announcement there) is taken out of what was found: more is asked for until there's enough.
+            # A kind not shared isn't searched. What else isn't (a course's; what's on Ed among the
+            # kinds that are, an announcement there) is taken out of what was found: more is asked
+            # for until there's enough.
             asked = limit
             while True:
                 hits, corrected = finding.find(e, query, asked, ids, shared if kinds or len(shared) < len(KINDS) else None,
                                                since, until, source, literal=bool(course), prefs_path=prefs_path)
-                results = [h for h in hits if may.shows(h.kind, h.doc_id)]
+                results = [h for h in hits if may.course(h.course_id) and may.shows(h.kind, h.doc_id)]
                 if len(results) >= limit or len(hits) < asked or asked >= LIST_MAX * 8:
                     break
                 asked *= 2
@@ -306,12 +318,15 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         `reply_count`."""
         if path:
             with engine() as e:
-                Scope(e.settings.withheld).need("files")
+                may = sharing(e)
+                may.need("files")
                 path = relative(e, path)
                 try:
                     target = inside(e.root, path)
                 except ValueError as err:
                     raise ToolError(str(err))
+                rec = e.state.by_path(path)
+                may.need_course(rec.course_id if rec else None, path)
                 if target.is_dir():
                     raise ToolError("That's a folder: list_files shows what's in it.")
                 if not target.is_file():
@@ -326,9 +341,9 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         if kind not in content.KINDS:
             raise ToolError(f"kind must be one of {', '.join(content.KINDS)} (a file: by its path)")
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             may.need(KIND_VIEW[kind])
-            c = course_of(e, course)
+            c = course_of(e, course, may)
             doc_id = id or (str(c.id) if kind == "syllabus" else None)
             if doc_id is None:
                 raise ToolError("Which one? Give its id (search or list_items has it).")
@@ -360,9 +375,9 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         if kind not in content.KINDS:
             raise ToolError(f"kind must be one of {', '.join(content.KINDS)} (files: list_files)")
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             may.need(KIND_VIEW[kind])
-            c = course_of(e, course)
+            c = course_of(e, course, may)
             items = [s for s in content.CourseContent.of(e, c.id).items(kind) if may.shows(kind, s["id"])]
             offset = max(0, offset)
             return may.note({"total": len(items), "offset": offset,
@@ -374,8 +389,8 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         what's on Ed (pinned, announcements, staff's posts), new files, this week's modules, the grade so far,
         how many of each thing it has and how many are new."""
         with engine() as e:
-            may = Scope(e.settings.withheld)
-            c = course_of(e, course)
+            may = sharing(e)
+            c = course_of(e, course, may)
             o = content.CourseContent.of(e, c.id).overview()
             briefs = lambda items: [brief(e, c, s, may) for s in items if may.shows(s["kind"], s["id"])]  # noqa: E731
             out: dict[str, Any] = {"course": course_label(c, e.settings), "name": c.name}
@@ -409,9 +424,9 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         document (read it by course, kind and id), a web link, or a tool. `current`: this week's
         (the newest upload, and the next deadline)."""
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             may.need("modules")
-            c = course_of(e, course)
+            c = course_of(e, course, may)
             out = []
             for m in content.CourseContent.of(e, c.id).modules():
                 items = []
@@ -449,10 +464,10 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         now = datetime.now(timezone.utc)
         end = now + timedelta(days=max(0, days))
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             may.need("assignments")
             due = []
-            for c in shown(e, course):
+            for c in shown(e, course, may):
                 for a in content.CourseContent.of(e, c.id).items("assignment", now):
                     if (when := _when(a["due_at"])) and now - timedelta(hours=12) <= when <= end:
                         due.append((when, brief(e, c, a, may)))
@@ -474,9 +489,9 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
             if (start := _when(since)) is None:
                 raise ToolError("since must be an ISO date or time, e.g. 2026-10-20")
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             out = []
-            for c in shown(e, course):
+            for c in shown(e, course, may):
                 cc = content.CourseContent.of(e, c.id)
                 rows = e.state.arrived(c.id, start.astimezone(timezone.utc).isoformat() if start else "")
                 arrived = {(r["kind"], r["id"]): {"arrived_at": r["arrived_at"], "opened": r["seen_at"] is not None,
@@ -506,9 +521,9 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         """A course's grade so far (as Canvas computes it; None when it isn't shown to students)
         and each graded assignment's score, latest due first."""
         with engine() as e:
-            may = Scope(e.settings.withheld)
+            may = sharing(e)
             may.need("grades")
-            c = course_of(e, course)
+            c = course_of(e, course, may)
             g = content.CourseContent.of(e, c.id).grades()
             out = {"course": course_label(c, e.settings), "total": g["total"]}
             if may.allows("assignments"):
@@ -523,8 +538,10 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         edited, moved or deleted their copy: not news from Canvas), and whether they're new;
         folders, how big what's below them is. Read a file with read(path=...)."""
         with engine() as e:
-            Scope(e.settings.withheld).need("files")
-            rel = relative(e, folder) if folder else (e.layout.course_dir(course_of(e, course)).as_posix() if course else "")
+            may = sharing(e)
+            may.need("files")
+            rel = relative(e, folder) if folder else (e.layout.course_dir(course_of(e, course, may)).as_posix() if course else "")
+            may.need_course(path=rel)
             try:
                 inside(e.root, rel)
                 entries = e.list_dir(rel)
@@ -532,6 +549,8 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 raise ToolError(str(err))
             out = []
             for x in entries:
+                if not may.path(x.path):
+                    continue
                 y: dict[str, Any] = {"name": x.name, "type": "folder" if x.type == "dir" else "file", "path": x.path}
                 if x.type != "dir":
                     y["thing"] = Thing("file", path=x.path).to_dict()
@@ -549,7 +568,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 if "remote_deleted" in x.states:
                     y["remote_deleted"] = True  # (taken off Canvas; the copy here stays)
                 out.append(y)
-            return {"folder": rel, "entries": out}
+            return may.note({"folder": rel, "entries": out})
 
     @tool
     def local_changes(course: str | None = None, limit: int = LIST_MAX) -> dict[str, Any]:
@@ -557,12 +576,13 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         moved, missing (deleted here), untracked (kept as their own, no longer synced),
         remote_deleted (gone from Canvas, still here). (Files they chose not to sync aren't listed.)"""
         with engine() as e:
-            Scope(e.settings.withheld).need("files")
-            only = course_of(e, course).id if course else None
+            may = sharing(e)
+            may.need("files")
+            only = course_of(e, course, may).id if course else None
             codes = {c.id: course_label(c, e.settings) for c in e.state.courses()}
             changed = [{"path": s.path, "course": codes.get(s.course_id), "states": s.states} for s in e.status()
-                       if s.states != ["ignored"] and (only is None or s.course_id == only)]
-            return {"total": len(changed), "files": changed[:max(1, limit)]}
+                       if s.states != ["ignored"] and (only is None or s.course_id == only) and may.course(s.course_id)]
+            return may.note({"total": len(changed), "files": changed[:max(1, limit)]})
 
     return mcp
 
