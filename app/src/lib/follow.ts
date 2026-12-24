@@ -30,11 +30,13 @@ export function learn(lead: number, behind: number, rate: number): number {
 }
 
 export const STUCK = 2; // seconds seeking with what it needs there (ready to play): it won't end
+const STUCK_STREAMED = 8; // the same, streamed: that says it's ready while the network brings what's there
 const LOST = 20; // seconds seeking, whatever it says of itself
 
 /** Whether the second's seek won't end (the web view can lose one, made as the window goes out
  * of sight: it says it's seeking for good, and seeking again does nothing). `seeking`: seconds
- * since it began; `ready`: its readyState (a seek waiting for the network isn't ready). */
-export function stuck(seeking: number, ready: number): boolean {
-  return seeking >= LOST || (seeking >= STUCK && ready >= 3);
+ * since it began; `ready`: its readyState (a seek waiting for the network isn't ready, but for a
+ * stream's: `streamed`). */
+export function stuck(seeking: number, ready: number, streamed = false): boolean {
+  return seeking >= LOST || (seeking >= (streamed ? STUCK_STREAMED : STUCK) && ready >= 3);
 }

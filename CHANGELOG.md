@@ -14,6 +14,9 @@ new version.
 - Recordings start playing sooner: a course's Kaltura stays signed in to between recordings (each used
   to sign in again), the pointer resting on a recording in the list gets it ready, one opened lately
   opens at once, and its video no longer waits for its captions or its second video.
+- Recordings are streamed: both videos start within a few seconds, going anywhere in them takes a
+  second or two, and their quality follows the network (Automatic, in the quality menu) or is the one
+  you choose. What can't be streamed plays as before.
 - Settings opens whole: its parts no longer come in one by one, moving the rest.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
 - Settings' parts are Account, Sync, Search, Gradescope, Ed Discussion, AI assistants, Appearance,

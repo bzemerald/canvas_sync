@@ -50,3 +50,10 @@ describe("stuck", () => {
     expect(stuck(20, 1)).toBe(true);
   });
 });
+
+it("a stream's seek is given longer: it says it's ready while it waits for the network", () => {
+  expect(stuck(3, 4)).toBe(true);
+  expect(stuck(3, 4, true)).toBe(false);
+  expect(stuck(8, 4, true)).toBe(true);
+  expect(stuck(20, 1, true)).toBe(true);
+});

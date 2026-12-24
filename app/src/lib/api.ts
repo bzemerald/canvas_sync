@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Mode } from "./appearance";
 import type { LangPref } from "./i18n";
 import { slots } from "./slots";
+import type { Rendition } from "./stream";
 import type { Placed, Shown, ViewName } from "./things";
 
 export type Kind = "file" | "page" | "assignment" | "announcement" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
@@ -431,7 +432,8 @@ export const item = (course: number, kind: DocKind, id: string, signal?: AbortSi
  * `videos`: its video, then its second's, if it has one (the screen beside the camera); `previews`:
  * for the seek bar. */
 export type RecordingMedia = {
-  videos: { height: number; url: string; size: number }[][]; // each in the qualities it comes in, the smallest first (size: bytes; 0: not said)
+  videos: Rendition[][]; // each in the qualities it comes in, the smallest first (size: bytes; 0: not said)
+  auto: (string | null)[]; // for each of `videos`: where it's streamed in all of them (null: it isn't)
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there

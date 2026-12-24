@@ -10,9 +10,13 @@ import { createPortal } from "react-dom";
 import { clock } from "../lib/dates";
 import { FIRST, SETTLE, STUCK, follow, learn, stuck } from "../lib/follow";
 import { t } from "../lib/i18n";
+import { isMac } from "../lib/keys";
 import { usePref } from "../lib/prefs";
+import { AUTO, STARTS, attach, rendition, sourceOf, type Rendition, type Source, uncaptioned } from "../lib/stream";
 
 export type PlayerHandle = { playFrom(seconds: number): void; time(): number };
+
+const byHls = !isMac; // whether hls.js plays the streams here (the Mac's web view does it itself)
 
 type Layout = "side" | "inset" | "one"; // two videos: side by side, one in a corner of the other, only one
 const LAYOUTS: Layout[] = ["side", "inset", "one"];
@@ -69,13 +73,27 @@ export function Spinning({ large = false }: { large?: boolean }) {
   );
 }
 
-export type Rendition = { height: number; url: string; size: number };
-/** Of the qualities a video comes in (the smallest first), the one for the quality chosen: the
- * sharpest no taller, or the smallest there is. */
-export const rendition = (of: Rendition[], quality: number) => of.filter((r) => r.height <= quality).at(-1) ?? of[0];
+/** A video's stream, played where the web view can't by itself, and given up when it won't start
+ * (`giveUp`). (Its own captions are kept off, whatever it plays.) */
+function useStreamed(video: RefObject<HTMLVideoElement | null>, source: Source | undefined, giveUp: (source: Source) => void) {
+  const streamed = source?.streamed ? source.url : null, url = source?.url;
+  const over = useRef(giveUp);
+  over.current = giveUp;
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !url) return;
+    const captions = uncaptioned(v);
+    if (!streamed) return captions;
+    const fail = () => over.current({ url: streamed, streamed: true });
+    const stop = byHls ? attach(v, streamed, fail) : undefined;
+    const late = window.setTimeout(() => v.readyState < 1 && fail(), STARTS);
+    return () => (captions(), clearTimeout(late), stop?.());
+  }, [video, streamed, url]);
+}
 
-export function Player({ videos, captions, captioned, previews, slices, posters, handle, onTime, onReady, onError, onShown }: {
+export function Player({ videos, auto, captions, captioned, previews, slices, posters, handle, onTime, onReady, onError, onShown }: {
   videos: Rendition[][]; // the video, then its second (if it has one), each in the qualities it comes in
+  auto: (string | null)[]; // for each of `videos`: where it's streamed in all its qualities (null: it isn't)
   captions: CaptionLine[];
   captioned: boolean; // whether it has any (they may come after the video)
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
@@ -89,8 +107,10 @@ export function Player({ videos, captions, captioned, previews, slices, posters,
 }) {
   const main = useRef<HTMLVideoElement>(null);
   const second = useRef<HTMLVideoElement>(null);
-  const [quality, setQuality] = usePref("recording.quality", 720); // the height chosen, for both videos
-  const urls = useMemo(() => videos.map((v) => rendition(v, quality)?.url).filter((u) => u !== undefined), [videos, quality]);
+  const [quality, setQuality] = usePref("recording.quality", AUTO); // the height chosen, for both videos
+  const [failed, setFailed] = useState<string[]>([]); // the streams that wouldn't play: their MP4s do
+  const sources = useMemo(() => videos.map((v, i) => sourceOf(v, auto[i], quality, failed)).filter((s) => s !== undefined), [videos, auto, quality, failed]);
+  const urls = useMemo(() => sources.map((s) => s.url), [sources]);
   const [lost, setLost] = useState<string | null>(null); // the second's address, if it wouldn't play
   const two = urls.length > 1 && lost !== urls[1];
   const [begun, setBegun] = useState(false); // the first has enough to play: what else there is to load no longer holds it up
@@ -163,7 +183,7 @@ export function Player({ videos, captions, captioned, previews, slices, posters,
     const m = main.current, s = second.current;
     if (!m || !s || !two || document.hidden || s.readyState < 1) return;
     // (A seek that won't end: loaded again, it's put where the first is as anything just loaded is.)
-    if (s.seeking) return void (stuck((performance.now() - sought.current) / 1000, s.readyState) && s.load());
+    if (s.seeking) return void (stuck((performance.now() - sought.current) / 1000, s.readyState, sources[1]?.streamed) && s.load());
     const now = m.currentTime; // (read once: while it plays, no two readings are the same)
     const at = Math.min(now, (s.duration || Infinity) - 0.25); // (it may be a moment shorter)
     const going = !m.paused && !m.ended && m.readyState >= 3 && at === now;
@@ -250,10 +270,26 @@ export function Player({ videos, captions, captioned, previews, slices, posters,
   const sharpen = (height: number) => {
     const m = main.current;
     // (Only when it is another address: the quality kept may be one this video doesn't come in.)
-    const address = (h: number) => rendition(videos[0] ?? [], h)?.url;
+    const address = (h: number) => sourceOf(videos[0] ?? [], auto[0], h, failed)?.url;
     if (m && address(height) !== address(quality)) carried.current = { at: m.currentTime, playing: !m.paused && !m.ended };
     setQuality(height);
   };
+  // A stream that won't play, or stopped: the MP4, from where it was.
+  const instead = (i: number, source: Source) => {
+    const m = main.current;
+    if (i === 0 && m) carried.current ??= { at: m.currentTime, playing: !m.paused && !m.ended };
+    setFailed((was) => (was.includes(source.url) ? was : [...was, source.url]));
+  };
+  const insteadRef = useRef(instead);
+  insteadRef.current = instead;
+  const wrong = (i: number) => {
+    const source = sources[i];
+    if (source?.streamed) instead(i, source);
+    else if (i === 0) onError();
+    else if (source) setLost(source.url);
+  };
+  useStreamed(main, sources[0], (s) => insteadRef.current(0, s));
+  useStreamed(second, two ? sources[1] : undefined, (s) => insteadRef.current(1, s));
   const carry = () => {
     const was = carried.current, m = main.current;
     carried.current = null;
@@ -592,6 +628,7 @@ export function Player({ videos, captions, captioned, previews, slices, posters,
   // Where a video's picture is in its place (which it needn't fill): its corners are the buttons'.
   const picture = (i: number): CSSProperties => ({ width: `min(100cqw, 100cqh * ${ratios[i]})`, aspectRatio: ratios[i] });
   const said = cc ? saidAt(captions, time) : null;
+  const automatic = quality === AUTO && !!auto[0];
 
   const button = "rounded p-1.5 text-white/90 hover:bg-white/15 hover:text-white";
   const shape = two && layout === "side" ? "aspect-[32/9]" : "aspect-video"; // (its place on the page, kept while full screen)
@@ -608,15 +645,15 @@ export function Player({ videos, captions, captioned, previews, slices, posters,
           onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
           title={isSmall(i) ? `${t("Click to swap, drag to move")} (X)` : undefined}>
           {i === 0 ? (
-            <video ref={main} src={url} poster={posters[0] ?? undefined} preload="auto" playsInline className="size-full object-contain"
-              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), carry(), told(), onReady())} onError={onError}
+            <video ref={main} src={sources[0]!.streamed && byHls ? undefined : url} poster={posters[0] ?? undefined} preload="auto" playsInline className="size-full object-contain"
+              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), carry(), told(), onReady())} onError={() => wrong(0)}
               onLoadedData={told} onCanPlay={() => (setBegun(true), told())} onStalled={told}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
-            <video ref={second} src={begun ? url : undefined} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
+            <video ref={second} src={sources[1]!.streamed ? (byHls ? undefined : url) : begun ? url : undefined} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeking={seeks} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves} onCanPlay={keep}
-              onError={() => setLost(url)} />
+              onError={() => wrong(1)} />
           )}
           {two && (isSmall(i) || layout === "side") && (
             // (Over the picture itself, not the black beside it: that's where pointing shows these.)
@@ -710,17 +747,23 @@ export function Player({ videos, captions, captioned, previews, slices, posters,
           {(videos[0]?.length ?? 0) > 1 && (
             <div data-menu className="relative">
               <button onClick={() => setMenu(menu === "quality" ? null : "quality")} aria-haspopup="menu" aria-expanded={menu === "quality"}
-                title={t("Quality")} className={`${button} text-xs font-medium tabular-nums`}>{rendition(videos[0]!, quality)?.height}p</button>
+                title={t("Quality")} className={`${button} text-xs font-medium tabular-nums`}>{automatic ? t("Automatic") : `${rendition(videos[0]!, quality)?.height}p`}</button>
               {menu === "quality" && (
                 <div role="menu" style={{ maxHeight: host.clientHeight - 52 }} className={popup}>
                   {[...videos[0]!].reverse().map((r) => {
-                    const mine = r.height === rendition(videos[0]!, quality)?.height;
+                    const mine = !automatic && r.height === rendition(videos[0]!, quality)?.height;
                     return (
                       <button key={r.height} role="menuitemradio" aria-checked={mine} onClick={() => (sharpen(r.height), setMenu(null))} className={`${choice} tabular-nums`}>
                         <Check className={`size-3.5 ${mine ? "" : "invisible"}`} />{r.height}p
                       </button>
                     );
                   })}
+                  {auto[0] && (
+                    <button role="menuitemradio" aria-checked={automatic} onClick={() => (sharpen(AUTO), setMenu(null))} className={`${choice} tabular-nums`}>
+                      <Check className={`size-3.5 ${automatic ? "" : "invisible"}`} />{t("Automatic")}
+                      {automatic && main.current && main.current.videoHeight > 0 && <span className="text-white/60">{main.current.videoHeight}p</span>}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

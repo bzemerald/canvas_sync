@@ -132,8 +132,11 @@ without the Canvas website or Finder.
   - `src/components/CourseView.tsx`: tabs, readers, modules, grades.
   - `src/components/Player.tsx`: a recording's player: its video, or its two (camera and screen)
     played together, the second kept with the first (`src/lib/follow.ts`); its own controls, keys.
-    The first loads first; the second, and the seek bar's previews, once it can play (each MP4 begins
-    with megabytes of index). Where they are is asked ahead and kept an hour (`src/lib/recordings.ts`,
+    They're streamed (HLS: `src/lib/stream.ts`; the Mac's web view plays it itself, elsewhere hls.js,
+    so the CSP has Kaltura in `connect-src` and `blob:` in `media-src`); a stream that fails, or says
+    nothing for 10 s, is played as its MP4, from where it was. MP4s begin with megabytes of index, so then the first loads
+    first, and the second once it can play. Kaltura's public demo (partner 243342, entry 0_uka1msg4)
+    tries all that without signing in. Where they are is asked ahead and kept an hour (`src/lib/recordings.ts`,
     `ahead.ts`). In kaltura.py: opening a course's gallery takes 3 s, so it's kept open (`_GALLERIES`);
     a recording's page, a second; a player's session gives only its own recording's addresses.
   - `src/lib/edge.ts`: an edge dragged to resize what's beside it (the sidebar's, a list's): the

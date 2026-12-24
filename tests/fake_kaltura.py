@@ -117,5 +117,5 @@ class FakeKaltura:
             case "flavorAsset.getUrl":
                 if form["ks"] != f"{self.ks}-{stream['of'] if stream else entry}":  # (a session gives only its own recording's)
                     return {"objectType": "KalturaAPIException", "code": "INVALID_KS", "message": "Not this entry's"}
-                return f"https://cfvod.kaltura.com/{form['id']}.mp4"
+                return f"https://cfvod.kaltura.com/p/9/{form['id']}.mp4"
         return {"objectType": "KalturaAPIException", "code": "SERVICE_FORBIDDEN", "message": json.dumps(form)}

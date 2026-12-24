@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
+from urllib.parse import quote
 
 import httpx
 
@@ -36,6 +37,7 @@ T = TypeVar("T")
 
 SOURCE = "kaltura"  # in state.sources, and documents' `source`
 API = "https://www.kaltura.com/api_v3"  # Kaltura's own; a recording's page says which, when it's another (`player_ks`)
+STREAMS = "https://cdnapisec.kaltura.com"  # where that one's videos are streamed from (another's: where its API is)
 USER_AGENT = f"canvas-sync/{__version__}"
 TOOL_LABEL = "media gallery"  # what Kaltura's tool is called in a course's menu
 OIDC, LAUNCHED = "/hosted/index/oidc-init", "/hosted/index/oauth2-launch"  # the launch's two stops at Kaltura
@@ -304,7 +306,7 @@ async def _flavors(s: Session, ks: str, entry: str) -> list[dict[str, Any]]:
 async def _streams(s: Session, ks: str, entry: str, thumbnail: str | None) -> list[dict[str, Any]]:
     """A recording's videos: its own, then its other streams' that can be played (a lecture's screen
     beside its camera: entries of their own, children of the one the gallery lists; what goes wrong
-    with them isn't the recording's). Each {thumbnail, flavors}: what playing it needs to know of it
+    with them isn't the recording's). Each {id (the entry), thumbnail, flavors}: what playing it needs to know of it
     that stays so (the addresses don't)."""
     async def others() -> list[dict[str, Any]]:
         try:
@@ -316,10 +318,23 @@ async def _streams(s: Session, ks: str, entry: str, thumbnail: str | None) -> li
         for g in got:
             if isinstance(g, BaseException) and not isinstance(g, KalturaError):
                 raise g
-        return [{"thumbnail": _thumbnail(x), "flavors": g} for g, x in zip(got, kids) if isinstance(g, list)]
+        return [{"id": x["id"], "thumbnail": _thumbnail(x), "flavors": g} for g, x in zip(got, kids) if isinstance(g, list)]
 
     mine, rest = await asyncio.gather(_flavors(s, ks, entry), others())
-    return [{"thumbnail": thumbnail, "flavors": mine}, *rest]
+    return [{"id": entry, "thumbnail": thumbnail, "flavors": mine}, *rest]
+
+
+def _streamed(api: str, ks: str, url: str, entry: str, flavors: list[dict[str, Any]]) -> str | None:
+    """Where a video is streamed from (HLS: a list of its pieces, each quality's; it starts without
+    the megabytes of index its MP4s begin with), in those qualities. `url`: an MP4's address, which
+    says whose it is (None: it doesn't)."""
+    partner = re.search(r"/p/(\d+)/", url)
+    if not partner:
+        return None
+    base = STREAMS if api == API else api.removesuffix("/api_v3")
+    ids = ",".join(str(f["id"]) for f in flavors)
+    return (f"{base}/p/{partner[1]}/sp/{partner[1]}00/playManifest/entryId/{entry}/flavorIds/{ids}"
+            f"/format/applehttp/protocol/https/ks/{quote(ks, safe='=')}/a.m3u8")
 
 
 async def _settled_streams(s: Session, ks: str, entry: str, thumbnail: str | None, made: datetime | None) -> list[dict[str, Any]] | None:
@@ -544,7 +559,9 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str, transpo
                known: dict[str, Any] | None = None, fresh: bool = False) -> dict[str, Any]:
     """What playing a recording now takes. `videos`: its own, then its other streams' (`_streams`),
     which play along with it; each as the qualities it comes in, [{height, url, size (bytes; 0: not
-    said)}] from the smallest (MP4s; the addresses last a day, as seen in 2026).
+    said), stream}] from the smallest (MP4s; the addresses last a day, as seen in 2026; `stream`:
+    that quality streamed, `_streamed`). `auto`: for each of `videos`, all its qualities streamed,
+    the player choosing as it goes.
     `previews`: for each of `videos`, an image of SLICES pictures of it from start to end, side by
     side (None: it has none), for the seek bar; `slices`: how many. `posters`: for each of `videos`,
     the picture in its place until it's there (`poster`).
@@ -555,11 +572,12 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str, transpo
     def preview(thumbnail: str | None) -> str | None:
         return f"{thumbnail}/width/{SLICE_WIDTH}/vid_slices/{SLICES}" if thumbnail else None
 
-    async def addresses(s: Session, ks: str, of: dict[str, Any]) -> list[dict[str, Any]]:
+    async def addresses(s: Session, ks: str, of: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
         urls = await asyncio.gather(*(s.call(ks, "flavorAsset", "getUrl", id=f["id"]) for f in of["flavors"]))
         if not all(isinstance(u, str) for u in urls):
             raise KalturaError(CHANGED)
-        return [{"height": f["height"], "url": u, "size": f["size"]} for f, u in zip(of["flavors"], urls)]
+        return ([{"height": f["height"], "url": u, "size": f["size"], "stream": _streamed(s.api, ks, u, of["id"], [f])}
+                 for f, u in zip(of["flavors"], urls)], _streamed(s.api, ks, urls[0], of["id"], of["flavors"]))
 
     async def own(s: Session, ks: str) -> str | None:
         if known.get("thumbnail") is not None:
@@ -583,9 +601,9 @@ async def play(client: CanvasClient, course: int, tool: int, entry: str, transpo
             for i, g in enumerate(got):  # (another stream that can't be played is left out)
                 if isinstance(g, BaseException) and (i == 0 or not isinstance(g, KalturaError)):
                     raise g
-            streams, videos = [x for x, g in zip(streams, got) if isinstance(g, list)], [g for g in got if isinstance(g, list)]
+            streams, videos = [x for x, g in zip(streams, got) if isinstance(g, tuple)], [g for g in got if isinstance(g, tuple)]
         pictures = [x["thumbnail"] for x in streams]
-        return {"videos": videos, "previews": [preview(p) for p in pictures], "slices": SLICES, "posters": [poster(p) for p in pictures]}
+        return {"videos": [v for v, _ in videos], "auto": [a for _, a in videos], "previews": [preview(p) for p in pictures], "slices": SLICES, "posters": [poster(p) for p in pictures]}
 
     try:
         return await _asked(client, course, tool, entry, ask, transport, fresh=fresh)

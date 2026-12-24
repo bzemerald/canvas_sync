@@ -17,6 +17,7 @@ import { useVideoDownload } from "../lib/downloads";
 import { dragEdge, edgeCursor } from "../lib/edge";
 import { fileNameOf } from "../lib/filenames";
 import { usePref } from "../lib/prefs";
+import { rendition } from "../lib/stream";
 import { useLoaded } from "../lib/useLoaded";
 import { foreseeRecording, recordingMedia, RESTS } from "../lib/recordings";
 import { clock, shortDate, untilDue } from "../lib/dates";
@@ -30,7 +31,7 @@ import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
 import { Marked, useAsked } from "./Marked";
 import { usePlace, usePlaceDrag } from "./Place";
-import { type CaptionLine, Player, type PlayerHandle, Spinning, rendition } from "./Player";
+import { type CaptionLine, Player, type PlayerHandle, Spinning } from "./Player";
 import { formatSize } from "./FileBrowser";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
@@ -1290,7 +1291,7 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
             <button onClick={() => ask(true)} className="text-accent hover:underline">{t("Try again")}</button>
           </div>
         ) : media ? (
-          <Player videos={media.videos} captions={captions ?? NO_CAPTIONS} captioned={captions ? captions.length > 0 : cues.length > 0} previews={media.previews} slices={media.slices}
+          <Player videos={media.videos} auto={media.auto} captions={captions ?? NO_CAPTIONS} captioned={captions ? captions.length > 0 : cues.length > 0} previews={media.previews} slices={media.slices}
             posters={media.posters.map((p, i) => p ?? (i === 0 ? it.poster : null) ?? null)} handle={player} onTime={onTime} onReady={onReady} onError={onError}
             onShown={setWatched} />
         ) : (

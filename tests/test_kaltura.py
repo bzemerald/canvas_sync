@@ -15,7 +15,7 @@ from canvas_sync.api import Auth, CanvasClient
 from canvas_sync.catalog import catalog
 from canvas_sync.finding import find
 from fake_canvas import BASE, FakeCanvas, pull
-from fake_kaltura import KAF, MEDIA_GALLERY, TOOL, FakeKaltura, srt
+from fake_kaltura import KAF, KS, MEDIA_GALLERY, TOOL, FakeKaltura, srt
 
 LECTURE_2 = srt(("00:00:05,000", "Instructor: Today, eigenvalues."), ("00:00:20,500", "They tell you how a matrix stretches."),
                 ("00:00:41,000", "Take a <i>diagonal</i> matrix"), ("00:00:50,000", "to begin with."))
@@ -153,12 +153,17 @@ def test_what_went_wrong_is_kept_and_what_was_there_stays(synced: Path, fake: Fa
     fake.valid_sessions, kal.kaltura_tool = {"s"}, False
     assert sync(synced, fake, kal) is None
 
+def streamed(entry: str, *heights: int, of: str = "1_bbb", base: str = "https://cdnapisec.kaltura.com") -> str:
+    flavors = ",".join(f"flv-{entry}-{h}" for h in heights)
+    return f"{base}/p/9/sp/900/playManifest/entryId/{entry}/flavorIds/{flavors}/format/applehttp/protocol/https/ks/{KS}-{of}/a.m3u8"
+
+
 def test_a_recording_plays_in_the_qualities_it_comes_in(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     async def videos(e, client, transport):
         return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["videos"]
 
     # MP4s, the smallest first; not the original (a .mov here).
-    mine = [{"height": h, "url": f"https://cfvod.kaltura.com/flv-1_bbb-{h}.mp4", "size": 0} for h in (360, 720, 1080)]
+    mine = [{"height": h, "url": f"https://cfvod.kaltura.com/p/9/flv-1_bbb-{h}.mp4", "size": 0, "stream": streamed("1_bbb", h)} for h in (360, 720, 1080)]
     assert run(synced, fake, kal, videos) == [mine]
     assert kal.launches == 1
     assert run(synced, fake, kal, videos) == [mine]  # (the player's session is used again for a while)
@@ -177,7 +182,7 @@ def test_a_recording_with_another_stream_plays_both(synced: Path, fake: FakeCanv
         return (await kaltura.play(client, 1, TOOL, "1_bbb", transport))["videos"]
 
     both = [[v["url"] for v in video] for video in run(synced, fake, kal, videos)]
-    assert both == [[f"https://cfvod.kaltura.com/flv-{x}-{h}.mp4" for h in (360, 720, 1080)] for x in ("1_bbb", "1_scr")]
+    assert both == [[f"https://cfvod.kaltura.com/p/9/flv-{x}-{h}.mp4" for h in (360, 720, 1080)] for x in ("1_bbb", "1_scr")]
     assert kal.launches == 1
 
 
@@ -295,6 +300,7 @@ def test_a_recording_plays_with_a_preview_of_each_video(synced: Path, fake: Fake
     got = run(synced, fake, kal, play)
     assert got["previews"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/160/vid_slices/100" for x in ("1_bbb", "1_scr")]
     assert got["slices"] == 100 and len(got["videos"]) == 2
+    assert got["auto"] == [streamed(x, 360, 720, 1080) for x in ("1_bbb", "1_scr")]  # (with the recording's own session)
     assert got["posters"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/960" for x in ("1_bbb", "1_scr")]
 
 
@@ -354,7 +360,7 @@ def test_a_recording_downloads_to_files_or_leaves_nothing(synced: Path, fake: Fa
     job = kaltura.Download([str(p) for p in paths])
     fetch(job)
     assert job.state == "done" and job.done == sum(p.stat().st_size for p in paths) > 0
-    assert paths[0].read_bytes().startswith(b"video /flv-1_bbb-360.mp4") and paths[1].read_bytes().startswith(b"video /flv-1_scr-360.mp4")
+    assert paths[0].read_bytes().startswith(b"video /p/9/flv-1_bbb-360.mp4") and paths[1].read_bytes().startswith(b"video /p/9/flv-1_scr-360.mp4")
     assert not list(tmp_path.glob("*.part"))
 
     # Given up: nothing is left of it.
@@ -476,7 +482,9 @@ def test_the_api_is_where_the_recordings_page_says(synced: Path, fake: FakeCanva
         return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
 
     seen.clear()
-    assert run(synced, fake, kal, play)["videos"] and seen  # (the session kept is asked there too)
+    got = run(synced, fake, kal, play)
+    assert got["videos"] and seen  # (the session kept is asked there too)
+    assert got["auto"] == [streamed("1_bbb", 360, 720, 1080, base="https://api.eu.kaltura.test")]
 
 
 def test_captions_keep_whats_less_than_and_more_than():
