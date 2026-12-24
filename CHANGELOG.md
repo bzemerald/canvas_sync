@@ -153,6 +153,7 @@ new version.
 - Opening many folders at once, and what's loaded again after a sync, takes a fraction of the time it did.
 - Offline, a recording says it can't be played within 15 seconds, however many were opened before it.
 - Home, on top of the sidebar: a search box for everything in the middle of the page, over this term's courses.
+  The app opens on it.
 
 ## 0.4.0 — 2026-11-15
 

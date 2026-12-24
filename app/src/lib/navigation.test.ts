@@ -20,7 +20,7 @@ describe("the history", () => {
     const h = went(went(START, a), b);
     expect([h.stack.length, h.i]).toEqual([3, 2]);
     const back = went(stepped(h, -1), { kind: "settings" });
-    expect(back.stack.map((v) => v.kind)).toEqual(["browse", "browse", "settings"]);
+    expect(back.stack.map((v) => v.kind)).toEqual(["home", "browse", "settings"]);
     expect(back.i).toBe(2);
   });
   it("steps no further than there is", () => {

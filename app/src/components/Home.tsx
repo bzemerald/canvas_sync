@@ -7,8 +7,9 @@ import type { Thing } from "../lib/things";
 import { Count } from "./Status";
 import { useThing, useThings } from "./Things";
 
-/** A page to search from. Nothing typed: the box, and where to go (`children`, tiles), in the
- * middle; typing: the box at the top, what's found below. */
+/** A page to search from. Nothing typed: the box about the middle (as far down whatever's under it,
+ * so it stays put as that comes in), and where to go (`children`, tiles); typing: the box
+ * at the top, what's found below. */
 export function SearchPage({ box, typing, found, children }: {
   box: React.ReactNode; // the search box
   typing: boolean; // something's typed in it
@@ -16,7 +17,7 @@ export function SearchPage({ box, typing, found, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className={`flex min-h-0 flex-1 flex-col ${typing ? "" : "justify-center-safe overflow-y-auto pb-[12vh]"}`}>
+    <div className={`flex min-h-0 flex-1 flex-col ${typing ? "" : "overflow-y-auto pt-[28vh] pb-6"}`}>
       <div className={`mx-auto w-full max-w-2xl px-6 ${typing ? "pt-10" : ""}`}>{box}</div>
       {typing ? (
         <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col px-2 pt-2">{found}</div>

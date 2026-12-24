@@ -38,7 +38,7 @@ export const under = (path: string, dir: string) => dir === "" || path === dir |
 // -- the history ----------------------------------------------------------------------------------
 
 export type History = { stack: View[]; i: number };
-export const START: History = { stack: [{ kind: "browse", path: "" }], i: 0 };
+export const START: History = { stack: [{ kind: "home" }], i: 0 };
 /** Somewhere new: what was ahead (after going back) is dropped. */
 export const went = (h: History, v: View): History => ({ stack: [...h.stack.slice(0, h.i + 1), v], i: h.i + 1 });
 /** Back (-1) or forward (1), as far as there is. */
