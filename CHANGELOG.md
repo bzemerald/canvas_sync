@@ -159,6 +159,7 @@ new version.
 - Pinned, in the sidebar, is called Favorites now: Add to favorites puts something there. What you had pinned is in it.
 - Pin to top keeps something first in its own list: an announcement, an assignment, a page, a recording,
   a post on Ed, a module, a grade, or a file or folder in its folder.
+- Add to overview, in the menu of whatever a course's overview can have a card for, puts it there.
 
 ## 0.4.0 — 2026-11-15
 

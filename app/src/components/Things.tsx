@@ -28,6 +28,8 @@ export interface Things {
   isFavorite: (thing: Thing) => boolean; // in Favorites, in the sidebar
   favorite: (entry: Shown) => void;
   unfavorite: (thing: Thing) => void;
+  /** Add to overview: its course's, for what has a card there and isn't on it (else nothing). */
+  overviewItem: (entry: Shown) => MenuItem[];
   isPinned: (thing: Thing) => boolean; // to the top of the lists it's in (the same function till the pins change)
   pin: (entry: Shown) => void;
   unpin: (thing: Thing) => void;
@@ -43,6 +45,9 @@ export function favoriteItem(things: Things, entry: Shown): MenuItem {
     ? { label: t("Remove from favorites"), onSelect: () => things.unfavorite(entry) }
     : { label: t("Add to favorites"), onSelect: () => things.favorite(entry) };
 }
+
+/** The places it can be put from any menu: Favorites, its course's overview. */
+export const placeItems = (things: Things, entry: Shown): MenuItem[] => [favoriteItem(things, entry), ...things.overviewItem(entry)];
 
 /** Pin to top, or Unpin if it is: for what's in a list that has what's pinned first. */
 export function pinItem(things: Things, entry: Shown): MenuItem {
@@ -60,7 +65,7 @@ export function PinMark({ thing, className = "" }: { thing: Thing; className?: s
 const noDrag = (e: React.PointerEvent) => !!(e.target as HTMLElement).closest("input, textarea, select, [data-no-drag]");
 
 /** `thing(entry, more)`: props for an element that shows a thing: press and drag it to a place;
- * right-click it for what can be done with it, then `more`, then Add to favorites; and before that,
+ * right-click it for what can be done with it, then `more`, then Add to favorites and Add to overview; and before that,
  * where it's in a list that has what's pinned first (`list`), Pin to top. No entry: nothing. */
 export function useThing() {
   const things = useContext(ThingsContext);
@@ -71,7 +76,7 @@ export function useThing() {
       onContextMenu: (e: React.MouseEvent) => {
         e.preventDefault();
         e.stopPropagation();
-        things.menu(sections(things.ways(entry), more, [...(list ? [pinItem(things, entry)] : []), favoriteItem(things, entry)]), e.clientX, e.clientY);
+        things.menu(sections(things.ways(entry), more, [...(list ? [pinItem(things, entry)] : []), ...placeItems(things, entry)]), e.clientX, e.clientY);
       },
     };
   };

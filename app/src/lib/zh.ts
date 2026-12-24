@@ -47,6 +47,8 @@ export const zh: Record<string, string> = {
   "Favorites": "收藏",
   "Remove from favorites": "取消收藏",
   "Added “{name}” to favorites": "已收藏“{name}”",
+  "Add to overview": "添加到概览",
+  "Added “{name}” to the overview of {course}": "已把“{name}”添加到 {course} 的概览",
   "Removed “{name}” from favorites": "已取消收藏“{name}”",
   "Deleted the smart folder “{name}”": "已删除智能文件夹“{name}”",
   "Removed the tab “{name}”": "已移除标签“{name}”",

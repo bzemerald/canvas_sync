@@ -12,7 +12,7 @@ import { Marked } from "./components/Marked";
 import {
   CourseDoc, CourseGrades, CourseModules, CourseReader, CourseTabs, NewTab, useOverview,
 } from "./components/CourseView";
-import { CourseOverview, LinksPage, NoteEditor } from "./components/Overview";
+import { CourseOverview, LinksPage, NoteEditor, cardAvailable, hasCard } from "./components/Overview";
 import { DeleteDialog } from "./components/DeleteDialog";
 import { CourseIconDialog } from "./components/CourseIconDialog";
 import { HideCourseDialog } from "./components/HideCourseDialog";
@@ -29,7 +29,7 @@ import { FavoritesSection, NavItem, SectionHeader, SyncStatus, TermSection, Upda
 import { Breadcrumb, SearchInput, SmartTitle, ToolButton } from "./components/Toolbar";
 import { SmartFolderDialog, type SmartFolder } from "./components/SmartFolderDialog";
 import {
-  ThingIcon, ThingsContext, favoriteItem, onTheWeb, ownName, pinItem, sections, thingName, thingOfEntry, type Things,
+  ThingIcon, ThingsContext, onTheWeb, ownName, pinItem, placeItems, sections, thingName, thingOfEntry, type Things,
 } from "./components/Things";
 import * as api from "./lib/api";
 import { courseUrl, docUrl } from "./lib/canvas";
@@ -55,7 +55,7 @@ import { loadSettings } from "./lib/settingsLoads";
 import { CourseIcon } from "./lib/courseIcons";
 import { moved, useReorder } from "./lib/reorder";
 import {
-  type Shown, type Thing, type ThingOf, type ViewName, courseOf, folderTitle, fromEd, fromGradescope, isView, ofCourse, opensElsewhere, putAt, setFolderTitles, same, thingKey, thingNamed, thingOf, thingOfHit,
+  type Shown, type Thing, type ThingOf, type ViewName, courseOf, folderTitle, fromEd, fromGradescope, isView, ofCourse, opensElsewhere, putAt, putIn, setFolderTitles, same, thingKey, thingNamed, thingOf, thingOfHit,
   view as viewOf, without,
 } from "./lib/things";
 import { ownFrame, useTrafficLights } from "./lib/window";
@@ -603,13 +603,15 @@ export function MainWindow() {
     taken: (name, e) => (e.type === "search" ? t("Deleted the smart folder “{name}”", { name }) : t("Removed “{name}” from favorites", { name })),
   });
   const isFavorite = (x: Thing) => favorites.some((p) => same(p, x));
+  /** The course a thing is in (null: none, or several). */
+  const homeOf = (x: Shown): number | null =>
+    x.in_course ?? courseOf(x) ?? ("path" in x ? courseAt(x.path)?.id : x.type === "search" && x.courses.length === 1 ? x.courses[0] : null) ?? null;
   /** What's pinned as it should be, in every course: each course's that changed is saved. */
   const savePins = (next: Shown[]) => {
     const was = pinsNow.current;
-    const home = (x: Shown) => x.in_course ?? courseOf(x) ?? ("path" in x ? courseAt(x.path)?.id : null) ?? null;
-    const of = (list: Shown[], course: number) => list.filter((x) => home(x) === course);
+    const of = (list: Shown[], course: number) => list.filter((x) => homeOf(x) === course);
     const said = (list: Shown[]) => list.map(thingKey).join("\n");
-    const changed = [...new Set([...was, ...next].map(home))].filter((c) => c !== null).filter((c) => said(of(was, c)) !== said(of(next, c)));
+    const changed = [...new Set([...was, ...next].map(homeOf))].filter((c) => c !== null).filter((c) => said(of(was, c)) !== said(of(next, c)));
     keepPins(next);
     Promise.all(changed.map((c) => api.arrangePins(c, of(next, c)))).catch(fail(t("That didn't work"))).then(() => reload("pins"));
   };
@@ -637,6 +639,26 @@ export function MainWindow() {
     // The tab you're on, just hidden or taken away: to the first one. (On a new tab, `tab` is the
     // one before it: nothing to do.)
     else if (place === "tabs" && cv && !cv.blank && listed(courseLayout.tabs, cv.tab) && !listed(next, cv.tab)) replaceView(toTab(cv, firstTab(next, id)));
+  };
+
+  /** Add to overview (its course's, open or not), last: for what has a card there and isn't on it already. */
+  const overviewItem = (x: Shown): MenuItem[] => {
+    const id = homeOf(x);
+    const c = id === null ? null : courseById(id);
+    const on = (l: Layout | null | undefined) => !!l?.overview.some((e) => same(e, x) && !e.hidden);
+    if (!c || !hasCard(x) || !ofCourse(x, c) || on(c.id === layoutId ? courseLayout : layouts.get(c.id))) return [];
+    if (c.id === cv?.id && overview && !cardAvailable(x, overview)) return []; // (nothing of it to show)
+    const added = () => say(t("Added “{name}” to the overview of {course}", { name: nameOf(x), course: c.label }));
+    return [{
+      label: t("Add to overview"),
+      onSelect: () => {
+        if (c.id === layoutId && courseLayout) return void (arrangeLayout("overview", putIn(courseLayout.overview, [], x)), added());
+        // (Another course's, as it is now; what's known of it may be from a while ago.)
+        void api.courseLayout(c.id)
+          .then((l) => (on(l) ? l : api.arrangeCourse(c.id, "overview", putIn<Shown>(l.overview, [], x))))
+          .then((l) => (layouts.set(c.id, l), reload("layout"), added()), fail(t("That didn't work")));
+      },
+    }];
   };
 
   /** Mark all as read: for a course, one of its views with a count, a folder; Mark read: a new file
@@ -695,6 +717,7 @@ export function MainWindow() {
     showInFolder: (path) => goPath(parentOf(path), path),
     favorite: (x) => addFavorite(x),
     unfavorite: removeFavorite,
+    overviewItem,
     isPinned,
     pin: (x) => {
       pinPlace.put(x);
@@ -706,7 +729,7 @@ export function MainWindow() {
     },
     menu: openMenu,
   };
-  const favoriteOf = (x: Shown): MenuItem => favoriteItem(things, x);
+  const placesOf = (x: Shown): MenuItem[] => placeItems(things, x);
   /** Pin to top, for a file or folder of a course's (in its folder: Files, a folder's tab, All files). */
   const pinOf = (x: Thing): MenuItem[] => ((x.type === "folder" || x.type === "file") && courseAt(x.path) ? [pinItem(things, x)] : []);
   const moveItems = (x: Shown): MenuItem[] => {
@@ -783,7 +806,7 @@ export function MainWindow() {
         ...markRead({ type: "folder", path: e.path }, e.new_inside),
         "separator",
         ...pinOf(thingOfEntry(e, courseList)),
-        favoriteOf(thingOfEntry(e, courseList)), // (a course's own folder, seen in All files: the course)
+        ...placesOf(thingOfEntry(e, courseList)), // (a course's own folder, seen in All files: the course)
         copyItem([e.path], [e.name]),
         { label: t("Rename"), hint: shortcut.rename, onSelect: () => setRenaming(e.path) },
         ...(e.renamed_from ? [{ label: t("Restore original name"), onSelect: () => void renameFolder(e.path, "") }] : []),
@@ -805,7 +828,7 @@ export function MainWindow() {
     ];
     if (e.url) items.push({ label: t("Open in Canvas"), onSelect: () => void api.openUrl(e.url!) });
     if (e.link) items.push({ label: t("Show original file"), onSelect: () => goPath(parentOf(e.link!), e.link!) });
-    items.push("separator", ...pinOf({ type: "file", path: e.path }), favoriteOf({ type: "file", path: e.path }), copyItem([e.path], [e.name]));
+    items.push("separator", ...pinOf({ type: "file", path: e.path }), ...placesOf({ type: "file", path: e.path }), copyItem([e.path], [e.name]));
     if (notSynced(e)) {
       items.push("separator", { label: t("Sync again"), disabled: syncBusy, onSelect: () => void track([e.path], [e.name]) });
     } else if (e.file_id !== null) {
@@ -898,7 +921,7 @@ export function MainWindow() {
       ...(h.url ? [{ label: onTheWeb(h.url), onSelect: () => void api.openUrl(h.url!) }] : []),
       ...(h.path ? markRead({ type: "file", path: h.path }) : []),
       ...(x || h.path ? ["separator" as const] : []),
-      ...(x ? [favoriteOf({ ...x, name: h.title })] : []),
+      ...(x ? placesOf({ ...x, name: h.title }) : []),
       ...(h.path ? [copyItem([h.path], [h.title])] : []),
       ...(h.path ? ["separator" as const, del] : []),
     ];
@@ -938,7 +961,7 @@ export function MainWindow() {
     { label: t("Sync now"), disabled: syncBusy, onSelect: () => startSync({ paths: [c.dir] }, c.label) },
     ...(changes[c.id] ? [{ label: t("Restore originals…"), onSelect: () => setRestoring({ scope: { paths: [c.dir] }, label: c.label }) }] : []),
     "separator",
-    favoriteOf({ type: "course", course: c.id }),
+    ...placesOf({ type: "course", course: c.id }),
     { label: t("Rename"), onSelect: () => setRenamingHere(row) },
     ...(c.renamed ? [{ label: t("Restore original name"), onSelect: () => renameCourse(c, "") }] : []),
     { label: t("Change icon…"), onSelect: () => setChoosingIcon(c) },
@@ -974,6 +997,7 @@ export function MainWindow() {
         ...(x.title && x.type !== "search" ? [{ label: t("Restore original name"), onSelect: () => favs.rename(x, "") }] : []),
       ],
       moveItems(x),
+      x.exists === false ? [] : overviewItem(x),
       [x.type === "search"
         ? { label: t("Delete smart folder"), danger: true, onSelect: () => removeFavorite(x) }
         : { label: t("Remove from favorites"), onSelect: () => removeFavorite(x) }],

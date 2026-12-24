@@ -41,7 +41,7 @@ import { formatSize } from "./FileBrowser";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
-import { PinMark, SourceTag, ThingIcon, favoriteItem, fromWhere, onTheWeb, opensHint, sections, thingName, useThing, useThings } from "./Things";
+import { PinMark, SourceTag, ThingIcon, fromWhere, onTheWeb, opensHint, placeItems, sections, thingName, useThing, useThings } from "./Things";
 import { locale, t, tn } from "../lib/i18n";
 import { shortcut, tabCommand } from "../lib/keys";
 
@@ -190,7 +190,7 @@ export function CourseTabs({
     e === extra
       ? [{ label: t("Keep as a tab"), onSelect: () => place.put(e, visible.length) }]
       : place.menu(e, { hide: t("Hide the “{name}” tab", { name: name(e) }), takeAway: t("Remove this tab"), last: visible.length <= 1 }),
-    [favoriteItem(things, e)],
+    placeItems(things, e),
   );
 
   const button = (e: Shown, props: object) => place.isRenaming(e) ? (

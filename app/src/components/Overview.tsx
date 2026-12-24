@@ -26,7 +26,7 @@ import { RenameInput } from "./RenameInput";
 import { RichText } from "./RichText";
 import { Loading, NewDot } from "./Status";
 import { Thumb } from "./Thumb";
-import { SourceTag, ThingIcon, favoriteItem, sections, thingName, useThing, useThings } from "./Things";
+import { SourceTag, ThingIcon, favoriteItem, placeItems, sections, thingName, useThing, useThings } from "./Things";
 
 const GAP = 16; // px between cards
 
@@ -82,8 +82,17 @@ function nearest(boxes: { left: number; top: number; width: number; height: numb
 const LOADING = "px-2 py-3 text-sm"; // (as Empty)
 
 /** Things with a card of their own; the rest (a tool, a link, a course...) go into Tools and links. */
-const hasCard = (e: Thing) =>
+export const hasCard = (e: Thing) =>
   e.type === "view" ? !["overview", "pages", "canvas"].includes(e.view) : !["tool", "link", "course"].includes(e.type);
+
+/** Whether there's anything of it to show (a view a course hasn't got has no card). */
+export const cardAvailable = (e: Thing, overview: Overview | null) =>
+  !isView(e) ? true
+    : e.view === "modules" ? !!overview?.current_modules.length
+      : e.view === "grades" ? !!overview?.counts.grades
+        : e.view === "syllabus" ? !!overview?.counts.syllabus
+          : e.view === "ed" ? !!overview?.counts.ed
+            : true;
 
 type Say = (message: string, action?: { label: string; run: () => void }) => void;
 
@@ -166,13 +175,7 @@ export function CourseOverview({ course, overview, cards, links, onArrange, onSa
 
   const all = cards ?? [];
   const isOwn = (e: Shown) => !!e.own; // (the overview's own cards: the course's views)
-  const available = (e: Shown) =>
-    !isView(e) || !isOwn(e) ? true
-      : e.view === "modules" ? !!overview?.current_modules.length
-        : e.view === "grades" ? !!overview?.counts.grades
-          : e.view === "syllabus" ? !!overview?.counts.syllabus
-            : e.view === "ed" ? !!overview?.counts.ed
-              : true;
+  const available = (e: Shown) => !isOwn(e) || cardAvailable(e, overview);
   const shown = all.filter((e) => !e.hidden && available(e));
   const titleOf = (e: Shown) => e.title || (isView(e, "tools") && !overview?.tools.length ? t("Links") : thingName(e, things.courses, "card"));
   // The two places here: the cards, and Tools and links (one of the cards; a tool or a link goes there).
@@ -530,7 +533,7 @@ function LinksList({ course, place, onAdd }: {
   const menu = (e: Shown): MenuItem[] => sections(
     things.ways(e),
     place.menu(e, { hide: t("Hide “{name}”", { name: name(e) }), takeAway: t("Remove link"), danger: true }),
-    [favoriteItem(things, e)],
+    placeItems(things, e),
   );
   // Dragged in from elsewhere: it goes where the link it's over (or nearest) was when it came
   // over the list; judged by what's drawn, the links making room would change the answer.

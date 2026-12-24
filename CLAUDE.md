@@ -299,7 +299,7 @@ without the Canvas website or Finder.
   - `lib/dropZones.ts` (`useDropZone`): places that take drops. The innermost under the pointer
     takes it; places inside one another don't take each other's items.
   - `useThing()(entry)` (components/Things.tsx) makes anything on screen draggable to a place,
-    with `ways` + Add to favorites in its right-click menu.
+    with `ways` + `placeItems` (Add to favorites, Add to overview) in its right-click menu.
   - `lib/dragOut.ts` (trackDrag's `out`): files, folders and courses dragged past the window's
     edge become the system's drag (Finder, the desktop, other apps); back over the window, a
     place can still take them.
