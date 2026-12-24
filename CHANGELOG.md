@@ -151,6 +151,7 @@ new version.
 - AI apps can list the sync folder again when a term's folder was deleted from it.
 - AI apps' searches are answered sooner when some courses aren't shared with them.
 - Opening many folders at once, and what's loaded again after a sync, takes a fraction of the time it did.
+- Offline, a recording says it can't be played within 15 seconds, however many were opened before it.
 
 ## 0.4.0 — 2026-11-15
 

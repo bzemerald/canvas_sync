@@ -439,13 +439,14 @@ class _Gallery:
 _GALLERIES: dict[tuple[str, int], _Gallery] = {}
 _PLAYERS: dict[tuple[str, int], tuple[str, str, str]] = {}
 _OPENING: dict[tuple[str, int], asyncio.Lock] = {}
+_LOST: dict[tuple[str, int], float] = {}  # when each last couldn't be reached to open
 
 
 def forget() -> None:
     """Let go of the galleries kept open: they're whoever was signed in's. (New dicts: one that's
     being opened now is kept in the old, which nobody asks again.)"""
-    global _GALLERIES, _PLAYERS, _OPENING
-    _GALLERIES, _PLAYERS, _OPENING = {}, {}, {}
+    global _GALLERIES, _PLAYERS, _OPENING, _LOST
+    _GALLERIES, _PLAYERS, _OPENING, _LOST = {}, {}, {}, {}
 
 
 async def _asked(client: CanvasClient, course: int, tool: int, entry: str, ask: Callable[[Session, str], Awaitable[T]],
@@ -453,7 +454,7 @@ async def _asked(client: CanvasClient, course: int, tool: int, entry: str, ask: 
     """What `ask` gets with a recording's player session: the last one, if it's this recording's
     (`any_player`: or whichever's, for what they all tell; `fresh`: not that one), or else its
     page's, in the course's gallery, opened when it isn't open or doesn't answer any more."""
-    galleries, players, opening, key = _GALLERIES, _PLAYERS, _OPENING, (client.base_url, course)
+    galleries, players, opening, lost, key = _GALLERIES, _PLAYERS, _OPENING, _LOST, (client.base_url, course)
 
     def browser(cookies: httpx.Cookies | None = None) -> httpx.AsyncClient:
         return httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=60, transport=transport, cookies=cookies)
@@ -480,11 +481,19 @@ async def _asked(client: CanvasClient, course: int, tool: int, entry: str, ask: 
         except KalturaError:
             pass
     if mine is None:
+        asked = time.monotonic()
         async with opening.setdefault(key, asyncio.Lock()):
             now = galleries.get(key)
             if now is None or now is gallery:  # (else: opened by another while this one waited)
+                if lost.get(key, 0) > asked:  # (found out while this one waited: offline, it takes 15 s, and each would take its own)
+                    raise KalturaError(UNREACHABLE)
                 galleries.pop(key, None)
-                s = await launch(client, course, tool, transport)
+                try:
+                    s = await launch(client, course, tool, transport)
+                except KalturaError as err:
+                    if err.reason == UNREACHABLE:
+                        lost[key] = time.monotonic()
+                    raise
                 if s is None:
                     raise KalturaError(CHANGED)
                 await s.http.aclose()

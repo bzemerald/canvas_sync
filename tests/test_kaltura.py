@@ -271,6 +271,25 @@ def test_a_gallery_stays_open_till_it_doesnt_answer(synced: Path, fake: FakeCanv
     assert run(synced, fake, kal, play)["videos"]
 
 
+def test_offline_those_waiting_for_a_gallery_hear_it_together(synced: Path, fake: FakeCanvas, kal: FakeKaltura, monkeypatch):
+    tried, real = [], kaltura.launch
+
+    async def offline(*a):
+        tried.append(1)
+        await asyncio.sleep(0.02)
+        raise kaltura.KalturaError(kaltura.UNREACHABLE)
+
+    async def play(e, client, transport, n=5):
+        return await asyncio.gather(*(kaltura.play(client, 1, TOOL, "1_bbb", transport) for _ in range(n)), return_exceptions=True)
+
+    monkeypatch.setattr(kaltura, "launch", offline)
+    assert [str(x) for x in run(synced, fake, kal, play)] == [kaltura.UNREACHABLE] * 5 and len(tried) == 1
+    run(synced, fake, kal, lambda *a: play(*a, 1))  # (asked for after that: tried again)
+    assert len(tried) == 2
+    monkeypatch.setattr(kaltura, "launch", real)
+    assert all(x["videos"] for x in run(synced, fake, kal, play))
+
+
 def test_a_sync_leaves_the_gallery_open_for_playing(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     sync(synced, fake, kal)
 
