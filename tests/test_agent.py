@@ -23,6 +23,7 @@ from canvas_sync import Engine, kaltura
 from canvas_sync.access import things_of
 from canvas_sync.agent import create_server
 from canvas_sync.config import Account, save_shares_folder, save_withheld
+from canvas_sync.models import Course
 from canvas_sync.server import create_app
 from fake_canvas import BASE, COURSE, FakeCanvas, make_pdf, pull
 
@@ -487,6 +488,22 @@ def test_a_course_that_isnt_shared(root, course):
         got = api.put("/api/assistants/access", json={"courses": []}).json()
         assert got["courses"] == [] and got["withheld"] == ["grades"]
     assert ok(root, "list_courses")["courses"] and call(root, "grades", course="1")[0]  # (shared again, but for its grades)
+
+
+def test_a_term_deleted_from_the_disk_with_a_course_that_isnt_shared(root, course):
+    synced(root, course)
+    with Engine(root) as e:
+        e.state.save_course(Course(2, "Physics", "PHYSICS 7B", "Fall 2026"))
+        e.state.commit()
+    config = root / ".canvas" / "config.toml"
+    save_withheld(config, things_of([], [2]))
+    shutil.rmtree(root / "Fall 2026")
+    # It's listed, as gone, for the course in it that's shared; not when none is.
+    [term] = ok(root, "list_files")["entries"]
+    assert term["name"] == "Fall 2026" and term["deleted"]
+    save_withheld(config, things_of([], [1, 2]))
+    top = ok(root, "list_files")
+    assert top["entries"] == [] and "some courses" in top["withheld"]
 
 
 def other_ways(root: Path, path: str) -> list[str]:

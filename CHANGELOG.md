@@ -148,6 +148,7 @@ new version.
 - Turning Gradescope on in Settings syncs at once, with "Syncing…" beside the switch, which is
   dimmed while a sync runs (it can't be changed then).
 - Everything in the app answers a little sooner: its settings are read again only when they've changed.
+- AI apps can list the sync folder again when a term's folder was deleted from it.
 
 ## 0.4.0 — 2026-11-15
 

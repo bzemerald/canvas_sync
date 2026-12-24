@@ -34,7 +34,7 @@ from .documents import whole_url
 from .engine import Engine, NotInitialized
 from .local import inside
 from .models import Course
-from .paths import as_on_disk
+from .paths import as_on_disk, under
 from .migrations import migrate_folder_names
 from .search import Hit
 from .text import extract, html_to_text, slides
@@ -719,8 +719,12 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 if not may.path(x.path):
                     continue
                 inner = x.type == "dir" and may.over(x.path)  # (a term's folder, with a course that isn't shared in it)
-                if inner and not any(may.path(y.path) for y in e.list_dir(x.path)):
-                    continue  # (nothing in it but those)
+                if inner:
+                    # (One gone from the disk can't be listed: what was in it is what's known of its files.)
+                    held = ([r.path for r in e.state.all_files() if r.path and under(r.path, x.path)] if x.deleted
+                            else [y.path for y in e.list_dir(x.path)])
+                    if not any(may.path(p) for p in held):
+                        continue  # (nothing in it but those)
                 y: dict[str, Any] = {"name": x.name, "type": "folder" if x.type == "dir" else "file", "path": x.path}
                 if x.type != "dir":
                     y["thing"] = Thing("file", path=x.path).to_dict()
