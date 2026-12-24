@@ -353,9 +353,10 @@ On Windows, drive the page itself instead of the mouse, over WebView2's remote d
 
 Rules, learned the hard way:
 
-- **Back up first.** `~/Canvas` is the user's real sync folder. Copy
-  `~/Canvas/.canvas/config.toml` and `~/.config/canvas-sync/app.toml` aside before testing.
-  Afterwards restore them, delete leftovers (test notes), and restart the app so the UI
+- **Back up first.** `~/Desktop/Canvas` is the user's real sync folder (`root` in
+  `~/.config/canvas-sync/config.toml` says). Copy
+  `~/Desktop/Canvas/.canvas/config.toml` and `~/.config/canvas-sync/app.toml` aside before
+  testing. Afterwards restore them, delete leftovers (test notes), and restart the app so the UI
   matches.
 - **Look before clicking a menu item.** Screenshot after a menu opens and click from that
   (menus differ by context; a mis-click once deleted a card).
