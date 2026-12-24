@@ -87,7 +87,8 @@ without the Canvas website or Finder.
     Settings, the account, Ed, AI apps; `courses.py`: courses, their pages and places, Pinned;
     `files.py`; `search.py`, with search by meaning; `opening.py`: opening things outside the
     app). `backend.py`: what they share (`Backend`: the account, the sync running, an Engine per
-    request). Routes stay thin: what they do is in the modules, so the command line and
+    request; `reading`: one that takes turns, for a route that reads a lot and writes nothing: several
+    at once hand Python's lock around at every row). Routes stay thin: what they do is in the modules, so the command line and
     `agent.py` get the same answers. Tests patch Canvas at `backend.CanvasClient`.
   - `agent.py`: `canvas mcp`, the courses for an AI assistant over MCP (the `mcp` SDK, 2.x:
     `MCPServer`). Read-only: nothing marked seen, no Canvas or Ed calls. `view` gives a file as

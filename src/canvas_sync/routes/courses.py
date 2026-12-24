@@ -92,7 +92,7 @@ def routes(b: Backend) -> APIRouter:
 
     @r.get("/courses")
     def courses() -> list[dict[str, Any]]:
-        with b.engine() as e:
+        with b.reading() as e:
             return content.courses(e)
 
     @r.get("/courses/choice")
@@ -152,25 +152,25 @@ def routes(b: Backend) -> APIRouter:
     @r.get("/courses/{course_id}/overview")
     def course_overview(course_id: int) -> dict[str, Any]:
         assert b.account is not None
-        with b.engine() as e:
+        with b.reading() as e:
             return content.CourseContent.of(e, course_id).overview()
 
     @r.get("/courses/{course_id}/modules")
     def course_modules(course_id: int) -> list[dict[str, Any]]:
-        with b.engine() as e:
+        with b.reading() as e:
             return content.CourseContent.of(e, course_id).modules()
 
     @r.get("/courses/{course_id}/items")
     def course_items(course_id: int, kind: str) -> list[dict[str, Any]]:
         if kind not in content.KINDS:
             raise HTTPException(400, f"kind must be one of {content.KINDS}")
-        with b.engine() as e:
+        with b.reading() as e:
             return content.CourseContent.of(e, course_id).items(kind)
 
     @r.get("/courses/{course_id}/ed")
     def course_ed(course_id: int) -> list[dict[str, Any]]:
         """Everything the course has on Ed (the `ed` view's list), each the kind it is."""
-        with b.engine() as e:
+        with b.reading() as e:
             return content.CourseContent.of(e, course_id).ed_items()
 
     @r.get("/courses/{course_id}/items/{kind}/{doc_id}")
@@ -347,7 +347,7 @@ def routes(b: Backend) -> APIRouter:
 
     @r.get("/courses/{course_id}/grades")
     def course_grades(course_id: int) -> dict[str, Any]:
-        with b.engine() as e:
+        with b.reading() as e:
             return content.CourseContent.of(e, course_id).grades()
 
     @r.post("/courses/{course_id}/seen")

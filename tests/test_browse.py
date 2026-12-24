@@ -7,6 +7,7 @@ import io
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PureWindowsPath
 
 import httpx
@@ -18,7 +19,7 @@ from canvas_sync import CanvasClient, Engine
 from canvas_sync.config import Account, load_pinned, save_pinned
 from canvas_sync.local import open_path
 from canvas_sync.things import Entry, Thing
-from canvas_sync.plan import Scope
+from canvas_sync.plan import Inspector, Scope
 from canvas_sync.server import create_app
 from canvas_sync.thumbs import thumbnail
 from fake_canvas import BASE, COURSE, FakeCanvas, kinds, make_pdf, pull, wait_for_sync
@@ -39,6 +40,47 @@ def add_week2(fake: FakeCanvas) -> None:
 def entries(root: Path, rel: str) -> dict[str, dict]:
     with Engine(root) as e:
         return {x.name: x.__dict__ for x in e.list_dir(rel)}
+
+
+@pytest.mark.links
+def test_a_folder_is_listed_by_its_own_files(root, fake, monkeypatch):
+    pull(root, fake)
+    add_week2(fake)
+    pull(root, fake)
+    (root / MOD1).write_bytes(b"mine now")
+    (root / NOTES).write_bytes(b"mine too")
+    looked: list[str] = []
+    real = Inspector.inspect
+    monkeypatch.setattr(Inspector, "inspect", lambda self, rec: looked.append(rec.path) or real(self, rec))
+    assert entries(root, f"{COURSE}/Modules/01 Week 1")["lec1.pdf"]["states"] == ["modified"] and looked == [MOD1]
+    # The files a folder's view links show are elsewhere: they're looked at too, but not the rest.
+    looked.clear()
+    links = entries(root, f"{COURSE}/Files/Lectures")
+    assert links["lec1.pdf"]["states"] == ["modified"] and links["lec2.pdf"]["states"] == []
+    assert sorted(looked) == [MOD1, MOD2]
+    assert entries(root, f"{COURSE}/Files")["notes.txt"]["states"] == ["modified"]
+
+
+def test_what_reads_a_lot_takes_turns(root, fake, monkeypatch):
+    pull(root, fake)
+    at_once, most = 0, 0
+    real = Engine.status
+
+    def status(self, *a):
+        nonlocal at_once, most
+        at_once += 1
+        most = max(most, at_once)
+        time.sleep(0.02)
+        try:
+            return real(self, *a)
+        finally:
+            at_once -= 1
+
+    monkeypatch.setattr(Engine, "status", status)
+    with TestClient(create_app(Account(BASE, root), "s"), headers={"Authorization": "Bearer s"}) as api:
+        with ThreadPoolExecutor(6) as pool:
+            got = list(pool.map(api.get, ["/api/status", "/api/tree", "/api/tree?path=nowhere"] * 3))
+        assert [r.status_code for r in got] == [200, 200, 404] * 3 and most == 1  # (one that fails gives its turn up)
 
 
 # -- partial pulls ----------------------------------------------------------------

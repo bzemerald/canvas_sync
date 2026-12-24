@@ -59,7 +59,7 @@ def routes(b: Backend) -> APIRouter:
     @r.get("/new/files")
     def new_files() -> list[str]:
         """Where the files not opened yet are: what can be marked read."""
-        with b.engine() as e:
+        with b.reading() as e:
             return content.new_files(e.state, e.root)
 
     @r.get("/media")
@@ -105,7 +105,7 @@ def routes(b: Backend) -> APIRouter:
     def tree(path: str = "") -> list[dict[str, Any]]:
         if path:
             b.inside(path)
-        with b.engine() as e:
+        with b.reading() as e:
             try:
                 return [asdict(x) for x in e.list_dir(path)]
             except LookupError as err:
@@ -126,7 +126,7 @@ def routes(b: Backend) -> APIRouter:
 
     @r.get("/status")
     def status() -> list[dict[str, Any]]:
-        with b.engine() as e:
+        with b.reading() as e:
             return [asdict(s) for s in e.status()]
 
     # -- changing what syncs ------------------------------------------------------------------

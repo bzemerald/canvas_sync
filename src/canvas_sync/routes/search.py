@@ -61,7 +61,7 @@ def routes(b: Backend) -> APIRouter:
     def catalog_() -> dict[str, Any]:
         """Everything search can go to by name (see catalog.py), what words stand for, and what
         you open: how often and lately, and what you'd typed for what."""
-        with b.engine() as e:
+        with b.reading() as e:
             return {"things": catalog(e), "abbreviations": abbreviations(e), "folder_titles": e.settings.folder_titles,
                     **e.state.usage()}
 

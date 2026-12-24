@@ -150,6 +150,7 @@ new version.
 - Everything in the app answers a little sooner: its settings are read again only when they've changed.
 - AI apps can list the sync folder again when a term's folder was deleted from it.
 - AI apps' searches are answered sooner when some courses aren't shared with them.
+- Opening many folders at once, and what's loaded again after a sync, takes a fraction of the time it did.
 
 ## 0.4.0 — 2026-11-15
 

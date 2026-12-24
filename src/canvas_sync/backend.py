@@ -99,6 +99,7 @@ class Backend:
         self.moving = False  # the sync folder is on its way elsewhere (POST /account/move)
         self.busy = 0  # requests being answered that use the sync folder: a move waits for them
         self.counting = threading.Lock()
+        self.turn = threading.Lock()  # held by the route that's reading (`reading`)
         self.tasks: set[asyncio.Task[Any]] = set()
         self.downloads: dict[str, Any] = {}  # recordings' videos on their way to files (kaltura.Download), by id
         self.gradescope = gradescope.Visit()  # the sign-in to Gradescope, kept from sync to sync
@@ -145,6 +146,15 @@ class Backend:
     def engine(self) -> Iterator[Engine]:
         # One Engine per request: SQLite connections belong to the thread that made them.
         with Engine(self.root) as e:
+            yield e
+
+    @contextmanager
+    def reading(self) -> Iterator[Engine]:
+        """An Engine for a route that reads a lot of rows or files and writes nothing: one such at
+        a time. (SQLite lets go of Python's lock at every row, so several at once spend their time
+        handing it to each other: twelve took six times as long as one after another.) Only in a
+        route that's run on a thread (`def`, not `async def`), and for nothing slow."""
+        with self.turn, Engine(self.root) as e:
             yield e
 
     def config(self) -> Path:

@@ -508,5 +508,8 @@ class Engine:
 
     def list_dir(self, rel: str = "") -> list[Entry]:
         """A folder's contents as the app shows them; see `browse.list_dir`."""
-        records = self.state.all_files()
-        return list_dir(self.root, self.state, self.layout, self.status(records), rel.strip("/"), records)
+        rel, records = rel.strip("/"), self.state.all_files()
+        if rel:  # (only what's in it is looked at on the disk, and the files its view links show, wherever they are)
+            linked = {fid for path, fid in self.state.links().items() if under(path, rel)}
+            records = [r for r in records if r.id in linked or (r.path and under(r.path, rel))]
+        return list_dir(self.root, self.state, self.layout, self.status(records), rel, records)

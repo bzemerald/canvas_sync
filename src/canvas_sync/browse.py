@@ -77,7 +77,8 @@ def _dir_size(path: str) -> int:
 
 def list_dir(root: Path, state: State, layout: Layout, statuses: Iterable[Status], rel: str,
              records: list[FileRecord] | None = None) -> list[Entry]:
-    """`records`: every file's, if already read (for `statuses`)."""
+    """`records`: the files', if already read (for `statuses`): all, or those in the folder and those
+    its view links show."""
     base = (root / rel) if rel else root
     if not base.resolve().is_relative_to(root.resolve()) or not base.is_dir():
         raise LookupError(f"{rel or '.'} is not a folder in {root}")
