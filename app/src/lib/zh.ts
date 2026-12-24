@@ -2,9 +2,9 @@
 // `npm run check:i18n` lists strings missing here.
 export const zh: Record<string, string> = {
   // -- the search window
-  "Search your courses… Try 221 mt, cs70 hw3 sol, final": "搜索课程内容… 试试 221 mt、cs70 hw3 sol、期中",
-  "Search your courses… Try {example}": "搜索课程内容… 试试 {example}",
-  "{search}… Try {example}": "{search}… 试试 {example}",
+  "Search your courses… Try “221 mt”, “cs70 hw3 sol”, “final”": "搜索课程内容… 试试“221 mt”“cs70 hw3 sol”“期中”",
+  "Search your courses… Try “{example}”": "搜索课程内容… 试试“{example}”",
+  "{search}… Try “{example}”": "{search}… 试试“{example}”",
   "Answers in {course}: {name}": "{course} 的答案：{name}",
   "{course}: {name}": "{course} 的 {name}",
   "{course}'s announcements": "{course} 的公告",

@@ -1037,7 +1037,7 @@ export function MainWindow() {
 
   /** The search box of a page to search from (home, a new tab), in the page. */
   const pageBox = <SearchInput inputRef={searchBox} value={query} onChange={setQuery} completion={query ? completing : null} autoFocus
-    placeholder={example ? t("{search}… Try {example}", { search: searchPlaceholder, example }) : searchPlaceholder} />;
+    placeholder={example ? t("{search}… Try “{example}”", { search: searchPlaceholder, example }) : searchPlaceholder} />;
   /** What the open course's page shows, as its tab has it. */
   const coursePage = (cv: CourseView, course: Course, tab: Thing) => {
     if (cv.blank) {
