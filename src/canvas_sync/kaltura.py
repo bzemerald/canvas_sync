@@ -499,8 +499,12 @@ async def _course(e: Engine, client: CanvasClient, course: int, tool: int, trans
             if d.title != x["title"]:  # (renamed since)
                 d.title, d.raw = x["title"], d.raw | {"title": x["title"]}
             docs.append(d)
+        # The first time, only what's recent is news (as for a course).
+        first = not e.state.was_read(course, SOURCE)
         if docs or old:
             e.state.save_documents(course, docs, SOURCE)
+        e.state.record_arrivals(course, [(d.kind, d.id, d.raw.get("posted_at")) for d in docs], first=first)
+        e.state.mark_read(course, SOURCE)
     finally:
         await s.http.aclose()
 

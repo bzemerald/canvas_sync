@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import sqlite3
 import uuid
@@ -41,6 +42,11 @@ class DownloadRequest(BaseModel):
     path: str  # where to put it: an .mp4, anywhere you chose (the other stream's goes beside it, " (2)")
     height: int  # the quality
     videos: list[int] = [0]  # which: 0 the recording's own, 1 its other stream
+
+
+class WatchedRequest(BaseModel):
+    at: float  # seconds in
+    done: bool  # you've been to its end
 
 
 class SeenRequest(BaseModel):
@@ -230,6 +236,22 @@ def routes(b: Backend) -> APIRouter:
                 return await kaltura.captions(client, course_id, d.raw["kaltura"]["tool"], entry)
         except kaltura.KalturaError as err:
             raise HTTPException(502, err.reason)
+
+    @r.put("/courses/{course_id}/recordings/{entry}/watched")
+    def course_recording_watched(course_id: int, entry: str, req: WatchedRequest) -> dict[str, bool]:
+        """How far into a recording you are: told as it plays, and where it goes on from next time."""
+        if not (math.isfinite(req.at) and req.at >= 0):
+            raise HTTPException(400, "at: seconds in")
+        with b.engine() as e:
+            if e.state.document(course_id, "recording", entry) is None:
+                raise HTTPException(404, "not found")
+            try:
+                e.state.record_watched(course_id, entry, req.at, req.done)
+                e.state.commit()
+            except sqlite3.OperationalError:  # (held by a sync's writing: it's told again as it plays on)
+                e.state.db.rollback()
+                raise HTTPException(503, "busy")
+        return {"ok": True}
 
     @r.post("/courses/{course_id}/recordings/{entry}/transcript")
     async def course_recording_transcript(course_id: int, entry: str, req: TranscriptRequest) -> dict[str, str]:

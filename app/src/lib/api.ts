@@ -5,6 +5,7 @@ import type { LangPref } from "./i18n";
 import { slots } from "./slots";
 import type { Rendition } from "./stream";
 import type { Placed, Shown, ViewName } from "./things";
+import type { Watched } from "./watched";
 
 export type Kind = "file" | "page" | "assignment" | "announcement" | "syllabus" | "post" | "recording"; // (post: on Ed; recording: on Kaltura)
 
@@ -59,6 +60,7 @@ export interface ItemSummary {
   duration?: number | null; // a recording: how long it is, in seconds
   transcript?: boolean; // a recording: whether what's said in it is written down
   poster?: string | null; // a recording: the picture in its video's place until that's there
+  watched?: Watched | null; // a recording: how far into it you are (null: not begun)
 }
 
 /** An announcement or post on Ed, as the app knows it (see ed.py: document). */
@@ -124,6 +126,7 @@ export interface NewCounts {
   pages: number;
   files: number;
   ed: number; // (its announcements too, so they count in two views)
+  recordings: number;
   total: number; // everything new in the course, once each
 }
 
@@ -444,6 +447,7 @@ export const recordingVideo = (course: number, id: string, { signal, fresh = fal
 /** A recording's captions, line by line: [from, to (seconds in), what's said] (none: it has none). */
 export const recordingCaptions = (course: number, id: string, signal?: AbortSignal) =>
   afar(() => api<[number, number, string][]>(`/courses/${course}/recordings/${encodeURIComponent(id)}/captions`, { signal }), signal);
+export const recordingWatched = (course: number, id: string, w: Watched) => put(`/courses/${course}/recordings/${encodeURIComponent(id)}/watched`, w);
 /** A recording's videos on their way to files. */
 export type DownloadState = { state: "running" | "done" | "failed" | "stopped"; done: number; total: number; error: string | null; paths: string[] };
 /** Start fetching a recording's videos (`videos`: 0 its own, 1 its other stream) at a quality to

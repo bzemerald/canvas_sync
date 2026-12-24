@@ -13,7 +13,7 @@ from .models import Course, Document, RemoteFile
 from .times import time_of
 
 # What can be new to you (see `arrivals`).
-NEWS_KINDS = ("announcement", "assignment", "page", "file", "post")
+NEWS_KINDS = ("announcement", "assignment", "page", "file", "post", "recording")
 # The first time a course is synced, what Canvas dates within this many days is still news.
 RECENT_DAYS = 7
 
@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS arrivals (
 );
 -- Courses whose arrivals are recorded, since when. What a course had before that isn't news.
 CREATE TABLE IF NOT EXISTS tracked (course_id INTEGER PRIMARY KEY, since TEXT);
+-- How far into each recording you are (seconds), and whether you've been to its end.
+CREATE TABLE IF NOT EXISTS watched (
+    course_id INTEGER, id TEXT, at REAL NOT NULL, done INTEGER NOT NULL DEFAULT 0, last TEXT NOT NULL,
+    PRIMARY KEY (course_id, id)
+);
 -- What you open in the app, by the app's key for it: how often, and when last. And what you'd
 -- typed in search when you opened it. What you go to most, and lately, comes first.
 CREATE TABLE IF NOT EXISTS opened (key TEXT PRIMARY KEY, count INTEGER NOT NULL, last TEXT NOT NULL);
@@ -472,6 +477,16 @@ class State:
                 courses.setdefault(course, set()).add(("file", str(fid)))
         for course, items in courses.items():
             self.mark_seen(course, items)
+
+    # -- recordings you watch -------------------------------------------------------------
+
+    def record_watched(self, course_id: int, recording: str, at: float, done: bool) -> None:
+        self.db.execute("INSERT OR REPLACE INTO watched VALUES (?, ?, ?, ?, ?)", (course_id, recording, at, done, _now()))
+
+    def watched(self, course_id: int) -> dict[str, dict]:
+        """How far into each of a course's recordings you are, by the recording's id: {at, done}."""
+        rows = self.db.execute("SELECT id, at, done FROM watched WHERE course_id = ?", (course_id,))
+        return {r["id"]: {"at": r["at"], "done": bool(r["done"])} for r in rows}
 
     # -- what you open ------------------------------------------------------------------
 

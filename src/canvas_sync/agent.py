@@ -646,7 +646,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         """What's new: without `since`, everything the student hasn't opened yet (in the app, or
         on Canvas/Ed for announcements; assignments not handed in); with `since` (an ISO date or
         time), everything that arrived since then, opened or not. New files and new versions of
-        files, announcements, assignments, pages, Ed posts. Only edits of whole new versions show:
+        files, announcements, assignments, pages, Ed posts, lecture recordings. Only edits of whole new versions show:
         a changed assignment or page isn't. `sync`: when the last sync was, and anything that
         failed (what's newer than it isn't here)."""
         start = None

@@ -77,7 +77,7 @@ const PULL_OUT = 24; // px in from the window's left edge that brings it back, d
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 const countLabel = (names: string[]) => (names.length === 1 ? names[0] : tn("1 item", "{n} items", { n: names.length }));
 /** The views that count what's new in them. */
-const countsNew = (v: ViewName): v is NewsView => ["announcements", "assignments", "pages", "files", "ed"].includes(v);
+const countsNew = (v: ViewName): v is NewsView => ["announcements", "assignments", "pages", "files", "ed", "recordings"].includes(v);
 // Views that narrow their own lists as you type in the search box.
 const FILTERS_ITSELF: ViewName[] = ["announcements", "assignments", "pages", "ed", "recordings", "modules", "grades"];
 // What a tab shows, searched from it: that comes a little first.

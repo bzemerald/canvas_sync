@@ -219,7 +219,7 @@ def test_whats_new(api, course, root, monkeypatch):
     wait_for_sync(api)
 
     o = api.get("/api/courses/1/overview").json()
-    assert o["new"] == {"announcements": 1, "assignments": 1, "pages": 1, "files": 2, "ed": 0, "total": 5}
+    assert o["new"] == {"announcements": 1, "assignments": 1, "pages": 1, "files": 2, "ed": 0, "recordings": 0, "total": 5}
     assert [a["title"] for a in o["announcements"] if a["new"]] == ["Exam moved"]  # not the one read on Canvas
     assert {f["name"]: f["updated"] for f in o["new_files"] if f["new"]} == {"lec2.pdf": False, "lec1.pdf": True}
     assert next(c for c in api.get("/api/courses").json() if c["id"] == 1)["new"] == 5
@@ -231,7 +231,7 @@ def test_whats_new(api, course, root, monkeypatch):
     api.post("/api/open", json={"path": f"{COURSE}/Files/lec2.pdf"})
     api.post("/api/open", json={"path": f"{COURSE}/Modules/01 Week 1/lec1.pdf", "reveal": True})  # only showing it
     o = api.get("/api/courses/1/overview").json()
-    assert o["new"] == {"announcements": 0, "assignments": 1, "pages": 1, "files": 1, "ed": 0, "total": 3}
+    assert o["new"] == {"announcements": 0, "assignments": 1, "pages": 1, "files": 1, "ed": 0, "recordings": 0, "total": 3}
     assert next(c for c in api.get("/api/courses").json() if c["id"] == 1)["new_in"] == o["new"]  # (known outside it too)
     # What can be marked read; a file that isn't new, or isn't there, changes nothing.
     new = api.get("/api/new/files").json()
@@ -245,7 +245,7 @@ def test_whats_new(api, course, root, monkeypatch):
     assert api.get("/api/courses/1/overview").json()["new"]["files"] == 0
     assert api.post("/api/courses/1/seen", json={"views": ["pages"]}).json()["pages"] == 0
     assert api.post("/api/courses/1/seen", json={"views": ["movie"]}).status_code == 400
-    assert api.post("/api/courses/1/seen").json() == {"announcements": 0, "assignments": 0, "pages": 0, "files": 0, "ed": 0, "total": 0}
+    assert api.post("/api/courses/1/seen").json() == {"announcements": 0, "assignments": 0, "pages": 0, "files": 0, "ed": 0, "recordings": 0, "total": 0}
 
     # Handing it in on Canvas also makes it old news.
     course.assignments.append({"id": 22, "name": "HW 8", "submission_types": ["online_upload"]})

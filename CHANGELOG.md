@@ -17,6 +17,9 @@ new version.
 - Recordings are streamed: both videos start within a few seconds, going anywhere in them takes a
   second or two, and their quality follows the network (Automatic, in the quality menu) or is the one
   you choose. What can't be streamed plays as before.
+- A new recording is marked as new until you open it, and counted in Recordings, the course and the sidebar.
+- A recording goes on from where you left it (or Start over), and the list shows how far into each you
+  are, and which you've watched to the end.
 - Settings opens whole: its parts no longer come in one by one, moving the rest.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
 - Settings' parts are Account, Sync, Search, Gradescope, Ed Discussion, AI assistants, Appearance,

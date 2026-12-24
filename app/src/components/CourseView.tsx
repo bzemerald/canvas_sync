@@ -4,7 +4,7 @@
 import {
   Check, ChevronDown, ChevronRight, ExternalLink, FileText, FolderOpen, Link, ListChecks, Lock, MessageCircle, MessagesSquare, Paperclip, Pin,
   AppWindow, BookOpen, ClipboardList,
-  Download, Megaphone, Plus, Search, X,
+  Download, Megaphone, Plus, RotateCcw, Search, X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -19,7 +19,8 @@ import { fileNameOf } from "../lib/filenames";
 import { usePref } from "../lib/prefs";
 import { rendition } from "../lib/stream";
 import { useLoaded } from "../lib/useLoaded";
-import { foreseeRecording, recordingMedia, RESTS } from "../lib/recordings";
+import { foreseeRecording, leftWatching, noteWatched, recordingMedia, RESTS, useWatched, watchedOf } from "../lib/recordings";
+import { goesOnFrom } from "../lib/watched";
 import { clock, shortDate, untilDue } from "../lib/dates";
 import {
   type Shown, type Thing, type ThingOf, type ViewName, isView, ofCourse, opensElsewhere, putIn, same, thingKey,
@@ -730,7 +731,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
           : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (
-          <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
+          <ListRow key={it.id} it={it} course={course.id} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
             onRest={of === "recording" ? () => foreseeRecording(course.id, it.id) : undefined} />
         ))}
       </ul>
@@ -760,8 +761,27 @@ const LIST_LEAST = 200, LIST_MOST = 2 * LIST;
 const READER_LEAST = 320; // px the list always leaves what's read beside it
 const listMost = `max(${LIST_LEAST}px, 100% - ${READER_LEAST}px)`; // as wide as a list is drawn, whatever was chosen
 
+/** A recording's line in the list: how long it is, and how far into it you are. */
+function RecordingLine({ it, course }: { it: ItemSummary; course: number }) {
+  const watched = useWatched(course, it.id, it.watched);
+  const at = goesOnFrom(watched, it.duration);
+  return (
+    <>
+      <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
+        <span>{[it.duration != null && clock(it.duration), it.transcript === false && t("No transcript")].filter(Boolean).join(" · ")}</span>
+        {watched?.done && <span className="ml-auto flex shrink-0 items-center gap-0.5"><Check className="size-3" aria-hidden />{t("Watched")}</span>}
+      </p>
+      {at > 0 && (
+        <div role="img" aria-label={t("Watched to {time}", { time: clock(at) })} title={t("Watched to {time}", { time: clock(at) })} className="mt-1.5 h-0.5 overflow-hidden rounded-full bg-line">
+          <div className="h-full bg-accent" style={{ width: `${(at / it.duration!) * 100}%` }} />
+        </div>
+      )}
+    </>
+  );
+}
+
 /** `onRest`: the pointer has been on it a moment, so it may be opened next. */
-function ListRow({ it, thing, active, onClick, onRest }: { it: ItemSummary; thing: Shown; active: boolean; onClick: () => void; onRest?: () => void }) {
+function ListRow({ it, course, thing, active, onClick, onRest }: { it: ItemSummary; course: number; thing: Shown; active: boolean; onClick: () => void; onRest?: () => void }) {
   const props = useThing();
   const resting = useRef(0);
   return (
@@ -775,11 +795,7 @@ function ListRow({ it, thing, active, onClick, onRest }: { it: ItemSummary; thin
           <span className="ml-auto shrink-0 text-xs text-muted">{shortDate(it.date, false)}</span>
         </div>
         {it.preview && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{it.preview}</p>}
-        {it.kind === "recording" && (
-          <p className="mt-0.5 text-xs text-muted">
-            {[it.duration != null && clock(it.duration), it.transcript === false && t("No transcript")].filter(Boolean).join(" · ")}
-          </p>
-        )}
+        {it.kind === "recording" && <RecordingLine it={it} course={course} />}
         {it.author && !it.preview && <p className="mt-0.5 text-xs text-muted">{it.author}</p>}
       </button>
     </li>
@@ -1135,7 +1151,23 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   }, [media]);
 
   const playing = useRef(false);
-  const onTime = (now: number, going: boolean) => {
+  // It goes on from where you left it, and how far you are is noted once it has played (lib/watched.ts).
+  const begun = useRef(false); // it's where it goes on from
+  const played = useRef(false);
+  const [wentOn, setWentOn] = useState(false); // from the middle: Start over is offered, till it has played a while
+  useEffect(() => () => leftWatching(course, it.id), [course, it.id]);
+  useEffect(() => {
+    if (!failed) return;
+    leftWatching(course, it.id);
+    begun.current = false; // (tried again, it's a new player)
+  }, [failed, course, it.id]);
+  const wentFrom = useRef(0);
+  const onTime = (now: number, going: boolean, length: number) => {
+    if (begun.current && resume.current === null) {
+      played.current ||= going;
+      if (played.current) noteWatched(course, it.id, now, length, going, it.watched);
+      if (wentOn && Math.abs(now - wentFrom.current) > 30) setWentOn(false);
+    }
     let i = -1;
     while (i + 1 < cues.length && cues[i + 1]![0] <= now) i++;
     playing.current = going;
@@ -1176,6 +1208,11 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   };
   const onReady = () => {
     if (resume.current) player.current?.playFrom(resume.current);
+    else if (!begun.current && player.current && player.current.time() < 1) { // (not if a paragraph's time was chosen meanwhile)
+      const from = goesOnFrom(watchedOf(course, it.id, it.watched), it.duration);
+      if (from) (player.current.goTo(from), (wentFrom.current = from), setWentOn(true));
+    }
+    begun.current = true;
     resume.current = null;
   };
 
@@ -1320,6 +1357,11 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
             )
           )}
           {seeking !== null && sought && matches === 0 && <span className="px-1 text-xs text-muted">{t("Not found")}</span>}
+          {wentOn && seeking === null && (
+            <button onClick={() => (player.current?.playFrom(0), setWentOn(false))} title={t("It goes on from {time}, where you left it", { time: clock(wentFrom.current) })} className={tool}>
+              <RotateCcw className="size-3.5" aria-hidden />{t("Start over@@recording")}
+            </button>
+          )}
           <span className="flex-1" />
           {(saving || note) && <span className="px-2 text-xs text-muted">{saving ? t("Saving…") : note}</span>}
           {fetching ? (

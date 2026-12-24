@@ -14,7 +14,7 @@ import { isMac } from "../lib/keys";
 import { usePref } from "../lib/prefs";
 import { AUTO, STARTS, attach, rendition, sourceOf, type Rendition, type Source, uncaptioned } from "../lib/stream";
 
-export type PlayerHandle = { playFrom(seconds: number): void; time(): number };
+export type PlayerHandle = { playFrom(seconds: number): void; goTo(seconds: number): void; time(): number }; // (goTo: playing or not, as it was)
 
 const byHls = !isMac; // whether hls.js plays the streams here (the Mac's web view does it itself)
 
@@ -100,7 +100,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
   handle: RefObject<PlayerHandle | null>;
-  onTime: (seconds: number, playing: boolean) => void;
+  onTime: (seconds: number, playing: boolean, length: number) => void; // (`length`: 0 until it's known)
   onReady: () => void; // the first can be played from anywhere
   onShown?: (videos: number[]) => void; // which are what's watched: both side by side (the left first), else the main one
   onError: () => void; // the first can't be played (its address didn't last)
@@ -171,6 +171,13 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
     return () => ((over = true), timers.forEach(clearTimeout));
   }, [previews, begun]);
 
+  // The Mac's web view may never end a seek made in a stream before it could play (as its length
+  // comes, say: one in seven, in 2026). So in one that's still early, where to go waits (`carried`):
+  // till it can play, or has stopped loading by itself (which it does with a second video).
+  const there = useRef([false, false]); // for each video: it could be sent anywhere, since its address was given
+  const early = (i: number) =>
+    !!sources[i]?.streamed && !byHls && !there.current[i] && [main, second][i]!.current?.networkState !== HTMLMediaElement.NETWORK_IDLE;
+
   // The second, kept with the first (lib/follow.ts): whenever the first says anything of itself.
   // Not while the window is out of sight (the web view stops a silent video itself then, and a
   // seek made then may never end): when it's back.
@@ -181,7 +188,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   const sought = useRef(0); // when the second began the seek it's in
   const keep = () => {
     const m = main.current, s = second.current;
-    if (!m || !s || !two || document.hidden || s.readyState < 1) return;
+    if (!m || !s || !two || document.hidden || s.readyState < 1 || early(0) || early(1)) return;
     // (A seek that won't end: loaded again, it's put where the first is as anything just loaded is.)
     if (s.seeking) return void (stuck((performance.now() - sought.current) / 1000, s.readyState, sources[1]?.streamed) && s.load());
     const now = m.currentTime; // (read once: while it plays, no two readings are the same)
@@ -221,12 +228,13 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
     if (!m) return;
     setPlaying(!m.paused && !m.ended);
     setLoading(m.readyState < 1 || (m.readyState < 3 && (m.seeking || (!m.paused && !m.ended))));
-    setTime(m.currentTime);
+    setTime(carried.current?.at ?? m.currentTime);
     setLength(Number.isFinite(m.duration) ? m.duration : 0);
     let end = m.currentTime;
     for (let i = 0; i < m.buffered.length; i++) if (m.buffered.start(i) <= m.currentTime + 0.5 && m.buffered.end(i) > end) end = m.buffered.end(i);
     setLoaded(end);
-    onTime(m.currentTime, !m.paused && !m.ended);
+    // (Between one address and another, where it's going on from.)
+    onTime(carried.current?.at ?? m.currentTime, !m.paused && !m.ended, Number.isFinite(m.duration) ? m.duration : 0);
     keep();
   };
 
@@ -246,11 +254,13 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   const seek = (to: number) => {
     const m = main.current;
     if (!m) return;
-    m.currentTime = Math.max(0, Math.min(to, (Number.isFinite(m.duration) ? m.duration : to) - 0.1));
-    setTime(m.currentTime);
+    const at = Math.max(0, Math.min(to, (Number.isFinite(m.duration) ? m.duration : to) - 0.1));
+    if (early(0)) carried.current = { at, playing: carried.current?.playing ?? !m.paused };
+    else m.currentTime = at;
+    setTime(at);
   };
   const skip = (by: number) => {
-    seek((main.current?.currentTime ?? 0) + by);
+    seek((carried.current?.at ?? main.current?.currentTime ?? 0) + by);
     say(`${by > 0 ? "+" : "−"}${Math.abs(by)}s`);
   };
   const louder = (by: number) => {
@@ -271,7 +281,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
     const m = main.current;
     // (Only when it is another address: the quality kept may be one this video doesn't come in.)
     const address = (h: number) => sourceOf(videos[0] ?? [], auto[0], h, failed)?.url;
-    if (m && address(height) !== address(quality)) carried.current = { at: m.currentTime, playing: !m.paused && !m.ended };
+    if (m && address(height) !== address(quality)) carried.current ??= { at: m.currentTime, playing: !m.paused && !m.ended };
     setQuality(height);
   };
   // A stream that won't play, or stopped: the MP4, from where it was.
@@ -297,6 +307,13 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
     m.currentTime = was.at;
     if (was.playing) void m.play().catch(() => {});
   };
+  /** The first can be sent anywhere: to where it was, or where it's asked to go on from. */
+  const ready = () => (carry(), told(), onReady());
+  const arrived = () => {
+    if (there.current[0]) return told();
+    there.current[0] = true;
+    ready();
+  };
   const caption = () => {
     if (!captioned) return;
     setCc(!cc);
@@ -314,6 +331,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
       seek(seconds);
       void main.current?.play().catch(() => {});
     },
+    goTo: seek,
     time: () => carried.current?.at ?? main.current?.currentTime ?? 0, // (where it's going on from, if the new address never got there)
   }));
 
@@ -646,13 +664,16 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
           title={isSmall(i) ? `${t("Click to swap, drag to move")} (X)` : undefined}>
           {i === 0 ? (
             <video ref={main} src={sources[0]!.streamed && byHls ? undefined : url} poster={posters[0] ?? undefined} preload="auto" playsInline className="size-full object-contain"
-              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), carry(), told(), onReady())} onError={() => wrong(0)}
-              onLoadedData={told} onCanPlay={() => (setBegun(true), told())} onStalled={told}
+              onLoadStart={() => void (there.current[0] = false)}
+              onLoadedMetadata={(e) => (shaped(0, e.currentTarget), early(0) ? told() : arrived())} onError={() => wrong(0)}
+              onLoadedData={told} onCanPlay={() => (setBegun(true), arrived())} onSuspend={(e) => e.currentTarget.readyState >= 1 && arrived()} onStalled={told}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
             <video ref={second} src={sources[1]!.streamed ? (byHls ? undefined : url) : begun ? url : undefined} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
-              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeking={seeks} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves} onCanPlay={keep}
+              onLoadStart={() => void (there.current[1] = false)}
+              onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeking={seeks} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves}
+              onCanPlay={() => ((there.current[1] = true), keep())} onSuspend={keep}
               onError={() => wrong(1)} />
           )}
           {two && (isSmall(i) || layout === "side") && (

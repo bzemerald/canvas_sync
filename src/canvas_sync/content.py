@@ -150,6 +150,7 @@ NEWS_VIEWS: dict[str, Callable[[str, str], bool]] = {
     "pages": lambda kind, _: kind == "page",
     "files": lambda kind, _: kind == "file",
     "ed": on_ed,
+    "recordings": lambda kind, _: kind == "recording",
 }
 
 
@@ -339,6 +340,9 @@ class CourseContent:
             out.sort(key=_ed_order)
         else:
             out.sort(key=lambda a: a.get("date") or "", reverse=True)
+        if kind == "recording":
+            watched = self.state.watched(self.id)
+            out = [x | {"watched": watched.get(x["id"])} for x in out]
         return out
 
     def ed_items(self) -> list[dict[str, Any]]:
@@ -359,6 +363,7 @@ class CourseContent:
         thread = (raw.get("ed") or {}).get("thread")
         return _summary(self.id, kind, doc_id, title, raw, self._is_new(kind, doc_id, raw)) | {
             "replies": thread["replies"] if thread else None,  # (on Ed: its answers and comments, once fetched)
+            "watched": self.state.watched(self.id).get(doc_id) if kind == "recording" else None,
             "cues": raw.get("cues"),  # (a recording's transcript: [seconds in, what's said])
             "html": html,
             "graded": how_graded(kind, raw),  # (on Gradescope: question by question, once its page was read; else "")

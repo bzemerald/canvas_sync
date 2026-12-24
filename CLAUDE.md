@@ -139,6 +139,9 @@ without the Canvas website or Finder.
     tries all that without signing in. Where they are is asked ahead and kept an hour (`src/lib/recordings.ts`,
     `ahead.ts`). In kaltura.py: opening a course's gallery takes 3 s, so it's kept open (`_GALLERIES`);
     a recording's page, a second; a player's session gives only its own recording's addresses.
+    How far into each you are is noted as it plays (`src/lib/watched.ts`: every 10 s, paused, left; its
+    last two minutes are its end), kept in state.db (`watched`), and where it goes on from. That's apart
+    from what's new: opening one marks it seen.
   - `src/lib/edge.ts`: an edge dragged to resize what's beside it (the sidebar's, a list's): the
     width is set on the element while it's dragged and told to React at the end.
   - `src/lib/peek.ts`: something put away that comes out over the page while the pointer is on its

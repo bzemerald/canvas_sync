@@ -567,3 +567,55 @@ def test_the_app_starts_a_download_and_says_which_are_running(synced: Path, fake
         started[0].state = "done"
         assert [d["state"] for d in api.get(f"{url}/downloads").json()] == ["done"]
         assert api.get(f"{url}/downloads").json() == []
+
+
+def test_new_recordings_are_news_until_opened(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    def new(e: Engine) -> set[str]:
+        return {i["id"] for i in content.CourseContent.of(e, 1).items("recording") if i["new"]}
+
+    with Engine(synced) as e:
+        e.state.mark_seen(1)
+        e.state.commit()
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert new(e) == {"1_ccc"}  # (the first time: only yesterday's, not the whole term's)
+    kal.add("1_old", "Last year's review", made=1_700_000_000)  # (put in the gallery now: news, however old)
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert new(e) == {"1_ccc", "1_old"}
+        counts = content.CourseContent.of(e, 1).overview()["new"]
+        assert counts["recordings"] == counts["total"] == 2
+        e.state.mark_seen(1, [("recording", "1_ccc")])  # (as opening it does)
+        content.mark_seen(e.state, 1, ["announcements"])
+        assert new(e) == {"1_old"}
+        content.mark_seen(e.state, 1, ["recordings"])
+        assert new(e) == set()
+        e.state.commit()
+    sync(synced, fake, kal)
+    with Engine(synced) as e:
+        assert new(e) == set()
+
+
+def test_how_far_a_recording_was_watched_is_kept(synced: Path, fake: FakeCanvas, kal: FakeKaltura, tmp_path: Path):
+    from fastapi.testclient import TestClient
+
+    from canvas_sync import server
+    from canvas_sync.config import Account
+
+    sync(synced, fake, kal)
+    app = server.create_app(Account(BASE, synced, "Test"), "s", prefs_path=tmp_path / "prefs.toml")
+    with TestClient(app, headers={"Authorization": "Bearer s"}) as api:
+        def watched() -> dict:
+            return {i["id"]: i["watched"] for i in api.get("/api/courses/1/items?kind=recording").json()}
+
+        url = "/api/courses/1/recordings/1_bbb/watched"
+        assert watched() == {"1_aaa": None, "1_bbb": None, "1_ccc": None}
+        assert api.put(url, json={"at": 61.5, "done": False}).status_code == 200
+        assert api.put(url, json={"at": 754.25, "done": False}).status_code == 200
+        assert watched()["1_bbb"] == {"at": 754.25, "done": False} and watched()["1_aaa"] is None
+        assert api.get("/api/courses/1/items/recording/1_bbb").json()["watched"] == {"at": 754.25, "done": False}
+        assert api.put(url, json={"at": -1, "done": False}).status_code == 400
+        assert api.put("/api/courses/1/recordings/1_no/watched", json={"at": 1, "done": False}).status_code == 404
+    sync(synced, fake, kal)  # (a sync leaves it)
+    with Engine(synced) as e:
+        assert e.state.watched(1) == {"1_bbb": {"at": 754.25, "done": False}}
