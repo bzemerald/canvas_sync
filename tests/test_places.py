@@ -1,4 +1,4 @@
-"""Places in the app (Pinned; a course's tabs, overview and Tools and links), and the things in them."""
+"""Places in the app (Favorites; a course's tabs, overview, Tools and links and pins), and the things in them."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import tomlkit
 from fastapi.testclient import TestClient
 
-from canvas_sync.config import Account, AppPrefs, Settings, load_pinned, migrate
+from canvas_sync.config import Account, AppPrefs, Settings, load_favorites, migrate
 from canvas_sync.places import CARD_VIEWS, TAB_VIEWS, Place, usual
 from canvas_sync.server import create_app
 from canvas_sync.things import Entry, Thing, entries, parse, view
@@ -154,7 +154,7 @@ overview_hidden = ["upcoming", "modules", "grades"]
 
 
 def test_older_config_and_prefs_are_rewritten(root, tmp_path, fake: FakeCanvas):
-    """config.toml and app.toml from before things had a type: each course's page, Pinned and the
+    """config.toml and app.toml from before things had a type: each course's page, Favorites and the
     default arrangement come out as they were."""
     fake.tabs = [{"id": "context_external_tool_5", "label": "Gradescope", "type": "external", "position": 3}]
     pull(root, fake)
@@ -163,7 +163,7 @@ def test_older_config_and_prefs_are_rewritten(root, tmp_path, fake: FakeCanvas):
     (tmp_path / "prefs.toml").write_text(OLD_PREFS)
     with client(root, tmp_path) as api:
         r = api.get("/api/courses/1/layout").json()
-        pinned = api.get("/api/pinned").json()
+        favorites = api.get("/api/favorites").json()
         other = api.get("/api/courses/2/layout").json()
 
     def shown(place: str) -> list[tuple]:
@@ -177,17 +177,17 @@ def test_older_config_and_prefs_are_rewritten(root, tmp_path, fake: FakeCanvas):
                                  ("search", None, ""), ("view", "tools", ""), ("view", "ed", "")]
     assert [e["courses"] for e in r["overview"] if e["type"] == "search"] == [[1]]  # (it searched this course)
     assert shown("links") == [("view", "canvas", ""), ("link", "https://math.test", "Course website")]
-    assert r["own"] == {"tabs": True, "overview": True, "links": True}
+    assert r["own"] == {"tabs": True, "overview": True, "links": True, "pins": False}
     # The syllabus card, added to a course following the default: shown, the rest as the default has them.
     assert [(e["view"], e["hidden"]) for e in other["overview"]] == [
         ("files", False), ("announcements", False), ("ed", False), ("tools", False), ("assignments", True),
         ("modules", True), ("grades", True), ("syllabus", False)]
-    # Pinned: a pinned page's old title was what it was called then; links' and smart folders' are names.
-    assert [(p["type"], p["title"]) for p in pinned] == [
+    # Favorites (Pinned, then): a page's old title was what it was called then; links' and smart folders' are names.
+    assert [(p["type"], p["title"]) for p in favorites] == [
         ("search", "Midterm"), ("folder", ""), ("doc", ""), ("link", "Course website"), ("search", "Old")]
 
     text = cfg.read_text(encoding="utf-8")
-    for old in ("hidden_tabs", "tab_items", "cards =", "hidden_links", "smart_folders", "x:t1", "name = "):
+    for old in ("hidden_tabs", "tab_items", "cards =", "hidden_links", "smart_folders", "[[pinned]]", "x:t1", "name = "):
         assert old not in text, old
     assert "# How canvas-sync lays out" in text  # (comments kept)
     assert not migrate(cfg)  # (once)
@@ -205,7 +205,7 @@ def test_putting_things_in_places(root, tmp_path, fake: FakeCanvas):
     page = {"type": "doc", "course": 1, "kind": "page", "id": "schedule"}
     with client(root, tmp_path) as api:
         usual_ = api.get("/api/courses/1/layout").json()
-        assert usual_["own"] == {"tabs": False, "overview": False, "links": False}
+        assert usual_["own"] == {"tabs": False, "overview": False, "links": False, "pins": False}
         assert usual_["tabs"][0] == {"type": "view", "course": 1, "view": "overview", "title": "", "hidden": False,
                                      "name": None, "exists": True, "in_course": 1, "own": True}
         # Each place says which things are its own (the rest were put there): Tools and links' are
@@ -248,8 +248,8 @@ def test_putting_things_in_places(root, tmp_path, fake: FakeCanvas):
     assert stored.tabs[0] == Entry(PAGE, "Syllabus") and stored.links[-1] == Entry(Thing("link", url="https://math.test"), "Site")
 
 
-def test_pinning_anything(root, tmp_path, fake: FakeCanvas):
-    """Pinned holds anything: each listed as it's called now, and whether it's still there."""
+def test_anything_in_favorites(root, tmp_path, fake: FakeCanvas):
+    """Favorites holds anything: each listed as it's called now, and whether it's still there."""
     fake.pages["schedule"] = {"url": "schedule", "title": "Schedule", "body": "<p>x</p>"}
     fake.tabs = [{"id": "context_external_tool_5", "label": "Gradescope", "type": "external", "position": 3}]
     pull(root, fake)
@@ -263,22 +263,54 @@ def test_pinning_anything(root, tmp_path, fake: FakeCanvas):
         {"type": "folder", "path": week1}, {"type": "folder", "path": COURSE},
     ]
     with client(root, tmp_path) as api:
-        got = api.put("/api/pinned", json={"entries": things}).json()
+        got = api.put("/api/favorites", json={"entries": things}).json()
         assert [(p["type"], p["name"], p["exists"], p["in_course"]) for p in got] == [
             ("file", "lec1.pdf", True, 1), ("doc", "Schedule", True, 1), ("module", "Week 1", True, 1),
             ("tool", "Gradescope", True, 1), ("doc", None, False, 1), ("link", None, True, None),
             ("view", None, True, 1), ("note", None, True, 1), ("search", None, True, None),
             ("folder", "01 Week 1", True, 1), ("course", "MATH 221", True, 1),  # (a course's own folder: the course)
         ]
-        assert api.put("/api/pinned", json={"entries": [{"type": "link", "url": "javascript:1"}]}).status_code == 400
+        assert api.put("/api/favorites", json={"entries": [{"type": "link", "url": "javascript:1"}]}).status_code == 400
         # Renaming a folder changes no path, so things in it stay where they are.
         api.put("/api/courses/1/layout/tabs", json={"entries": [{"type": "folder", "path": week1, "title": "Week"}]})
         api.post("/api/rename", json={"path": week1, "name": "Week One"})
-        assert [p["path"] for p in api.get("/api/pinned").json() if p["type"] in ("file", "folder")] == [
+        assert [p["path"] for p in api.get("/api/favorites").json() if p["type"] in ("file", "folder")] == [
             f"{COURSE}/Modules/01 Week 1/lec1.pdf", week1]
         assert api.get("/api/courses/1/layout").json()["tabs"][-1]["path"] == week1
-        # Hiding the course unpins all that's in it.
+        # Hiding the course takes away all that's in it.
         api.post("/api/courses/1/hide", json={"hidden": True})
-        assert [p["type"] for p in api.get("/api/pinned").json()] == ["link", "search"]
-    assert [e.thing.type for e in load_pinned(root / ".canvas/config.toml")] == ["link", "search"]
-    assert tomlkit.parse((root / ".canvas/config.toml").read_text(encoding="utf-8"))["pinned"][0]["title"] == "Site"
+        assert [p["type"] for p in api.get("/api/favorites").json()] == ["link", "search"]
+    assert [e.thing.type for e in load_favorites(root / ".canvas/config.toml")] == ["link", "search"]
+    assert tomlkit.parse((root / ".canvas/config.toml").read_text(encoding="utf-8"))["favorites"][0]["title"] == "Site"
+
+
+def test_favorites_were_pinned(root, tmp_path, fake: FakeCanvas):
+    """[[pinned]] is Favorites as they were called: rewritten when the backend starts, read as it is till then."""
+    pull(root, fake)
+    cfg = root / ".canvas/config.toml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + '\n[[pinned]]\ntype = "course"\ncourse = 1\ntitle = "Algebra"\n', encoding="utf-8")
+    assert load_favorites(cfg) == [Entry(Thing("course", course=1), "Algebra")]
+    with client(root, tmp_path) as api:
+        assert [(x["course"], x["title"]) for x in api.get("/api/favorites").json()] == [(1, "Algebra")]
+    data = tomlkit.parse(cfg.read_text(encoding="utf-8"))
+    assert "pinned" not in data and data["favorites"][0]["title"] == "Algebra"
+
+
+def test_pinning_to_the_top(root, tmp_path, fake: FakeCanvas):
+    """What's pinned to the top of its lists is a place of its course's: only its things, none of its own."""
+    fake.pages["schedule"] = {"url": "schedule", "title": "Schedule", "body": "<p>x</p>"}
+    pull(root, fake)
+    lec = f"{COURSE}/Modules/01 Week 1/lec1.pdf"
+    page = {"type": "doc", "course": 1, "kind": "page", "id": "schedule"}
+    with client(root, tmp_path) as api:
+        assert api.get("/api/pins").json() == [] == api.get("/api/courses/1/layout").json()["pins"]
+        r = api.put("/api/courses/1/layout/pins", json={"entries": [page, {"type": "file", "path": lec}]}).json()
+        assert [(x["type"], x["own"]) for x in r["pins"]] == [("doc", False), ("file", False)]
+        assert r["own"] == {"tabs": False, "overview": False, "links": False, "pins": False}  # (the rest as it was)
+        assert [(x["name"], x["in_course"]) for x in api.get("/api/pins").json()] == [("Schedule", 1), ("lec1.pdf", 1)]
+        for other in ({**page, "course": 2}, {"type": "folder", "path": "Fall 2026"}):
+            assert api.put("/api/courses/1/layout/pins", json={"entries": [other]}).status_code == 400, other
+        assert api.get("/api/favorites").json() == []  # (another thing altogether)
+        api.put("/api/courses/1/layout/pins", json={"entries": []})
+        assert api.get("/api/pins").json() == []
+    assert "course_layouts" not in tomlkit.parse((root / ".canvas/config.toml").read_text(encoding="utf-8"))

@@ -18,10 +18,10 @@
 *Who would've guessed that this week's homework is in the "01 Course Administration" module?*
 
 
-### **Pin what you use most.** 
-!["Dragging a hw file to pinned"](images/pin.gif)
+### **Keep what you use most at hand.** 
+!["Dragging a hw file to Favorites"](images/pin.gif)
 
-*Drag anything (homework folder,  equation sheet, an assignment, an announcement) to *Pinned* at the top of the sidebar.*
+*Drag anything (homework folder,  equation sheet, an assignment, an announcement) to *Favorites* at the top of the sidebar. Right-click it to pin it to the top of its own list.*
 
 
 ### **See what's new.** 
@@ -216,10 +216,10 @@ disk only if you download it.
 
 In `.canvas/config.toml`, besides the sync settings:
 
-- `[[pinned]]` is the sidebar's Pinned, each entry a thing of any kind.
+- `[[favorites]]` is the sidebar's Favorites, each entry a thing of any kind.
 - `[course_layouts.<id>]` is a course's page as you arranged it: its `tabs`, `overview` and
   `links`, each a list of the course's own things (and web links), with your name for each
-  and whether it's hidden.
+  and whether it's hidden; and `pins`, what's pinned to the top of its lists.
 - `[ed.courses]` says which Ed course each course is (0: none).
 - `[gradescope.courses]` says which course on Gradescope each course is (0: none).
 - `[assistant]` says what AI apps aren't shown (`withheld`), and the hidden courses they're
@@ -269,7 +269,7 @@ lti.py       opening a course's external tool as a signed-in browser does
 kaltura.py   lecture recordings (a course's Media Gallery): the list, transcripts, what plays, downloads
 gradescope.py  a course's assignments on Gradescope and what they got, read off its pages, slowly (off until turned on)
 things.py    what can be put somewhere (a thing), and how it's written down
-places.py    the places (Pinned; a course's tabs, overview, tools and links) and their rules
+places.py    the places (Favorites; a course's tabs, overview, tools and links, pins) and their rules
 content.py   what the app shows: overview, items, modules, tools
 browse.py    a folder as the app shows it: disk + Canvas status, links, deleted files
 thumbs.py    preview images for the app's icon view

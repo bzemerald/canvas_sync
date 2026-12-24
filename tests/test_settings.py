@@ -277,13 +277,13 @@ def test_hide_a_course(root, tmp_path, canvas, keychain):
         api.post("/api/sync", json={})
         wait_for_sync(api)
         api.post("/api/reindex")
-        api.put("/api/pinned", json={"entries": [{"type": "course", "course": 1}]})
+        api.put("/api/favorites", json={"entries": [{"type": "course", "course": 1}]})
         assert [h["title"] for h in api.get("/api/search", params={"q": "midterm"}).json()] == ["midterm.pdf"]
 
         assert api.post("/api/courses/1/hide", json={"hidden": True, "syncing": False}).json() == {"hidden": True, "excluded": True}
         [c] = api.get("/api/courses").json()
         assert (c["hidden"], c["excluded"]) == (True, True)
-        assert api.get("/api/pinned").json() == []  # unpinned
+        assert api.get("/api/favorites").json() == []  # unpinned
         assert api.get("/api/search", params={"q": "midterm"}).json() == []  # out of search...
         assert api.get("/api/search", params={"q": "midterm", "course": 1}).json()  # ...unless you ask for it
         canvas.put(102, "final.pdf", b"y")
@@ -311,10 +311,10 @@ def test_course_icons(root, tmp_path, keychain):
 
 def test_hide_a_whole_term(root, tmp_path, keychain):
     with client(Account(BASE, root), tmp_path) as api:
-        api.put("/api/pinned", json={"entries": [{"type": "course", "course": 2}]})
+        api.put("/api/favorites", json={"entries": [{"type": "course", "course": 2}]})
         r = api.post("/api/courses/hide", json={"courses": [1, 2, 3], "hidden": True, "syncing": False}).json()
         assert r == {"hidden": [1, 2, 3], "excluded": [1, 2, 3]}
-        assert api.get("/api/pinned").json() == []
+        assert api.get("/api/favorites").json() == []
         r = api.post("/api/courses/hide", json={"courses": [1, 2], "hidden": False, "syncing": True}).json()
         assert r == {"hidden": [], "excluded": []}
     settings = Settings.load(root / ".canvas" / "config.toml")

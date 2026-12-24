@@ -382,8 +382,8 @@ def test_ed_posts_are_found_and_go_anywhere_in_their_course(root, tmp_path, link
         api.put("/api/courses/1/layout/tabs", json={"entries": [*tabs, {**post, "title": "HW 3 Q&A", "hidden": False}]})
         tab = api.get("/api/courses/1/layout").json()["tabs"][-1]
         assert (tab["id"], tab["title"], tab["name"], tab["exists"]) == ("ed-9001", "HW 3 Q&A", "HW 3 megathread", True)
-        api.put("/api/pinned", json={"entries": [{**post, "title": "", "hidden": False}]})
-        assert api.get("/api/pinned").json()[0]["name"] == "HW 3 megathread"
+        api.put("/api/favorites", json={"entries": [{**post, "title": "", "hidden": False}]})
+        assert api.get("/api/favorites").json()[0]["name"] == "HW 3 megathread"
     assert Place("tabs", 2, [], []).holds(Thing("doc", course=1, kind="post", id="ed-9001")) is False
 
 

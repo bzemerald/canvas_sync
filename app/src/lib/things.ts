@@ -1,7 +1,7 @@
 // What the app can put somewhere (as the backend has it: src/canvas_sync/things.py): a course, a
 // folder or a file, an announcement / assignment / page, a module, a tool, a web link, a saved
-// search, a note, or one of a course's views (its overview, files, grades...). Places (Pinned; a
-// course's tabs, overview and Tools and links) are lists of entries: a thing, what you call it there,
+// search, a note, or one of a course's views (its overview, files, grades...). Places (Favorites; a
+// course's tabs, overview, Tools and links, and pins) are lists of entries: a thing, what you call it there,
 // whether it's hidden there. Anything can go anywhere; each place shows it its own way.
 import type { DocKind, Hit, Kind, ModuleItem } from "./api";
 
@@ -94,7 +94,7 @@ export const courseOf = (t: Thing): number | null => ("course" in t ? t.course :
 /** Whether a thing is a course's own: its views, documents, modules, tools and notes, the folders
  * and files in its folder, a search of just that course. Within a course anything goes anywhere;
  * between courses there's a border: a course's places take only its things (and web links, which
- * are no course's). Pinned is where things of different courses meet. */
+ * are no course's). Favorites is where things of different courses meet. */
 export function ofCourse(t: Thing, course: { id: number; dir: string }): boolean {
   switch (t.type) {
     case "link": return true;
@@ -146,6 +146,12 @@ export const putIn = <E extends Shown>(list: E[], shown: Thing[], entry: E, slot
 export const without = <E extends Thing>(list: E[], t: Thing) => list.filter((x) => !same(x, t));
 export const changed = <E extends Shown>(list: E[], t: Thing, change: { title?: string; hidden?: boolean }) =>
   list.map((x) => (same(x, t) ? { ...x, ...change } : x));
+
+/** A list with what's pinned in it first; those, and the rest, in the order they were in. */
+export function pinnedFirst<T>(list: T[], pinned: (x: T) => boolean): T[] {
+  const top = list.filter(pinned);
+  return top.length ? [...top, ...list.filter((x) => !pinned(x))] : list;
+}
 
 /** Where in `list` the `slot`th place among `shown` (some of it) is: before the one shown there,
  * or after the last one shown. */

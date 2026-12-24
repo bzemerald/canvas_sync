@@ -1,4 +1,4 @@
-"""Renaming folders in the app, and the pinned sidebar list."""
+"""Renaming folders in the app, and Favorites."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from canvas_sync import Engine, agent
 from canvas_sync.config import (
-    Account, ConfigError, Settings, change_things, needs_titles, old_folder_names, save_pinned, update_skip_folders,
+    Account, ConfigError, Settings, change_things, needs_titles, old_folder_names, save_favorites, update_skip_folders,
 )
 from canvas_sync.migrations import migrate_folder_names
 from canvas_sync.plan import Scope
@@ -134,7 +134,7 @@ def test_folders_renamed_on_disk_go_back_and_keep_their_names_in_the_app(root, f
     pull(root, fake)
     before = tree(root)
     cfg = root / ".canvas/config.toml"
-    save_pinned(cfg, [Entry(Thing("folder", path=WEEK1)), Entry(Thing("file", path=f"{WEEK1}/lec1.pdf"))])
+    save_favorites(cfg, [Entry(Thing("folder", path=WEEK1)), Entry(Thing("file", path=f"{WEEK1}/lec1.pdf"))])
     with Engine(root) as e:
         e.reindex()
     renamed_on_disk(root, {MOD: "课件", WEEK1: "第一周"})
@@ -146,7 +146,7 @@ def test_folders_renamed_on_disk_go_back_and_keep_their_names_in_the_app(root, f
     assert (root / LINK).read_bytes() == b"v1" and not (root / COURSE / "课件").exists()
     assert names(root) == {MOD: "课件", WEEK1: "第一周"}
     assert old_folder_names(cfg) is None and "on_local_move" not in cfg.read_text(encoding="utf-8")
-    assert [e.thing.path for e in Settings.load(cfg).pinned] == [WEEK1, f"{WEEK1}/lec1.pdf"]
+    assert [e.thing.path for e in Settings.load(cfg).favorites] == [WEEK1, f"{WEEK1}/lec1.pdf"]
     with Engine(root) as e:
         assert e.status() == []
         assert [h.path for h in e.search("lec1")] == [f"{WEEK1}/lec1.pdf"]
@@ -346,12 +346,12 @@ def test_names_from_folders_become_titles_once(root, fake):
 
 
 def test_api_rename_and_pin(api, root):
-    assert api.put("/api/pinned", json={"entries": [{"type": "folder", "path": WEEK1}]}).json() == [
+    assert api.put("/api/favorites", json={"entries": [{"type": "folder", "path": WEEK1}]}).json() == [
         {"type": "folder", "path": WEEK1, "title": "", "hidden": False, "name": "01 Week 1", "exists": True, "in_course": 1,
          "own": False}
     ]
     assert api.post("/api/rename", json={"path": WEEK1, "name": "Week One"}).status_code == 200
-    assert api.get("/api/pinned").json()[0]["path"] == WEEK1
+    assert api.get("/api/favorites").json()[0]["path"] == WEEK1
     assert api.get("/api/folder-titles").json() == {WEEK1: "Week One"}
     assert api.post("/api/rename", json={"path": ".canvas", "name": "y"}).status_code == 400
     assert api.post("/api/rename", json={"path": "../x", "name": "y"}).status_code == 400
@@ -366,12 +366,12 @@ def test_api_rename_and_pin(api, root):
 def test_pinned_courses(api, root):
     cfg = root / ".canvas/config.toml"
     # A course's own folder pinned is the course.
-    save_pinned(cfg, [Entry(Thing("folder", path=COURSE))])
+    save_favorites(cfg, [Entry(Thing("folder", path=COURSE))])
     course = {"type": "course", "course": 1, "title": "", "hidden": False, "name": "MATH 221", "exists": True, "in_course": 1,
               "own": False}
-    assert api.get("/api/pinned").json() == [course]
+    assert api.get("/api/favorites").json() == [course]
     assert 'type = "course"' in cfg.read_text(encoding="utf-8")
     api.put("/api/courses/1/title", json={"title": "Linear Algebra"})
-    assert api.get("/api/pinned").json()[0]["name"] == "Linear Algebra"  # by id: renaming doesn't matter
+    assert api.get("/api/favorites").json()[0]["name"] == "Linear Algebra"  # by id: renaming doesn't matter
     api.put("/api/terms/title", json={"term": "Fall 2026", "title": "2026 秋"})
     assert api.get("/api/courses").json()[0]["term_label"] == "2026 秋"

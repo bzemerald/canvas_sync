@@ -113,7 +113,7 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 # "Fall 2026/MATH 221/Modules/01 Week 1" = "Week 1 - Vectors"
 
 # A course's page in the app, arranged for it: its tabs, the cards on its overview, and what's in
-# its Tools and links. Each is a list of the course's things (written as in [[pinned]] below, leaving
+# its Tools and links. Each is a list of the course's things (written as in [[favorites]] below, leaving
 # out `course`; folders and files in its folder; web links too), each with a `title` of your own
 # if you like, and `hidden = true` to hide it. A course's views are its own (overview, modules,
 # announcements, ed (what it has on Ed), assignments, grades, files, syllabus, pages; on the
@@ -128,6 +128,8 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 #     ...
 # ]
 # overview = [{type = "note", id = "a1b2"}, {type = "folder", path = "Fall 2026/MATH 221/Files/Labs"}]
+# And what's pinned to the top of the lists it's in (announcements, assignments, a folder's files...):
+# pins = [{type = "doc", kind = "announcement", id = "9001"}, {type = "module", module = 678}]
 # links = [{type = "link", url = "https://math221.example.edu", title = "Course website"}]
 
 [sidebar]
@@ -136,7 +138,7 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 # term_order = ["Fall 2026", "Spring 2026"]
 # course_order = [12345, 67890]
 
-# The app's sidebar: what's pinned (Pinned), in order, each with a `title` of your own if you like.
+# The app's sidebar: your Favorites, in order, each with a `title` of your own if you like.
 # Anything can be:
 #   type = "course", course = 12345
 #   type = "folder", path = "Fall 2026/MATH 221/Modules"         (relative to this folder)
@@ -149,7 +151,7 @@ on_remote_delete = "keep"       # removed from Canvas: keep | delete_if_unmodifi
 #   type = "view", course = 12345, view = "assignments"          (one of a course's views)
 #   type = "search", query = "mt1"                               (a smart folder: a saved search)
 #
-# [[pinned]]
+# [[favorites]]
 # type = "search"
 # title = "Midterm 1"
 # query = "mt1"
@@ -178,10 +180,11 @@ ICON_KEYS = ("icon", "color", "emoji")
 @dataclass
 class CourseLayout:
     """A course's places in the app, as stored for it (see places.py): its tabs, its overview,
-    its Tools and links (links)."""
+    its Tools and links (links), and what's pinned to the top of its lists (pins)."""
     tabs: list[Entry] = field(default_factory=list)
     overview: list[Entry] = field(default_factory=list)
     links: list[Entry] = field(default_factory=list)
+    pins: list[Entry] = field(default_factory=list)
 
     @classmethod
     def parse(cls, d: dict[str, Any], course: int, tools: list[int] | None = None) -> CourseLayout:
@@ -253,7 +256,7 @@ class Settings:
     course_icons: dict[int, dict[str, str]] = field(default_factory=dict)  # {icon, color} or {emoji}
     course_layouts: dict[int, CourseLayout] = field(default_factory=dict)  # courses' pages, as arranged
     abbreviations: dict[str, list[str]] = field(default_factory=dict)
-    pinned: list[Entry] = field(default_factory=list)  # Pinned
+    favorites: list[Entry] = field(default_factory=list)  # Favorites, in the sidebar
     folder_titles: dict[str, str] = field(default_factory=dict)
     skip_folders: list[str] = field(default_factory=list)
     term_order: list[str] = field(default_factory=list)   # the sidebar, as you arranged it
@@ -303,7 +306,7 @@ class Settings:
                 str(k).lower(): [x.lower() for x in _strings(v)]
                 for k, v in data.get("search", {}).get("abbreviations", {}).items()
             },
-            pinned=_pinned(data),
+            favorites=_favorites(data),
             folder_titles={str(k).strip("/"): str(v) for k, v in data.get("folder_titles", {}).items()},
             skip_folders=[str(x).strip("/") for x in layout.get("skip_folders", [])],
             term_order=[str(x) for x in sidebar.get("term_order", [])],
@@ -420,14 +423,17 @@ def save_shares_folder(path: Path, on: bool) -> None:
             del doc["assistant"]
 
 
-def _pinned(data: dict[str, Any]) -> list[Entry]:
-    """Pinned. ([[smart_folders]] is where smart folders were before anything could be pinned.)"""
-    tables = [x for x in [*data.get("pinned", []), *data.get("smart_folders", [])] if isinstance(x, dict)]
+OLD_FAVORITES = ("pinned", "smart_folders")  # where they were: [[pinned]], and before that just smart folders
+
+
+def _favorites(data: dict[str, Any]) -> list[Entry]:
+    """Favorites, wherever they're written."""
+    tables = [x for key in ("favorites", *OLD_FAVORITES) for x in data.get(key, []) if isinstance(x, dict)]
     return once(old_pinned(x) if is_old(x) else parse_entry(x) for x in tables)
 
 
-def load_pinned(path: Path) -> list[Entry]:
-    return _pinned(tomlkit.parse(path.read_text(encoding="utf-8")).unwrap())
+def load_favorites(path: Path) -> list[Entry]:
+    return _favorites(tomlkit.parse(path.read_text(encoding="utf-8")).unwrap())
 
 
 def _dump(doc: Any) -> str:
@@ -451,10 +457,10 @@ def _rows(items: list[Entry], home: int | None = None) -> Any:
     return a.multiline(True)
 
 
-def save_pinned(path: Path, items: list[Entry]) -> None:
-    """Pinned, in order."""
+def save_favorites(path: Path, items: list[Entry]) -> None:
+    """Favorites, in order."""
     with _editing(path, spaced=True) as doc:
-        for key in ("pinned", "smart_folders"):
+        for key in ("favorites", *OLD_FAVORITES):
             if key in doc:
                 del doc[key]
         if items:
@@ -463,14 +469,14 @@ def save_pinned(path: Path, items: list[Entry]) -> None:
                 t = tomlkit.table()
                 t.update(e.to_dict(compact=True))
                 aot.append(t)
-            doc["pinned"] = aot
+            doc["favorites"] = aot
 
 
 def change_things(path: Path, change: Callable[[Thing], Thing]) -> None:
-    """Every thing in every place (Pinned, courses' pages) as `change` makes it."""
-    with _writing:  # (the courses' pages, then Pinned: as one change)
+    """Every thing in every place (Favorites, courses' pages) as `change` makes it."""
+    with _writing:  # (the courses' pages, then Favorites: as one change)
         s = Settings.load(path)
-        pinned = [Entry(change(e.thing), e.title, e.hidden) for e in s.pinned]
+        favorites = [Entry(change(e.thing), e.title, e.hidden) for e in s.favorites]
         with _editing(path, spaced=True) as doc:
             for course, layout in s.course_layouts.items():
                 for place in PLACES:
@@ -478,8 +484,8 @@ def change_things(path: Path, change: Callable[[Thing], Thing]) -> None:
                     moved = [Entry(change(e.thing), e.title, e.hidden) for e in now]
                     if moved != now:
                         _put_place(doc, course, place, moved)
-        if pinned != s.pinned:
-            save_pinned(path, pinned)
+        if favorites != s.favorites:
+            save_favorites(path, favorites)
 
 
 def save_sidebar_order(path: Path, terms: list[str] | None = None, courses: list[int] | None = None) -> None:
@@ -669,7 +675,7 @@ def _put_place(doc: Any, course_id: int, place: str, items: list[Entry]) -> None
 
 
 def save_course_place(path: Path, course_id: int, place: str, items: list[Entry]) -> None:
-    """One of a course's places as arranged for it (tabs, overview, links); [] : nothing of its own."""
+    """One of a course's places as arranged for it (tabs, overview, links, pins); [] : nothing of its own."""
     if place not in PLACES:
         raise ConfigError(f"no place {place!r}; places are {PLACES}")
     with _editing(path, spaced=True) as doc:
@@ -693,21 +699,22 @@ def add_titles(path: Path, courses: dict[int, str], terms: dict[str, str]) -> No
 
 
 def needs_migration(path: Path) -> bool:
-    """config.toml has things written the old way (before things had a type: see things.py)."""
+    """config.toml has things written the old way (before things had a type: see things.py), or Favorites
+    where they were."""
     data = tomlkit.parse(path.read_text(encoding="utf-8")).unwrap()
     layouts = [v for v in data.get("course_layouts", {}).values() if isinstance(v, dict)]
-    return "smart_folders" in data or any(is_old(x) for x in data.get("pinned", [])) or any(map(is_old_layout, layouts))
+    return any(key in data for key in OLD_FAVORITES) or any(map(is_old_layout, layouts))
 
 
 def migrate(path: Path, tools: Callable[[int], list[int]] | None = None) -> bool:
     """Write what config.toml has the old way the new way. `tools`: a course's tools, in Canvas's
     order. True if there was any."""
-    with _writing:  # (Pinned, then the courses' pages: as one change)
+    with _writing:  # (Favorites, then the courses' pages: as one change)
         if not needs_migration(path):
             return False
         data = tomlkit.parse(path.read_text(encoding="utf-8")).unwrap()
         old_layouts = {int(k): v for k, v in data.get("course_layouts", {}).items() if isinstance(v, dict) and is_old_layout(v)}
-        save_pinned(path, Settings.load(path).pinned)
+        save_favorites(path, Settings.load(path).favorites)
         with _editing(path, spaced=True) as doc:
             for course, table in old_layouts.items():
                 doc["course_layouts"][str(course)] = tomlkit.table()

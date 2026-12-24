@@ -14,7 +14,7 @@ without the Canvas website or Finder.
   should be able to make every course look alike. Within a course, be extremely flexible:
   anything of it can be put anywhere in it, and most things can be renamed or hidden. Between
   courses, keep a clear border: a course's places hold only its own things (and web links);
-  Pinned is the one place where courses meet. Build new features on the one model below (things
+  Favorites is the one place where courses meet. Build new features on the one model below (things
   in places), not beside it; a special case for one kind of thing or one place is a smell.
 - Frontend and UX decisions are Claude's: make them, say what was decided in the report, and
   don't ask the user to choose.
@@ -35,7 +35,7 @@ without the Canvas website or Finder.
 
 - `src/canvas_sync/`: the Python package.
   - `things.py`: what can be put somewhere (a thing), and how it's written down; the old formats.
-  - `places.py`: the places (Pinned; a course's tabs, overview, Tools and links), their rules.
+  - `places.py`: the places (Favorites; a course's tabs, overview, Tools and links, pins), their rules.
   - `cli.py`: the `canvas` command.
   - `engine.py`, `plan.py`, `execute.py`: sync. `sync.py`: what a sync does after Canvas (Ed,
     the index, meaning), for the app and `canvas pull` alike.
@@ -84,7 +84,7 @@ without the Canvas website or Finder.
   - `content.py`: what the app shows (overview, items, modules, tools).
   - `notes.py`: the notes typed in the app (`.canvas/notes`).
   - `server.py`: the app's HTTP API (`canvas serve`): it puts `routes/` together (`account.py`:
-    Settings, the account, Ed, AI apps; `courses.py`: courses, their pages and places, Pinned;
+    Settings, the account, Ed, AI apps; `courses.py`: courses, their pages and places, Favorites;
     `files.py`; `search.py`, with search by meaning; `opening.py`: opening things outside the
     app). `backend.py`: what they share (`Backend`: the account, the sync running, an Engine per
     request; `reading`: one that takes turns, for a route that reads a lot and writes nothing: several
@@ -127,8 +127,8 @@ without the Canvas website or Finder.
     course's tabs (which tab shows a thing, the tab at the end); `navigation.test.ts`.
   - `src/lib/useSync.ts`: the sync as the window follows it (polling, starting one, signing in
     again quietly when a browser sign-in expired).
-  - `src/MainWindow.tsx`: the window: its state, going places, menus, pinning. What it's
-    drawn with: `src/components/Sidebar.tsx` (Pinned's list, terms, rows, the sync status),
+  - `src/MainWindow.tsx`: the window: its state, going places, menus, favorites and pins. What it's
+    drawn with: `src/components/Sidebar.tsx` (Favorites, terms, rows, the sync status),
     `Toolbar.tsx` (breadcrumb, search box), `Notice.tsx`, `Results.tsx` (a smart folder's).
   - `src/components/CourseView.tsx`: tabs, readers, modules, grades.
   - `src/components/Player.tsx`: a recording's player: its video, or its two (camera and screen)
@@ -213,7 +213,7 @@ without the Canvas website or Finder.
     an address (as urls.py).
   - `src/components/Things.tsx`: a thing's name, icon, menu; dragging it (`useThing`).
   - `src/components/Place.ts`: what's done in any place (`usePlace`: put, move, rename, hide,
-    take away with Undo, its part of a menu) and its dragging (`usePlaceDrag`). Pinned, the tabs,
+    take away with Undo, its part of a menu) and its dragging (`usePlaceDrag`). Favorites, the tabs,
     the cards and Tools and links all go through it: a new place should too.
   - `src-tauri/` starts `.venv/bin/canvas serve --exit-with-stdin` (on Windows `python -m
     canvas_sync`: Smart App Control may block `.venv\Scripts\canvas.exe`, which is unsigned; the
@@ -264,7 +264,7 @@ without the Canvas website or Finder.
   own color. A new token is made from the three (`--base`, `--ink`, `--accent`), not given a value.
 - **Things and places** (the model everything is built on):
   - A *thing* is `{type, ...}`: course, folder, file, doc (announcement / assignment / page; post,
-    on Ed; recording, on Kaltura; Ed's ids are `ed-<id>`, Gradescope's `gs-<id>`), module, tool, link, search (a smart folder is a search pinned),
+    on Ed; recording, on Kaltura; Ed's ids are `ed-<id>`, Gradescope's `gs-<id>`), module, tool, link, search (a smart folder is a search in Favorites),
     note, view (one of a course's views: overview, modules, announcements, ed (what it has on
     Ed), assignments, grades, files, syllabus, pages, recordings, tools = Tools and links, canvas). Same
     fields in config.toml, the API and the app.
@@ -272,17 +272,21 @@ without the Canvas website or Finder.
     from (`on_ed` in content.py, `fromEd` in the app: an announcement or post whose id starts `ed-`), not a kind: what's new
     in a view is counted and marked by view (`NEWS_VIEWS`), and an announcement on Ed counts in both.
   - A *place* is a list of entries: a thing, `title` (your name for it there; "" = its own),
-    `hidden`. Places: `pinned` (anything), and per course `tabs`, `overview`, `links`, which
+    `hidden`. Places: `favorites` (anything), and per course `tabs`, `overview`, `links`, `pins`, which
     hold only the course's things (`Place.holds`, `ofCourse` in the app): its views, documents,
     modules, tools, notes, folders and files in its folder, searches of just it; web links.
   - A course's places have *own* things (its views; in links its tools, syllabus, Canvas):
     hidden, never taken away. The rest were put there, and can be taken away (with Undo).
   - A course's tabs and overview follow the default (app.toml) until arranged: then what's
     stored has own things in it. `Place.arranged/settle/added` in places.py; the app sends
-    whole lists (`PUT /pinned`, `PUT /courses/<id>/layout/<place>`), the backend settles them.
+    whole lists (`PUT /favorites`, `PUT /courses/<id>/layout/<place>`), the backend settles them.
+  - *Pinned* is to the top of the lists a thing is in (`pins`: announcements, assignments, Ed, pages,
+    recordings, grades, modules, a folder's files). A list that has them says so to `useThing`
+    (`list`: Pin to top in the menu), orders itself with `pinnedFirst` and marks them (`PinMark`); what's
+    searched for stays best first. The window has every course's (`GET /pins`: All files shows them too).
   - In the app: `open(thing)` opens anything where it opens; `ways(thing)` is what its menu
     offers; each place renders a thing its own way (a tab shows it, a card sums it up).
-  - Old config formats (pinned without `type`, `tab_items`, `cards`, `hidden_links`, app.toml's
+  - Old config formats (`[[pinned]]`, which Favorites was, `type` or not; `tab_items`, `cards`, `hidden_links`, app.toml's
     `tab_order`...) are read by `old_*` in things.py and rewritten once, when the server starts (migrations.py: `update`).
     (`[folder_names]` also moves folders, so it's undone where anything starts, the command line
     and `canvas mcp` too: `migrate_folder_names`.)
@@ -295,14 +299,14 @@ without the Canvas website or Finder.
   - `lib/dropZones.ts` (`useDropZone`): places that take drops. The innermost under the pointer
     takes it; places inside one another don't take each other's items.
   - `useThing()(entry)` (components/Things.tsx) makes anything on screen draggable to a place,
-    with `ways` + Pin in its right-click menu.
+    with `ways` + Add to favorites in its right-click menu.
   - `lib/dragOut.ts` (trackDrag's `out`): files, folders and courses dragged past the window's
     edge become the system's drag (Finder, the desktop, other apps); back over the window, a
     place can still take them.
 - **Where settings live:**
   - `<sync folder>/.canvas/config.toml`: sync rules, and app things tied to courses:
-    - `[[pinned]]`: Pinned, entries of any thing.
-    - `[course_layouts.<id>]`: `tabs`, `overview`, `links`, each a list of entries (the
+    - `[[favorites]]`: Favorites, entries of any thing.
+    - `[course_layouts.<id>]`: `tabs`, `overview`, `links`, `pins`, each a list of entries (the
       course's own things leave out `course`).
     - `[course_titles]` (by course id), `[term_titles]` (by the term's name on Canvas),
       `[folder_titles]` (by the folder's path): what the app calls them; on disk they keep their

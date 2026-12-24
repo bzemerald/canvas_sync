@@ -1,5 +1,5 @@
 """The courses: which sync, what each has (content.py), how they're called and arranged
-(places.py), Pinned, the sidebar."""
+(places.py), Favorites, the sidebar."""
 
 from __future__ import annotations
 
@@ -18,12 +18,12 @@ from pydantic import BaseModel
 from .. import content, ed, gradescope, kaltura, notes
 from ..api import Auth, CanvasError
 from ..backend import Backend, SyncRequest
-from ..config import save_course_place, save_pinned, save_sidebar_order, set_course_icon, set_courses_syncing
+from ..config import save_course_place, save_favorites, save_sidebar_order, set_course_icon, set_courses_syncing
 from ..content import news, news_counts
 from ..courses import course_label, rename_course, rename_term
 from ..engine import Engine
 from ..models import Course, Document
-from ..places import as_course, course_layout, course_place, describe, hide_courses
+from ..places import as_course, course_layout, course_place, describe, hide_courses, pins
 from ..sync import in_menus
 from ..things import NOTE_ID, PLACES, Entry, once, parse_entry
 
@@ -432,22 +432,28 @@ def routes(b: Backend) -> APIRouter:
             out.append(entry)
         return once(out)
 
-    @r.get("/pinned")
-    def pinned() -> list[dict[str, Any]]:
-        """Pinned: what's pinned, in order, each as it's called now."""
+    @r.get("/favorites")
+    def favorites() -> list[dict[str, Any]]:
+        """Favorites, in order, each as it's called now."""
         with b.engine() as e:
-            items = as_course(e.settings.pinned, e.layout.course_dirs(e.state.courses()))
-            if items != e.settings.pinned:
-                save_pinned(b.config(), items)
+            items = as_course(e.settings.favorites, e.layout.course_dirs(e.state.courses()))
+            if items != e.settings.favorites:
+                save_favorites(b.config(), items)
             return describe(items, e)
 
-    @r.put("/pinned")
-    def arrange_pinned(req: PlaceRequest) -> list[dict[str, Any]]:
-        """Pinned as it should be: anything, in this order."""
+    @r.put("/favorites")
+    def arrange_favorites(req: PlaceRequest) -> list[dict[str, Any]]:
+        """Favorites as they should be: anything, in this order."""
         items = place_entries(req)
         with b.engine() as e:
-            save_pinned(b.config(), as_course(items, e.layout.course_dirs(e.state.courses())))
-        return pinned()
+            save_favorites(b.config(), as_course(items, e.layout.course_dirs(e.state.courses())))
+        return favorites()
+
+    @r.get("/pins")
+    def all_pins() -> list[dict[str, Any]]:
+        """What's pinned to the top of its lists, in every course (a course's: PUT its place `pins`)."""
+        with b.engine() as e:
+            return pins(e)
 
     def known(name: str) -> None:
         if name not in PLACES:
@@ -455,7 +461,7 @@ def routes(b: Backend) -> APIRouter:
 
     @r.get("/courses/{course_id}/layout")
     def layout_of(course_id: int) -> dict[str, Any]:
-        """The course's page: its tabs, overview and Tools and links, each with all it holds, in order."""
+        """The course's page: its tabs, overview, Tools and links and pins, each with all it holds, in order."""
         with b.engine() as e:
             return course_layout(e, b.prefs(), course_id)
 

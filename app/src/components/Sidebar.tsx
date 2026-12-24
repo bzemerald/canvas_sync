@@ -1,4 +1,4 @@
-// The sidebar's pieces: Pinned's list, a term and its courses, a row, a section's header; the sync
+// The sidebar's pieces: Favorites, a term and its courses, a row, a section's header; the sync
 // status at its top and the update notice at its foot. What they show and do is the main window's.
 import { ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
@@ -48,29 +48,29 @@ export function arrange(list: Course[], order: SidebarOrder): TermGroup[] {
     .map(({ label, key, courses }) => ({ label, key, courses }));
 }
 
-/** Pinned: what's pinned, in the order you put it in. Anything dropped on it is pinned where you let
- * go (a line shows where); dragged off it, it's unpinned. */
-export function PinnedSection({ place, collapsed, header, empty, render, onPin, onUnpin }: {
-  place: Place; // Pinned
+/** Favorites, in the order you put them in. Anything dropped on it is put where you let go (a line
+ * shows where); dragged off it, it's removed. */
+export function FavoritesSection({ place, collapsed, header, empty, render, onAdd, onRemove }: {
+  place: Place; // Favorites
   collapsed: boolean;
   header: React.ReactNode;
   empty: React.ReactNode;
   render: (item: Shown) => React.ReactNode;
-  onPin: (entry: Shown, at?: number) => void;
-  onUnpin: (item: Shown) => void; // dragged off the list
+  onAdd: (entry: Shown, at?: number) => void;
+  onRemove: (item: Shown) => void; // dragged off the list
 }) {
   const items = place.entries;
   const list = useRef<HTMLDivElement>(null);
   const slotAt = (_x: number, y: number) => {
-    const rows = Array.from(list.current?.querySelectorAll<HTMLElement>(":scope > [data-pin]") ?? []);
+    const rows = Array.from(list.current?.querySelectorAll<HTMLElement>(":scope > [data-favorite]") ?? []);
     const i = rows.findIndex((el) => {
       const r = el.getBoundingClientRect();
       return y < r.top + r.height / 2;
     });
     return i < 0 ? rows.length : i;
   };
-  // (What's pinned can be dragged onto a course's tabs, its overview, too.)
-  const { zone, drag } = usePlaceDrag(place, "y", { slotAt, drop: (entry, at) => onPin(entry, collapsed ? undefined : at), off: onUnpin });
+  // (They can be dragged onto a course's tabs, its overview, too.)
+  const { zone, drag } = usePlaceDrag(place, "y", { slotAt, drop: (entry, at) => onAdd(entry, collapsed ? undefined : at), off: onRemove });
   const over = zone.state === "over" && !collapsed && items.length > 0;
   const line = (
     <div aria-hidden className="relative h-0">
@@ -88,7 +88,7 @@ export function PinnedSection({ place, collapsed, header, empty, render, onPin, 
         // from where the pointer is, for dragging there).
         <div className="grid">
           <div className={`[grid-area:1/1] ${zone.state === "idle" ? "" : "invisible"}`}>{empty}</div>
-          <p className={`[grid-area:1/1] self-center px-2 py-2 text-xs text-muted ${zone.state === "idle" ? "invisible" : ""}`}>{t("Drop here to pin")}</p>
+          <p className={`[grid-area:1/1] self-center px-2 py-2 text-xs text-muted ${zone.state === "idle" ? "invisible" : ""}`}>{t("Drop here to add to favorites")}</p>
         </div>
       )}
       {!collapsed && (
@@ -96,7 +96,7 @@ export function PinnedSection({ place, collapsed, header, empty, render, onPin, 
           {items.map((item, i) => (
             <Fragment key={thingKey(item)}>
               {over && zone.slot === i && line}
-              <div data-pin {...drag.item(i)}>{render(item)}</div>
+              <div data-favorite {...drag.item(i)}>{render(item)}</div>
             </Fragment>
           ))}
           {over && zone.slot === items.length && line}
@@ -144,8 +144,8 @@ export function TermSection({ group, sectionRef, grab, collapsed, editor, onTogg
   );
 }
 
-/** Where a pinned folder or file is, for its subtitle: its course (or term), else its parent folder. */
-export function pinnedWhere(path: string, c: Course | null): string {
+/** Where a favorite folder or file is, for its subtitle: its course (or term), else its parent folder. */
+export function favoriteWhere(path: string, c: Course | null): string {
   if (c && path === c.dir) return c.term_label ?? "";
   if (c) return c.label;
   return parentOf(path) || t("All files");

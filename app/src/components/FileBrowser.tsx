@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import type { Entry } from "../lib/api";
 import { isMac } from "../lib/keys";
-import { thingOfEntry, useThings } from "./Things";
+import { PinMark, thingOfEntry, useThings } from "./Things";
 import { MarqueeBox } from "../lib/selection";
 import { type ViewMode, useBrowser } from "./Browser";
 import { FileIcon } from "./FileIcon";
@@ -15,6 +15,7 @@ import { RenameInput } from "./RenameInput";
 import { IconMarks, NewDot, StatusBadges } from "./Status";
 import { Thumb } from "./Thumb";
 import { locale, t } from "../lib/i18n";
+import type { Thing } from "../lib/things";
 import { useReloads } from "../lib/useLoaded";
 
 export type { ViewMode };
@@ -43,6 +44,8 @@ interface Props {
 
 export const canRename = (e: Entry) => e.type === "dir" && !e.deleted;
 const pathOf = (e: Entry) => e.path;
+/** As what can be pinned to the top of its folder. */
+const pinnable = (e: Entry): Thing => ({ type: e.type === "dir" ? "folder" : "file", path: e.path });
 const present = (e: Entry) => !e.deleted;
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -80,7 +83,7 @@ export function FileBrowser({
   path, root, inline, missing: missingNote, marked, mode, showChanges, select, onNavigate, onOpen, onMenu, onFolderMenu, onDelete, onCopy,
   renaming, onStartRename, onRename, onRenameCancel,
 }: Props) {
-  const { courses } = useThings();
+  const { courses, isPinned } = useThings();
   const [listings, setListings] = useState<Record<string, Entry[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false); // the folder isn't there (a course with no files yet)
@@ -136,10 +139,10 @@ export function FileBrowser({
           : collator.compare(a.name, b.name);
         return (sort.desc ? -v : v) || collator.compare(a.name, b.name);
       };
-      const rank = (e: Entry) => (marked?.[e.path] ? 0 : e.type === "dir" ? 1 : 2);
+      const rank = (e: Entry) => (isPinned(pinnable(e)) ? -1 : marked?.[e.path] ? 0 : e.type === "dir" ? 1 : 2);
       return [...visible].sort((a, b) => rank(a) - rank(b) || cmp(a, b));
     },
-    [showChanges, sort, marked],
+    [showChanges, sort, marked, isPinned],
   );
 
   // The rows on screen, in order: expanded folders' children follow them (list view only).
@@ -279,6 +282,7 @@ export function FileBrowser({
                   ) : (
                     <span className={`truncate ${e.deleted ? "line-through" : ""} ${marked?.[e.path] || (showChanges && e.renamed_from) ? "max-w-[50%] shrink-0" : ""}`}>{e.name}</span>
                   )}
+                  <PinMark thing={pinnable(e)} />
                   {showChanges && e.renamed_from && <WasNamed name={e.renamed_from} className="min-w-0 shrink-[100] truncate text-xs" />}
                   {marked?.[e.path] && <span className="min-w-0 shrink-[100] truncate text-xs text-muted">{marked[e.path].note}</span>}
                   {e.link && (
@@ -310,6 +314,7 @@ export function FileBrowser({
                     <Thumb path={e.path} name={e.name} mtime={e.mtime} size={72} iconClass="size-12" />
                   )}
                   {e.link && <CornerUpRight className="absolute bottom-0 left-0 size-4 rounded bg-panel p-0.5 text-muted shadow" aria-label={t("Shortcut")} />}
+                  <PinMark thing={pinnable(e)} className="absolute -top-1 -left-1 rounded-full bg-panel p-1 shadow" />
                   <IconMarks entry={e} showChanges={showChanges} />
                 </div>
                 {renaming === e.path ? (

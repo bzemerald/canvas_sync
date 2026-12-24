@@ -243,8 +243,8 @@ function Page({ account, sync, onSync, onAccount }: SettingsProps) {
           }
         >
           <p className="text-fg-soft">{account?.auth === "session"
-            ? t("Your Canvas sign-in saved on this computer will be deleted, and syncing and external tools will stop working. Downloaded files, pinned items and settings stay, and pick up where they left off when you sign in again.")
-            : t("The token saved on this computer is deleted, so nothing syncs and external tools won't open. Downloaded files, pins and settings stay, ready for when you sign in again.")}</p>
+            ? t("Your Canvas sign-in saved on this computer will be deleted, and syncing and external tools will stop working. Downloaded files, favorites and settings stay, and pick up where they left off when you sign in again.")
+            : t("The token saved on this computer is deleted, so nothing syncs and external tools won't open. Downloaded files, favorites and settings stay, ready for when you sign in again.")}</p>
         </Dialog>
       )}
       {choosing && (

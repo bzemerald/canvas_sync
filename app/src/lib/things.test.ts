@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Shown, putAt, putIn, slotIndex, view } from "./things";
+import { type Shown, pinnedFirst, putAt, putIn, slotIndex, view } from "./things";
 
 const tab = (name: Parameters<typeof view>[1], hidden = false): Shown => ({ ...view(1, name), hidden });
 const views = (l: Shown[]) => l.map((x) => [(x as { view: string }).view, !!x.hidden]);
@@ -45,5 +45,13 @@ describe("what a place has of its own", () => {
   });
   it("isn't the next place's own for having been another's: put there, it can be taken away", () => {
     expect(putAt([overview], tools, 1).map((x) => x.own)).toEqual([true, false]);
+  });
+});
+
+describe("what's pinned", () => {
+  it("is first, and everything else in the order it was", () => {
+    const list = [5, 4, 3, 2, 1];
+    expect(pinnedFirst(list, (n) => n === 1 || n === 3)).toEqual([3, 1, 5, 4, 2]);
+    expect(pinnedFirst(list, () => false)).toBe(list); // (nothing to redraw)
   });
 });

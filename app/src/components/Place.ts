@@ -1,4 +1,4 @@
-// A place, in the app: a list of entries you arrange (Pinned; a course's tabs, its overview's cards,
+// A place, in the app: a list of entries you arrange (Favorites; a course's tabs, its overview's cards,
 // its Tools and links: see lib/things.ts). What can be done in one is the same wherever it is: put
 // something there, move it, rename it there, hide what's the place's own, take away what was put
 // there (with Undo). `usePlace` is that, over the place's list and whoever saves it; `usePlaceDrag`

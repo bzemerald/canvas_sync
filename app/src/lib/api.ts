@@ -501,9 +501,12 @@ export const startSync = (scope: Scope = {}) => post<SyncState>("/sync", scope);
 export const restorePreview = (scope: Scope) => post<{ files: FileStatus[] }>("/restore", { ...scope, dry_run: true });
 export const restore = (scope: Scope) => post<{ restored: string[] }>("/restore", scope);
 
-/** Pinned: what's pinned, in order (smart folders are searches pinned). */
-export const pinned = () => api<Placed[]>("/pinned");
-export const arrangePinned = (entries: Shown[]) => put<Placed[]>("/pinned", { entries });
+/** Favorites, in order (smart folders are searches there). */
+export const favorites = () => api<Placed[]>("/favorites");
+export const arrangeFavorites = (entries: Shown[]) => put<Placed[]>("/favorites", { entries });
+/** What's pinned to the top of its lists, in every course; and a course's, as they should be. */
+export const pins = () => api<Placed[]>("/pins");
+export const arrangePins = (course: number, entries: Shown[]) => put<unknown>(`/courses/${course}/layout/pins`, { entries });
 
 /** How the sidebar is arranged: terms (by Canvas's name for them) and courses, in order. */
 export interface SidebarOrder {

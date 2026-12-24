@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from canvas_sync import CanvasClient, Engine
 from canvas_sync.catalog import catalog
-from canvas_sync.config import Account, save_course_place, save_pinned, set_course_hidden
+from canvas_sync.config import Account, save_course_place, save_favorites, set_course_hidden
 from canvas_sync.things import Entry, Thing
 from canvas_sync.server import create_app
 from fake_canvas import BASE, COURSE, FakeCanvas, pull
@@ -61,7 +61,7 @@ def test_catalog_has_what_you_put_in_places_under_your_names(root, course):
     pull(root, course)
     cfg = root / CONFIG
     link = Thing("link", url="https://math221.example.edu")
-    save_pinned(cfg, [Entry(Thing("file", path=f"{COURSE}/Modules/01 Week 1/lec1.pdf"), "First lecture"),
+    save_favorites(cfg, [Entry(Thing("file", path=f"{COURSE}/Modules/01 Week 1/lec1.pdf"), "First lecture"),
                       Entry(Thing("search", query="mt", courses=(1,)), "Midterms")])
     save_course_place(cfg, 1, "links", [Entry(link, "Course website")])
     save_course_place(cfg, 1, "overview", [Entry(Thing("note", course=1, id="n1"))])
@@ -81,7 +81,7 @@ def test_catalog_has_what_you_put_in_places_under_your_names(root, course):
 
 def test_catalog_leaves_out_hidden_courses(root, course):
     pull(root, course)
-    save_pinned(root / CONFIG, [Entry(Thing("module", course=1, module=1))])
+    save_favorites(root / CONFIG, [Entry(Thing("module", course=1, module=1))])
     set_course_hidden(root / CONFIG, 1, True)
     with Engine(root) as e:
         assert catalog(e) == []

@@ -1,7 +1,7 @@
 // A course's overview: cards, arranged for the course. Its own: what's due, what was said, this
 // week's modules, new files, grades, its tools and links (Tools and links), its syllabus. And anything
 // of the course you put there: a folder, a file, a note, a page, a module, a search... wherever
-// the instructor keeps what matters. Drag a card by its title to move it (or onto Pinned, or the
+// the instructor keeps what matters. Drag a card by its title to move it (or onto Favorites, or the
 // tabs); drag something of the course onto the overview and it's a card where you let go (a tool
 // or a link goes into Tools and links). Right-click a card to rename it, hide it or take it away;
 // right-click between the cards (or Add a card) for the overview as a whole.
@@ -26,7 +26,7 @@ import { RenameInput } from "./RenameInput";
 import { RichText } from "./RichText";
 import { Loading, NewDot } from "./Status";
 import { Thumb } from "./Thumb";
-import { SourceTag, ThingIcon, pinItem, sections, thingName, useThing, useThings } from "./Things";
+import { SourceTag, ThingIcon, favoriteItem, sections, thingName, useThing, useThings } from "./Things";
 
 const GAP = 16; // px between cards
 
@@ -268,7 +268,7 @@ export function CourseOverview({ course, overview, cards, links, onArrange, onSa
   const cardMenu = (e: Shown): MenuItem[] => sections(
     isOwn(e) ? things.markRead(e) : things.ways(e),
     cardPlace.menu(e, { hide: t("Hide “{name}”", { name: titleOf(e) }), takeAway: t("Remove card"), danger: true }),
-    [pinItem(things, e)],
+    [favoriteItem(things, e)],
     isView(e, "tools") ? [{ label: t("Add a link…"), onSelect: () => setAddingLink(true) }] : [],
   );
 
@@ -530,7 +530,7 @@ function LinksList({ course, place, onAdd }: {
   const menu = (e: Shown): MenuItem[] => sections(
     things.ways(e),
     place.menu(e, { hide: t("Hide “{name}”", { name: name(e) }), takeAway: t("Remove link"), danger: true }),
-    [pinItem(things, e)],
+    [favoriteItem(things, e)],
   );
   // Dragged in from elsewhere: it goes where the link it's over (or nearest) was when it came
   // over the list; judged by what's drawn, the links making room would change the answer.

@@ -1,9 +1,9 @@
-"""The places things are put: Pinned in the sidebar, and each course's tabs, overview and Tools
-and links (its links). Each is a list of entries (see things.py).
+"""The places things are put: Favorites in the sidebar, and each course's tabs, overview, Tools
+and links (its links) and pins. Each is a list of entries (see things.py).
 
 Within a course anything goes anywhere; between courses there's a border. A course's places hold
 only its things: its views, documents, modules, tools and notes, the folders and files in its
-folder, searches of just that course; and web links, which are no course's. Pinned is where things
+folder, searches of just that course; and web links, which are no course's. Favorites is where things
 of different courses meet.
 
 A course's places have things of their own, which can be hidden but not taken away: its views
@@ -11,7 +11,9 @@ are its tabs, and its overview's cards; its tools, its syllabus and the course o
 links. The rest are what you put there. A course's tabs and overview follow the default
 arrangement (app.toml; any course's can be made it) unless arranged for the course: then what's
 stored for them has their own things in it, in their order. Its links are in the order Canvas
-has them, unless arranged too. Pinned has nothing of its own.
+has them, unless arranged too. Favorites has nothing of its own, nor have the pins: what you pinned
+to the top of the lists it's in (the course's announcements, its assignments, a folder's files...), which
+the app shows there first.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import content
-from .config import AppPrefs, CourseLayout, save_pinned, set_courses_hidden
+from .config import AppPrefs, CourseLayout, save_favorites, set_courses_hidden
 from .courses import course_label
 from .paths import under
 from .things import PLACES, Entry, Thing, at_home, course_thing, once, view
@@ -32,6 +34,7 @@ TAB_VIEWS = ("overview", "modules", "announcements", "ed", "assignments", "grade
              "recordings")
 CARD_VIEWS = ("assignments", "announcements", "ed", "modules", "files", "grades", "tools", "syllabus")
 LINK_VIEWS = ("syllabus", "canvas")
+OWN_VIEWS: dict[str, tuple[str, ...]] = {"tabs": TAB_VIEWS, "overview": CARD_VIEWS, "links": LINK_VIEWS, "pins": ()}
 USUALLY_HIDDEN = {"overview": ("syllabus",)}
 
 
@@ -47,7 +50,7 @@ class Place:
 
     def __init__(self, name: str, course: int, tools: list[int], default: list[Entry], dir: str | None = None):
         self.name, self.course, self.dir = name, course, dir
-        views = TAB_VIEWS if name == "tabs" else CARD_VIEWS if name == "overview" else LINK_VIEWS
+        views = OWN_VIEWS[name]
         tool_things = [Thing("tool", course=course, tool=t) for t in tools] if name == "links" else []
         self.things = [*tool_things, *(view(course, v) for v in views)]  # what it has of its own, now
         present = set(self.things)
@@ -71,9 +74,7 @@ class Place:
         """One of the place's own things (a tool the course has taken away still is)."""
         if thing.course != self.course:
             return False
-        if self.name == "links":
-            return thing.type == "tool" or (thing.type == "view" and thing.view in LINK_VIEWS)
-        return thing.type == "view" and thing.view in (TAB_VIEWS if self.name == "tabs" else CARD_VIEWS)
+        return (thing.type == "tool" and self.name == "links") or (thing.type == "view" and thing.view in OWN_VIEWS[self.name])
 
     def arranged(self, stored: list[Entry]) -> list[Entry]:
         """What it holds: its own arrangement if what's stored has its own things in it; else the
@@ -104,7 +105,7 @@ def course_place(e: Engine, prefs: AppPrefs, course_id: int, name: str) -> Place
 
 
 def course_layout(e: Engine, prefs: AppPrefs, course_id: int) -> dict[str, Any]:
-    """A course's page: its tabs, overview and Tools and links, each with all it holds, in order, as
+    """A course's page: its tabs, overview, Tools and links and pins, each with all it holds, in order, as
     the app shows them (`describe`). `own`: which of them are arranged for the course (the others
     follow the default)."""
     own = e.settings.course_layouts.get(course_id) or CourseLayout()
@@ -116,15 +117,20 @@ def course_layout(e: Engine, prefs: AppPrefs, course_id: int) -> dict[str, Any]:
     return out
 
 
+def pins(e: Engine) -> list[dict[str, Any]]:
+    """What's pinned to the top of its lists, in every course."""
+    return describe([x for layout in e.settings.course_layouts.values() for x in layout.pins], e)
+
+
 def hide_courses(e: Engine, course_ids: list[int], hidden: bool, syncing: bool | None = None) -> None:
     """Hide courses in the app, or show them again (`syncing`: whether they sync, too; see
-    config.set_courses_hidden). A hidden course isn't on show anywhere: it's unpinned, and so is
-    what's pinned from it."""
+    config.set_courses_hidden). A hidden course isn't on show anywhere: it's no favorite any more,
+    nor is anything from it."""
     if hidden:
-        items = e.settings.pinned
+        items = e.settings.favorites
         shown = [x for x, d in zip(items, describe(items, e)) if d["in_course"] not in course_ids]
         if shown != items:
-            save_pinned(e.config_file, shown)
+            save_favorites(e.config_file, shown)
     set_courses_hidden(e.config_file, course_ids, hidden, syncing=syncing)
 
 
@@ -149,7 +155,7 @@ def describe(entries: list[Entry], e: Engine, place: Place | None = None) -> lis
     """Entries as the app shows them: each with what its thing is called now (`name`: what Canvas
     or the sync folder calls it; None for what the app names), whether it's still there, the
     course it's in, and whether it's one of `place`'s own things (`own`: hidden, never taken
-    away; Pinned, no place of a course's, has none)."""
+    away; Favorites, no place of a course's, has none)."""
     courses = {c.id: c for c in e.state.courses()}
     dirs = e.layout.course_dirs(courses.values())
     tools: dict[int, dict[int, str | None]] = {}
@@ -188,8 +194,8 @@ def describe(entries: list[Entry], e: Engine, place: Place | None = None) -> lis
 
 
 def as_course(entries: list[Entry], dirs: dict[str, int]) -> list[Entry]:
-    """A course's own folder, pinned, is the course (pinned before courses could be, or dragged
-    from All files)."""
+    """A course's own folder, in Favorites, is the course (put there before courses could be, or
+    dragged from All files)."""
     return once(
         Entry(course_thing(dirs[x.thing.path]), x.title, x.hidden) if x.thing.type == "folder" and x.thing.path in dirs else x
         for x in entries

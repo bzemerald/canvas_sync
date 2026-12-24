@@ -10,7 +10,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { Springs } from "./spring";
 
-/** Where a drag is, for how the copy looks: over a place that takes it (Pinned, a course's tabs, its
+/** Where a drag is, for how the copy looks: over a place that takes it (Favorites, a course's tabs, its
  * overview): it shrinks out of the way of what shows there; dragged off its list to take it away:
  * faded, with a minus. */
 export type DragOver = "zone" | "remove" | void;
@@ -269,7 +269,7 @@ class Ghost {
     this.el.style.transform = `translate(${this.pointer.x - v.dx}px, ${this.pointer.y - v.dy}px) scale(${v.scale})`;
   }
 
-  /** Where the window's edge would cut the copy off (dragging a pin out of the sidebar, say), the
+  /** Where the window's edge would cut the copy off (dragging a favorite out of the sidebar, say), the
    * follower carries it there. */
   private place() {
     if (!this.origin || this.landing) return;
@@ -340,7 +340,7 @@ class Ghost {
     return this.small;
   }
 
-  /** Over a place that shows where it'll go (Pinned, a course's tabs): after a moment there, smaller,
+  /** Over a place that shows where it'll go (Favorites, a course's tabs): after a moment there, smaller,
    * and below and right of the pointer, so that shows. Away from it: back at once. */
   compact(on: boolean) {
     if (on) {
@@ -364,7 +364,7 @@ class Ghost {
     this.glide();
   }
 
-  /** Off its list: let go and it's taken away (unpinned, removed). */
+  /** Off its list: let go and it's taken away (removed). */
   removing(on: boolean) {
     if (on === !!this.badge) return;
     if (on) {

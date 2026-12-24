@@ -25,11 +25,11 @@ import { RenameInput } from "./components/RenameInput";
 import { RestoreDialog } from "./components/RestoreDialog";
 import { Results } from "./components/Results";
 import { Settings } from "./components/Settings";
-import { NavItem, PinnedSection, SectionHeader, SyncStatus, TermSection, UpdateNotice, arrange, groupByTerm, pinnedWhere } from "./components/Sidebar";
+import { FavoritesSection, NavItem, SectionHeader, SyncStatus, TermSection, UpdateNotice, arrange, favoriteWhere, groupByTerm } from "./components/Sidebar";
 import { Breadcrumb, SearchInput, SmartTitle, ToolButton } from "./components/Toolbar";
 import { SmartFolderDialog, type SmartFolder } from "./components/SmartFolderDialog";
 import {
-  ThingIcon, ThingsContext, onTheWeb, ownName, pinItem, sections, thingName, thingOfEntry, type Things,
+  ThingIcon, ThingsContext, favoriteItem, onTheWeb, ownName, pinItem, sections, thingName, thingOfEntry, type Things,
 } from "./components/Things";
 import * as api from "./lib/api";
 import { courseUrl, docUrl } from "./lib/canvas";
@@ -55,7 +55,7 @@ import { loadSettings } from "./lib/settingsLoads";
 import { CourseIcon } from "./lib/courseIcons";
 import { moved, useReorder } from "./lib/reorder";
 import {
-  type Shown, type Thing, type ThingOf, type ViewName, folderTitle, fromEd, fromGradescope, isView, ofCourse, opensElsewhere, putAt, setFolderTitles, same, thingKey, thingNamed, thingOf, thingOfHit,
+  type Shown, type Thing, type ThingOf, type ViewName, courseOf, folderTitle, fromEd, fromGradescope, isView, ofCourse, opensElsewhere, putAt, setFolderTitles, same, thingKey, thingNamed, thingOf, thingOfHit,
   view as viewOf, without,
 } from "./lib/things";
 import { ownFrame, useTrafficLights } from "./lib/window";
@@ -106,7 +106,15 @@ const shownOn = (tab: Thing | null): Pick<Where, "kind" | "source"> =>
 export function MainWindow() {
   const launcherKeys = useLauncherLabel();
   const [courseList, setCourseList] = useState<Course[]>([]);
-  const [pinned, setPinned] = useState<Shown[]>([]);
+  const [favorites, setFavorites] = useState<Shown[]>([]);
+  const [pins, setPins] = useState<Shown[]>([]); // what's pinned to the top of its lists, in every course
+  const pinsNow = useRef(pins); // (as last changed: an Undo pressed later starts from it)
+  const keepPins = (next: Shown[]) => {
+    pinsNow.current = next;
+    setPins(next);
+  };
+  const pinned = useMemo(() => new Set(pins.map(thingKey)), [pins]);
+  const isPinned = useCallback((x: Thing) => pinned.has(thingKey(x)), [pinned]);
   const [hist, setHist] = useState(START); // where it is, and was (lib/navigation.ts)
   const [query, setQuery] = useState("");
   const [mode, setMode] = usePref<ViewMode>("viewMode", "list");
@@ -116,7 +124,7 @@ export function MainWindow() {
   const titleRow = useRef<HTMLDivElement>(null); // the sidebar's top row
   const sidebar = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [renamingHere, setRenamingHere] = useState<string | null>(null); // the sidebar's row: course:<id>, term:<key>, pin:<thing>
+  const [renamingHere, setRenamingHere] = useState<string | null>(null); // the sidebar's row: course:<id>, term:<key>, fav:<thing>
   const peek = usePeek(sidebar, !!menu || renamingHere !== null); // put away, the sidebar out over the page (lib/peek.ts)
   // How far down its list is, kept while it's put away: it's there again each time it comes out.
   const navTop = useRef(0);
@@ -186,7 +194,7 @@ export function MainWindow() {
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [signingIn, setSigningIn] = useState(false); // signed out: signing in again (SignInDialog)
   const [order, setOrder] = useState<SidebarOrder>({ terms: [], courses: [] });
-  const [collapsed, setCollapsed] = usePref<string[]>("sidebar-collapsed", []); // "pinned", "term:<term>"
+  const [collapsed, setCollapsed] = usePref<string[]>("sidebar-collapsed", []); // "favorites", "term:<term>"
   const [hiddenOpen, setHiddenOpen] = usePref("sidebar-hidden-open", false); // the hidden courses, folded at first
   const [hiding, setHiding] = useState<{ courses: Course[]; term?: string } | null>(null);
   const [choosingIcon, setChoosingIcon] = useState<Course | null>(null);
@@ -228,14 +236,16 @@ export function MainWindow() {
 
   // -- data ------------------------------------------------------------------------
   const coursesReloaded = useReloads("courses");
-  const pinnedReloaded = useReloads("pinned");
+  const favoritesReloaded = useReloads("favorites");
   const sidebarReloaded = useReloads("sidebar");
   const titlesReloaded = useReloads("folder-titles");
   const statusReloaded = useReloads("status");
   useEffect(() => {
     api.courses().then(setCourseList, (e) => api.isFolderMissing(e) || setStartupError(String(e.message ?? e)));
   }, [coursesReloaded]);
-  useEffect(() => void api.pinned().then(setPinned, () => {}), [pinnedReloaded]);
+  useEffect(() => void api.favorites().then(setFavorites, () => {}), [favoritesReloaded]);
+  const pinsReloaded = useReloads("pins");
+  useEffect(() => void api.pins().then(keepPins, () => {}), [pinsReloaded]);
   useEffect(() => void api.sidebarOrder().then(setOrder, () => {}), [sidebarReloaded]);
   const [, setTitled] = useState(0); // (folder titles came: show them)
   useEffect(() => {
@@ -443,7 +453,7 @@ export function MainWindow() {
   }, []);
   // A saved search: shown as a smart folder, or as a course's tab.
   const searched = view.kind === "search" ? view.search : tab?.type === "search" ? tab : null;
-  const folderEntry = view.kind === "search" ? pinned.find((p) => same(p, view.search)) : undefined; // (its name, if pinned)
+  const folderEntry = view.kind === "search" ? favorites.find((p) => same(p, view.search)) : undefined; // (its name there)
   const scopeCourses = useMemo(() => {
     if (browsing === null) return [];
     return courseList.filter((c) => under(c.dir, browsing) || under(browsing, c.dir)).map((c) => c.id);
@@ -579,30 +589,41 @@ export function MainWindow() {
     });
   const copyItem = (paths: string[], names: string[]): Exclude<MenuItem, "separator"> => ({ label: copyName, hint: shortcut.copy, onSelect: () => copy(paths, names) });
 
-  // -- places: Pinned, and the open course's tabs, overview and Tools and links -------------------
-  /** Pinned as it should be. */
-  const savePinned = (next: Shown[]) => {
-    setPinned(next);
-    api.arrangePinned(next).then(setPinned, fail(t("That didn't work")));
+  // -- places: Favorites, what's pinned to the top of its lists, and the open course's tabs, overview and Tools and links --
+  /** Favorites as they should be. */
+  const saveFavorites = (next: Shown[]) => {
+    setFavorites(next);
+    api.arrangeFavorites(next).then(setFavorites, fail(t("That didn't work")));
   };
   const nameOf = (x: Shown) => thingName(x, courseList);
-  // Pinned is a place like a course's, with nothing of its own. A smart folder is only here: taken
+  // Favorites is a place like a course's, with nothing of its own. A smart folder is only here: taken
   // away, it's gone (Undo brings it back).
-  const pins = usePlace({
-    entries: pinned, onArrange: savePinned, onSay: say, name: nameOf,
-    taken: (name, e) => (e.type === "search" ? t("Deleted the smart folder “{name}”", { name }) : t("Unpinned “{name}”", { name })),
+  const favs = usePlace({
+    entries: favorites, onArrange: saveFavorites, onSay: say, name: nameOf,
+    taken: (name, e) => (e.type === "search" ? t("Deleted the smart folder “{name}”", { name }) : t("Removed “{name}” from favorites", { name })),
   });
-  const isPinned = (x: Thing) => pinned.some((p) => same(p, x));
-  /** Pinned (at a place in the list: dropped there; else at the end, said so). */
-  const pinThing = (x: Shown, at?: number) => {
-    if (isCollapsed("pinned")) toggle("pinned");
-    pins.put(x, at);
-    if (at === undefined) say(t("Pinned “{name}”", { name: nameOf(x) }));
+  const isFavorite = (x: Thing) => favorites.some((p) => same(p, x));
+  /** What's pinned as it should be, in every course: each course's that changed is saved. */
+  const savePins = (next: Shown[]) => {
+    const was = pinsNow.current;
+    const home = (x: Shown) => x.in_course ?? courseOf(x) ?? ("path" in x ? courseAt(x.path)?.id : null) ?? null;
+    const of = (list: Shown[], course: number) => list.filter((x) => home(x) === course);
+    const said = (list: Shown[]) => list.map(thingKey).join("\n");
+    const changed = [...new Set([...was, ...next].map(home))].filter((c) => c !== null).filter((c) => said(of(was, c)) !== said(of(next, c)));
+    keepPins(next);
+    Promise.all(changed.map((c) => api.arrangePins(c, of(next, c)))).catch(fail(t("That didn't work"))).then(() => reload("pins"));
   };
-  const unpinThing = (x: Thing) => {
-    const e = pinned.find((p) => same(p, x));
+  const pinPlace = usePlace({ entries: pins, onArrange: savePins, onSay: say, name: nameOf, taken: (name) => t("Unpinned “{name}”", { name }) });
+  /** In Favorites (at a place in the list: dropped there; else at the end, said so). */
+  const addFavorite = (x: Shown, at?: number) => {
+    if (isCollapsed("favorites")) toggle("favorites");
+    favs.put(x, at);
+    if (at === undefined) say(t("Added “{name}” to favorites", { name: nameOf(x) }));
+  };
+  const removeFavorite = (x: Thing) => {
+    const e = favorites.find((p) => same(p, x));
     if (!e) return;
-    pins.takeAway(e);
+    favs.takeAway(e);
     if (view.kind === "search" && same(view.search, x)) go({ kind: "browse", path: "" });
   };
   /** One of the open course's places as it should be. */
@@ -670,18 +691,29 @@ export function MainWindow() {
     }
   };
   const things: Things = {
-    courses: courseList, open, openIn, opening, ways, markRead, isPinned,
+    courses: courseList, open, openIn, opening, ways, markRead, isFavorite,
     showInFolder: (path) => goPath(parentOf(path), path),
-    pin: (x) => pinThing(x),
-    unpin: unpinThing,
+    favorite: (x) => addFavorite(x),
+    unfavorite: removeFavorite,
+    isPinned,
+    pin: (x) => {
+      pinPlace.put(x);
+      say(t("Pinned “{name}”", { name: nameOf(x) }));
+    },
+    unpin: (x) => {
+      const e = pins.find((p) => same(p, x));
+      if (e) pinPlace.takeAway(e);
+    },
     menu: openMenu,
   };
-  const pinOf = (x: Shown): MenuItem => pinItem(things, x);
+  const favoriteOf = (x: Shown): MenuItem => favoriteItem(things, x);
+  /** Pin to top, for a file or folder of a course's (in its folder: Files, a folder's tab, All files). */
+  const pinOf = (x: Thing): MenuItem[] => ((x.type === "folder" || x.type === "file") && courseAt(x.path) ? [pinItem(things, x)] : []);
   const moveItems = (x: Shown): MenuItem[] => {
-    const i = pinned.findIndex((p) => same(p, x));
+    const i = favorites.findIndex((p) => same(p, x));
     return [
-      { label: t("Move up"), disabled: i <= 0, onSelect: () => pins.move(i, i - 1) },
-      { label: t("Move down"), disabled: i >= pinned.length - 1, onSelect: () => pins.move(i, i + 1) },
+      { label: t("Move up"), disabled: i <= 0, onSelect: () => favs.move(i, i - 1) },
+      { label: t("Move down"), disabled: i >= favorites.length - 1, onSelect: () => favs.move(i, i + 1) },
     ];
   };
 
@@ -750,7 +782,8 @@ export function MainWindow() {
         { label: t("Show in {app}", { app: fileManager }), onSelect: () => reveal(e.path) },
         ...markRead({ type: "folder", path: e.path }, e.new_inside),
         "separator",
-        pinOf(thingOfEntry(e, courseList)), // (a course's own folder, seen in All files: the course)
+        ...pinOf(thingOfEntry(e, courseList)),
+        favoriteOf(thingOfEntry(e, courseList)), // (a course's own folder, seen in All files: the course)
         copyItem([e.path], [e.name]),
         { label: t("Rename"), hint: shortcut.rename, onSelect: () => setRenaming(e.path) },
         ...(e.renamed_from ? [{ label: t("Restore original name"), onSelect: () => void renameFolder(e.path, "") }] : []),
@@ -772,7 +805,7 @@ export function MainWindow() {
     ];
     if (e.url) items.push({ label: t("Open in Canvas"), onSelect: () => void api.openUrl(e.url!) });
     if (e.link) items.push({ label: t("Show original file"), onSelect: () => goPath(parentOf(e.link!), e.link!) });
-    items.push("separator", pinOf({ type: "file", path: e.path }), copyItem([e.path], [e.name]));
+    items.push("separator", ...pinOf({ type: "file", path: e.path }), favoriteOf({ type: "file", path: e.path }), copyItem([e.path], [e.name]));
     if (notSynced(e)) {
       items.push("separator", { label: t("Sync again"), disabled: syncBusy, onSelect: () => void track([e.path], [e.name]) });
     } else if (e.file_id !== null) {
@@ -865,7 +898,7 @@ export function MainWindow() {
       ...(h.url ? [{ label: onTheWeb(h.url), onSelect: () => void api.openUrl(h.url!) }] : []),
       ...(h.path ? markRead({ type: "file", path: h.path }) : []),
       ...(x || h.path ? ["separator" as const] : []),
-      ...(x ? [pinOf({ ...x, name: h.title })] : []),
+      ...(x ? [favoriteOf({ ...x, name: h.title })] : []),
       ...(h.path ? [copyItem([h.path], [h.title])] : []),
       ...(h.path ? ["separator" as const, del] : []),
     ];
@@ -905,7 +938,7 @@ export function MainWindow() {
     { label: t("Sync now"), disabled: syncBusy, onSelect: () => startSync({ paths: [c.dir] }, c.label) },
     ...(changes[c.id] ? [{ label: t("Restore originals…"), onSelect: () => setRestoring({ scope: { paths: [c.dir] }, label: c.label }) }] : []),
     "separator",
-    pinOf({ type: "course", course: c.id }),
+    favoriteOf({ type: "course", course: c.id }),
     { label: t("Rename"), onSelect: () => setRenamingHere(row) },
     ...(c.renamed ? [{ label: t("Restore original name"), onSelect: () => renameCourse(c, "") }] : []),
     { label: t("Change icon…"), onSelect: () => setChoosingIcon(c) },
@@ -928,38 +961,38 @@ export function MainWindow() {
     ];
   };
 
-  /** Something pinned: what can be done with it, then renaming, moving and unpinning it. (A course
-   * has its own menu; a smart folder is edited, and deleted when unpinned.) */
-  const pinnedMenu = (x: Shown): MenuItem[] => {
+  /** A favorite: what can be done with it, then renaming, moving and removing it. (A course has its
+   * own menu; a smart folder is edited, and deleted when removed.) */
+  const favoriteMenu = (x: Shown): MenuItem[] => {
     const c = x.type === "course" ? courseById(x.course) : null;
-    if (c) return sections(courseMenu(c, `pin:${thingKey(x)}`), moveItems(x));
+    if (c) return sections(courseMenu(c, `fav:${thingKey(x)}`), moveItems(x));
     return sections(
       x.exists === false ? [] : ways(x),
       x.type === "search" ? [{ label: t("Edit…"), onSelect: () => setEditing({ folder: { ...x, title: x.title ?? "" } }) }] : [],
       [
-        { label: t("Rename"), onSelect: () => setRenamingHere(`pin:${thingKey(x)}`) },
-        ...(x.title && x.type !== "search" ? [{ label: t("Restore original name"), onSelect: () => pins.rename(x, "") }] : []),
+        { label: t("Rename"), onSelect: () => setRenamingHere(`fav:${thingKey(x)}`) },
+        ...(x.title && x.type !== "search" ? [{ label: t("Restore original name"), onSelect: () => favs.rename(x, "") }] : []),
       ],
       moveItems(x),
       [x.type === "search"
-        ? { label: t("Delete smart folder"), danger: true, onSelect: () => unpinThing(x) }
-        : { label: t("Unpin"), onSelect: () => unpinThing(x) }],
+        ? { label: t("Delete smart folder"), danger: true, onSelect: () => removeFavorite(x) }
+        : { label: t("Remove from favorites"), onSelect: () => removeFavorite(x) }],
     );
   };
 
-  /** What's showing here, as a thing: to pin it from Pinned's +. */
+  /** What's showing here, as a thing: to add it from Favorites' +. */
   const shownThing: Shown | null = cv && course
     ? filesTab ? (cv.path === course.dir ? { type: "course", course: course.id } : { type: "folder", path: cv.path })
       : cv.blank || isView(tab, "overview") ? { type: "course", course: course.id } : tabEntry
     : view.kind === "browse" && view.path ? { type: "folder", path: view.path } : null;
   const addMenu = (): MenuItem[] => [
     { label: t("New smart folder…"), onSelect: () => setEditing({ folder: null }) },
-    ...(shownThing && !isPinned(shownThing)
-      ? [{ label: t("Pin “{name}”", { name: shownThing.type === "folder" ? folderTitle(shownThing.path) : nameOf(shownThing) }), onSelect: () => pinThing(shownThing) }]
+    ...(shownThing && !isFavorite(shownThing)
+      ? [{ label: t("Add “{name}” to favorites", { name: shownThing.type === "folder" ? folderTitle(shownThing.path) : nameOf(shownThing) }), onSelect: () => addFavorite(shownThing) }]
       : []),
   ];
 
-  // -- arranging the sidebar: drag pinned items, courses within a term, terms; fold sections -----
+  // -- arranging the sidebar: drag favorites, courses within a term, terms; fold sections -----
   const groups = useMemo(() => arrange(courseList.filter((c) => !c.hidden), order), [courseList, order]);
   const hiddenCourses = courseList.filter((c) => c.hidden);
   onKey.current = (e: KeyboardEvent) => {
@@ -995,8 +1028,8 @@ export function MainWindow() {
   if (startupError) return <StartupError message={startupError} />;
 
   // -- layout ---------------------------------------------------------------------------
-  const showing = (x: Thing) => isShowing(view, x); // (what's on screen: highlighted in Pinned)
-  const pinnedHere = pinned.some(showing); // highlight that, not also its course
+  const showing = (x: Thing) => isShowing(view, x); // (what's on screen: highlighted in Favorites)
+  const favoriteHere = favorites.some(showing); // highlight that, not also its course
   /** The sidebar's row `row`, if it's the one being renamed: its name, as an input. */
   const nameEditor = (row: string, initial: string, submit: (name: string) => void, hint?: string, className = "h-5 text-sm") =>
     renamingHere !== row ? undefined : (
@@ -1007,14 +1040,14 @@ export function MainWindow() {
         }} />
     );
   const titleHint = t("Only the name in the app changes; its folder and syncing aren't affected.");
-  const renderPinned = (x: Shown) => {
+  const renderFavorite = (x: Shown) => {
     const c = x.type === "course" ? courseById(x.course) : null;
     const inCourse = x.in_course != null ? courseById(x.in_course)
-      : "course" in x ? courseById(x.course) : x.type === "folder" || x.type === "file" ? courseAt(x.path) : null; // (just pinned)
+      : "course" in x ? courseById(x.course) : x.type === "folder" || x.type === "file" ? courseAt(x.path) : null; // (just put there)
     const gone = x.exists === false;
     const where = x.type === "course" ? (c ? (c.term_label ?? undefined) : t("This course is gone"))
-      : x.type === "folder" ? (gone ? t("This folder is gone") : pinnedWhere(x.path, inCourse))
-        : x.type === "file" ? (gone ? t("This file isn't there any more") : pinnedWhere(x.path, inCourse))
+      : x.type === "folder" ? (gone ? t("This folder is gone") : favoriteWhere(x.path, inCourse))
+        : x.type === "file" ? (gone ? t("This file isn't there any more") : favoriteWhere(x.path, inCourse))
           : x.type === "link" ? ownName({ ...x, title: "" }, courseList)
             : x.type === "search" ? undefined
               : opening === thingKey(x) ? t("Opening…") : gone ? t("No longer on Canvas") : inCourse?.label ?? t("This course is gone");
@@ -1023,14 +1056,14 @@ export function MainWindow() {
         icon={<ThingIcon thing={x} courses={courseList} />}
         title={nameOf(x)}
         editor={c
-          ? nameEditor(`pin:${thingKey(x)}`, c.label, (name) => renameCourse(c, name), titleHint)
-          : nameEditor(`pin:${thingKey(x)}`, nameOf(x), (title) => pins.rename(x, title))}
+          ? nameEditor(`fav:${thingKey(x)}`, c.label, (name) => renameCourse(c, name), titleHint)
+          : nameEditor(`fav:${thingKey(x)}`, nameOf(x), (title) => favs.rename(x, title))}
         subtitle={where}
         count={c?.new}
         muted={gone}
-        active={x.type === "course" ? course?.id === x.course && !pinnedHere : showing(x)}
+        active={x.type === "course" ? course?.id === x.course && !favoriteHere : showing(x)}
         onClick={() => !gone && open(x)}
-        onMenu={(mx, my) => openMenu(pinnedMenu(x), mx, my)}
+        onMenu={(mx, my) => openMenu(favoriteMenu(x), mx, my)}
       />
     );
   };
@@ -1231,15 +1264,15 @@ export function MainWindow() {
           <NavItem icon={<Search className="size-4" />} active={false} onPress={pressSearchButton} onClick={clickSearchButton} title={t("Search")} keys={launcherKeys} />
           <NavItem icon={<FolderTree className="size-4" />} active={view.kind === "browse" && view.path === ""} onClick={() => go({ kind: "browse", path: "" })} title={t("All files")} />
 
-          <PinnedSection
-            place={pins}
-            collapsed={isCollapsed("pinned")}
+          <FavoritesSection
+            place={favs}
+            collapsed={isCollapsed("favorites")}
             header={
               <SectionHeader
-                title={t("Pinned")}
-                collapsed={isCollapsed("pinned")}
-                onToggle={() => toggle("pinned")}
-                action={{ label: t("Add to pinned"), icon: <Plus className="size-3.5" />, onClick: (x, y) => openMenu(addMenu(), x, y) }}
+                title={t("Favorites")}
+                collapsed={isCollapsed("favorites")}
+                onToggle={() => toggle("favorites")}
+                action={{ label: t("Add to favorites"), icon: <Plus className="size-3.5" />, onClick: (x, y) => openMenu(addMenu(), x, y) }}
               />
             }
             empty={
@@ -1247,9 +1280,9 @@ export function MainWindow() {
                 {t("Drag courses, folders, files, announcements, pages, tools or tabs here.")}
               </p>
             }
-            render={renderPinned}
-            onPin={(x, at) => pinThing(x, at)}
-            onUnpin={(x) => unpinThing(x)}
+            render={renderFavorite}
+            onAdd={(x, at) => addFavorite(x, at)}
+            onRemove={(x) => removeFavorite(x)}
           />
 
           {courseList.length === 0 && !signedOut && (
@@ -1272,7 +1305,7 @@ export function MainWindow() {
                   title={c.label}
                   editor={nameEditor(`course:${c.id}`, c.label, (name) => renameCourse(c, name), titleHint)}
                   subtitle={c.renamed ? c.display_code : c.name !== c.display_code ? c.name : undefined}
-                  active={course?.id === c.id && !pinnedHere && !isPinned({ type: "course", course: c.id })}
+                  active={course?.id === c.id && !favoriteHere && !isFavorite({ type: "course", course: c.id })}
                   count={c.new}
                   onClick={() => openCourse(c)}
                   onMenu={(x, y) => openMenu(courseMenu(c), x, y)}
@@ -1507,9 +1540,9 @@ export function MainWindow() {
           onSave={(folder) => {
             // Edited: in its place (and the view follows it); new: at the end.
             const old = editing.folder;
-            const others = without(pinned, folder).filter((p) => !old || !same(p, old));
-            const at = old ? pinned.findIndex((p) => same(p, old)) : pinned.length;
-            savePinned(putAt(others, folder, Math.min(at, others.length)));
+            const others = without(favorites, folder).filter((p) => !old || !same(p, old));
+            const at = old ? favorites.findIndex((p) => same(p, old)) : favorites.length;
+            saveFavorites(putAt(others, folder, Math.min(at, others.length)));
             setEditing(null);
             go({ kind: "search", search: thingOf(folder) as ThingOf<"search"> });
           }}

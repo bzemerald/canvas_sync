@@ -7,7 +7,7 @@ import { Button, Dialog } from "./Dialog";
 import { KIND } from "./Result";
 import { t, tn } from "../lib/i18n";
 
-/** A smart folder: a search, pinned, with a name. */
+/** A smart folder: a search in Favorites, with a name. */
 export type SmartFolder = ThingOf<"search"> & { title: string };
 
 /** Create or edit a saved search. Shows how many items it matches as you type. */

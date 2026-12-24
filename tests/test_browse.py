@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from canvas_sync import CanvasClient, Engine
-from canvas_sync.config import Account, load_pinned, save_pinned
+from canvas_sync.config import Account, load_favorites, save_favorites
 from canvas_sync.local import open_path
 from canvas_sync.things import Entry, Thing
 from canvas_sync.plan import Inspector, Scope
@@ -205,8 +205,8 @@ def test_smart_folders_are_saved_in_config_keeping_comments(root):
     cfg = root / ".canvas/config.toml"
     mt1 = Entry(Thing("search", query="mt1 OR midterm1", courses=(1,), kinds=("file",), content=True), "Midterm 1")
     syllabi = Entry(Thing("search", query="", kinds=("syllabus",)), "Syllabi")
-    save_pinned(cfg, [mt1, syllabi])
-    assert load_pinned(cfg) == [mt1, syllabi]
+    save_favorites(cfg, [mt1, syllabi])
+    assert load_favorites(cfg) == [mt1, syllabi]
     assert "# How canvas-sync lays out" in cfg.read_text(encoding="utf-8")
 
 
@@ -293,11 +293,11 @@ def test_api_sync_with_no_files_to_fetch_still_stores_the_rest(api, fake):
 
 def test_api_smart_folders_thumbs_and_preview(api, root):
     folder = {"type": "search", "query": "lec2", "courses": [1], "kinds": ["file"], "content": False}
-    [got] = api.put("/api/pinned", json={"entries": [{**folder, "title": "Week 2"}]}).json()
+    [got] = api.put("/api/favorites", json={"entries": [{**folder, "title": "Week 2"}]}).json()
     assert got == {**folder, "title": "Week 2", "hidden": False, "name": None, "exists": True, "in_course": None,
                    "own": False}
-    assert api.put("/api/pinned", json={"entries": [{**folder, "kinds": ["movie"]}]}).status_code == 400
-    assert api.put("/api/pinned", json={"entries": []}).json() == []
+    assert api.put("/api/favorites", json={"entries": [{**folder, "kinds": ["movie"]}]}).status_code == 400
+    assert api.put("/api/favorites", json={"entries": []}).json() == []
 
     (root / COURSE / "slides.pdf").write_bytes(make_pdf("Hi"))
     r = api.get("/api/thumb", params={"path": f"{COURSE}/slides.pdf", "size": 64})

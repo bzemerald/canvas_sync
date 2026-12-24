@@ -26,7 +26,7 @@ import { emptyFirst, looksOf, pictures } from "../lib/pictures";
 import { goesOnFrom } from "../lib/watched";
 import { clock, shortDate, untilDue } from "../lib/dates";
 import {
-  type Shown, type Thing, type ThingOf, type ViewName, isView, ofCourse, opensElsewhere, putIn, same, thingKey,
+  type Shown, type Thing, type ThingOf, type ViewName, isView, ofCourse, opensElsewhere, pinnedFirst, putIn, same, thingKey,
   thingOf, thingOfItem, view as viewOf,
 } from "../lib/things";
 import { Button, Dialog } from "./Dialog";
@@ -41,7 +41,7 @@ import { formatSize } from "./FileBrowser";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
 import { RichText } from "./RichText";
-import { SourceTag, ThingIcon, fromWhere, onTheWeb, opensHint, pinItem, sections, thingName, useThing, useThings } from "./Things";
+import { PinMark, SourceTag, ThingIcon, favoriteItem, fromWhere, onTheWeb, opensHint, sections, thingName, useThing, useThings } from "./Things";
 import { locale, t, tn } from "../lib/i18n";
 import { shortcut, tabCommand } from "../lib/keys";
 
@@ -190,7 +190,7 @@ export function CourseTabs({
     e === extra
       ? [{ label: t("Keep as a tab"), onSelect: () => place.put(e, visible.length) }]
       : place.menu(e, { hide: t("Hide the “{name}” tab", { name: name(e) }), takeAway: t("Remove this tab"), last: visible.length <= 1 }),
-    [pinItem(things, e)],
+    [favoriteItem(things, e)],
   );
 
   const button = (e: Shown, props: object) => place.isRenaming(e) ? (
@@ -471,7 +471,7 @@ const itemEntry = (course: number, m: api.Module, it: ModuleItem, i: number): Ca
  * (newest upload, next deadline); what you expand or collapse is remembered per course. */
 export function CourseModules({ course, focus, only, box }: {
   course: Course;
-  focus?: number; // a module to show: opened, and scrolled to (as from Pinned)
+  focus?: number; // a module to show: opened, and scrolled to (as from Favorites)
   only?: number; // just this module, open (a tab of its own)
   box: SearchBox; // only the modules, or items, matching what's typed
 }) {
@@ -500,6 +500,7 @@ export function CourseModules({ course, focus, only, box }: {
   if (list.length === 0) {
     return <p className="px-6 py-8 text-sm text-muted">{t("No modules yet. (A course you just added shows them after one sync.)")}</p>;
   }
+  const module = (m: api.Module): Shown => ({ type: "module", course: course.id, module: m.id, name: m.name });
   // Searching: modules whose name matches, whole; elsewhere just the matching items; all open.
   const match = narrowing.scores;
   if (only !== undefined && !list.some((m) => m.id === only)) return <p className="px-6 py-8 text-sm text-muted">{t("This module isn't there any more")}</p>;
@@ -511,7 +512,7 @@ export function CourseModules({ course, focus, only, box }: {
         const items = m.items.filter((it, i) => it.type !== "SubHeader" && match.has(thingKey(itemEntry(course.id, m, it, i))));
         return items.length ? [{ ...m, items }] : [];
       })
-    : list;
+    : pinnedFirst(list, (m) => things.isPinned(module(m)));
   const found = shown.reduce((n, m) => n + m.items.filter((i) => i.type !== "SubHeader").length, 0);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -529,10 +530,11 @@ export function CourseModules({ course, focus, only, box }: {
           const locked = m.state === "locked";
           return (
             <section key={m.id} id={`module-${m.id}`} className={`mb-2 scroll-mt-4 rounded-xl border bg-panel ${m.id === focus ? "border-accent/70" : "border-line"}`}>
-              <header className="group flex items-center gap-2 px-3 py-2" {...thing({ type: "module", course: course.id, module: m.id, name: m.name })}>
+              <header className="group flex items-center gap-2 px-3 py-2" {...thing(module(m), [], only === undefined)}>
                 <button onClick={() => toggle(m.id)} aria-expanded={isOpen} className="flex min-w-0 flex-1 items-center gap-2 text-left">
                   {isOpen ? <ChevronDown className="size-4 shrink-0 text-muted" /> : <ChevronRight className="size-4 shrink-0 text-muted" />}
                   <span className="truncate font-medium">{m.name}</span>
+                  <PinMark thing={module(m)} />
                   {m.current && <span className="shrink-0 rounded bg-info-soft px-1.5 text-[11px] text-info">{t("Current")}</span>}
                   {locked && (
                     <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
@@ -642,8 +644,12 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
     const score = (x: ItemSummary) => scores.get(thingKey(docThing(course.id, x))) ?? -Infinity;
     return all.filter((x) => score(x) > -Infinity).sort((a, b) => score(b) - score(a));
   }, [all, narrowing.scores, course.id]);
+  // As it's listed: what's pinned first (but what's searched for, best first).
+  const { isPinned } = useThings();
+  const listed = useMemo(() => (searching ? list : list && pinnedFirst(list, (x) => isPinned(docThing(course.id, x)))), [list, searching, isPinned, course.id]);
 
-  // Nothing chosen yet: the newest announcement, the next assignment, the front page (or the best match).
+  // Nothing chosen yet: the newest announcement, the next assignment, the front page (or the best match),
+  // whatever's pinned above it (so pinning something doesn't open it).
   // (A recording that's open stays open while it's in the list, searched or not: it may be
   // playing, and the best match, or a new one a sync brought, would take its place.)
   const open = useRef<string | null>(null);
@@ -720,8 +726,8 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {searching && !narrowing.loading && <li><FilterNote n={list?.length ?? 0} box={box} narrowing={narrowing} /></li>}
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
-        {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
-          : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (of === "recording" ? (
+        {of === "assignment" ? <AssignmentList course={course.id} list={listed ?? []} current={current} onSelect={onSelect} />
+          : of === "ed" ? <EdList course={course.id} list={listed ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (listed ?? []).map((it) => (of === "recording" ? (
           <RecordingRow key={it.id} it={it} course={course.id} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
             onRest={() => (foreseeRecording(course.id, it.id), void emptyFirst.get(looksOf(it)).catch(() => {}))} />
         ) : (
@@ -794,11 +800,12 @@ function RecordingRow({ it, course, thing, active, onClick, onRest }: { it: Item
   const at = goesOnFrom(watched, it.duration);
   return (
     <li onPointerEnter={() => void (resting.current = window.setTimeout(onRest, RESTS))} onPointerLeave={() => clearTimeout(resting.current)}>
-      <button data-item={it.id} onClick={onClick} {...props(thing)} className={`flex w-full items-start gap-2.5 rounded-lg p-1.5 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
+      <button data-item={it.id} onClick={onClick} {...props(thing, [], true)} className={`flex w-full items-start gap-2.5 rounded-lg p-1.5 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
         <RecordingPicture it={it} at={at} done={!!watched?.done} />
         <div className="min-w-0 flex-1 pt-px">
           <div className="flex gap-1.5">
             {it.new && <span className="mt-[7px] flex shrink-0"><NewDot /></span>}
+            <PinMark thing={thing} className="mt-1" />
             <span title={it.title} className={`line-clamp-3 text-sm leading-5 break-words ${it.new ? "font-medium" : ""}`}>{it.title}</span>
           </div>
           <p className="mt-0.5 text-xs text-muted">
@@ -814,9 +821,10 @@ function ListRow({ it, thing, active, onClick }: { it: ItemSummary; thing: Shown
   const props = useThing();
   return (
     <li>
-      <button data-item={it.id} onClick={onClick} {...props(thing)} className={`block w-full rounded-md px-2.5 py-2 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
+      <button data-item={it.id} onClick={onClick} {...props(thing, [], true)} className={`block w-full rounded-md px-2.5 py-2 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
         <div className="flex items-center gap-2">
           {it.new && <NewDot />}
+          <PinMark thing={thing} />
           <span className={`truncate text-sm ${it.new ? "font-medium" : ""}`}>{it.title}</span>
           <SourceTag source={it.source} />
           {it.front_page && <span className="shrink-0 rounded bg-chip px-1 text-[10px] text-muted">{t("Front page")}</span>}
@@ -843,7 +851,7 @@ const keeps: Record<EdFilter, (p: ItemSummary) => boolean> = {
   watched: (p) => !!(p.ed?.watched || p.ed?.starred),
 };
 
-/** What a course has on Ed, pinned first then newest, as Ed lists it; narrowed to its
+/** What a course has on Ed: what you pinned, then what's pinned there, then newest; narrowed to its
  * announcements, or what's pinned, staff's, new or watched, and to one category. */
 type Rows = { ids: string[]; reveal: (i: number) => void }; // a list's rows in order, and bringing one into view
 
@@ -857,10 +865,11 @@ function EdList({ course, list, current, onSelect, rows }: {
   course: number; list: ItemSummary[]; current: string | null; onSelect: (id: string) => void; rows: React.RefObject<Rows | null>;
 }) {
   const thing = useThing();
+  const { isPinned } = useThings();
   const [filter, setFilter] = usePref<EdFilter>("ed.filter", "all");
   const [category, setCategory] = useState("");
   const categories = useMemo(() => [...new Set(list.map((p) => p.ed?.category ?? "").filter(Boolean))].sort(), [list]);
-  const shown = list.filter((p) => keeps[filter](p) && (!category || p.ed?.category === category));
+  const shown = list.filter((p) => (keeps[filter](p) || (filter === "pinned" && isPinned(docThing(course, p)))) && (!category || p.ed?.category === category));
 
   const head = useRef<HTMLLIElement>(null), above = useRef<HTMLLIElement>(null);
   const [tall, setTall] = useState(ED_ROW);
@@ -921,11 +930,12 @@ function EdList({ course, list, current, onSelect, rows }: {
       <li ref={above} aria-hidden style={{ height: a * tall }} />
       {shown.slice(a, b).map((p) => (
         <li key={p.id}>
-          <button data-item={p.id} onClick={() => onSelect(p.id)} {...thing(docThing(course, p))}
+          <button data-item={p.id} onClick={() => onSelect(p.id)} {...thing(docThing(course, p), [], true)}
             className={`block w-full rounded-md px-2.5 py-2 text-left ${p.id === current ? "bg-selected" : "hover:bg-chip"}`}>
             <div className="flex items-center gap-2">
               {p.new && <NewDot />}
-              {p.ed?.pinned && <Pin className="size-3 shrink-0 text-muted" aria-label={t("Pinned")} />}
+              <PinMark thing={docThing(course, p)} />
+              {p.ed?.pinned && !isPinned(docThing(course, p)) && <Pin className="size-3 shrink-0 text-muted" aria-label={t("Pinned")} />}
               {p.kind === "announcement" && <EdAnnouncementMark />}
               <span className={`truncate text-sm ${p.new ? "font-medium" : ""}`}>{p.title}</span>
               <span className="ml-auto shrink-0 text-xs text-muted">{shortDate(p.date, false)}</span>
@@ -971,15 +981,16 @@ const countReplies = (rs: Reply[]): number => rs.reduce((n, r) => n + 1 + countR
 
 function AssignmentList({ course, list, current, onSelect }: { course: number; list: ItemSummary[]; current: string | null; onSelect: (id: string) => void }) {
   const thing = useThing();
+  const { isPinned } = useThings();
   const groups = useMemo(() => {
     const now = Date.now();
-    const g: [string, ItemSummary[]][] = [[t("Upcoming"), []], [t("Past due"), []], [t("No due date"), []]];
+    const g: [string, ItemSummary[]][] = [[t("Pinned"), []], [t("Upcoming"), []], [t("Past due"), []], [t("No due date"), []]];
     for (const a of list) {
       const t = a.due_at ? new Date(a.due_at).getTime() : null;
-      g[t === null ? 2 : t >= now ? 0 : 1][1].push(a);
+      g[isPinned(docThing(course, a)) ? 0 : t === null ? 3 : t >= now ? 1 : 2][1].push(a);
     }
     return g.filter(([, xs]) => xs.length);
-  }, [list]);
+  }, [list, isPinned, course]);
   return (
     <>
       {groups.map(([name, xs]) => (
@@ -988,7 +999,7 @@ function AssignmentList({ course, list, current, onSelect }: { course: number; l
           <ul>
             {xs.map((a) => (
               <li key={a.id}>
-                <button data-item={a.id} onClick={() => onSelect(a.id)} {...thing(docThing(course, a))}
+                <button data-item={a.id} onClick={() => onSelect(a.id)} {...thing(docThing(course, a), [], true)}
                   className={`block w-full rounded-md px-2.5 py-2 text-left ${a.id === current ? "bg-selected" : "hover:bg-chip"}`}>
                   <div className="flex items-center gap-2">
                     {a.new && <NewDot />}
@@ -1450,7 +1461,7 @@ export function CourseGrades({ course, box }: {
   if (!g) return <Loading />;
   const { total } = g;
   const match = narrowing.scores;
-  const rows = match ? g.assignments.filter((a) => match.has(thingKey(docThing(course.id, a)))) : g.assignments;
+  const rows = match ? g.assignments.filter((a) => match.has(thingKey(docThing(course.id, a)))) : pinnedFirst(g.assignments, (a) => things.isPinned(docThing(course.id, a)));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl px-6 py-6">
@@ -1482,11 +1493,12 @@ export function CourseGrades({ course, box }: {
               <li key={a.id}>
                 <button
                   onClick={() => things.open(docThing(course.id, a))}
-                  {...thing(docThing(course.id, a))}
+                  {...thing(docThing(course.id, a), [], true)}
                   className="grid w-full grid-cols-[minmax(0,1fr)_9rem_minmax(7rem,auto)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-chip"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     {a.new && <NewDot />}
+                    <PinMark thing={docThing(course.id, a)} />
                     <span className="truncate">{a.title}</span>
                     <SourceTag source={fromWhere(a)} />
                   </span>

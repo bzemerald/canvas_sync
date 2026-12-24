@@ -2,8 +2,8 @@
 
 A *thing* is a course; a folder or a file in the sync folder; one of a course's announcements,
 assignments or pages; a module; an external tool; a web link; a saved search; a note; or one of
-a course's views (its overview, its files, its grades...). Places in the app (Pinned in the
-sidebar; a course's tabs, its overview, its Tools and links) are lists of *entries*: a thing, the name
+a course's views (its overview, its files, its grades...). Places in the app (Favorites in
+the sidebar; a course's tabs, its overview, its Tools and links) are lists of *entries*: a thing, the name
 you gave it there (if any), and whether it's hidden there.
 
 A thing is written down the same way in config.toml and by the app: its `type`, and the fields
@@ -45,7 +45,7 @@ FIELDS: dict[str, tuple[str, ...]] = {
 }
 IN_A_COURSE = ("doc", "module", "tool", "note", "view")  # a course's own things (`course` says whose)
 TITLE_MAX = 200
-PLACES = ("tabs", "overview", "links")  # a course's (see places.py); and Pinned
+PLACES = ("tabs", "overview", "links", "pins")  # a course's (see places.py); and Favorites
 
 
 @dataclass(frozen=True)
@@ -211,7 +211,7 @@ OLD_LAYOUT_KEYS = ("cards", "extra_cards", "hidden_tabs", "tab_items", "hidden_l
 
 
 def is_old(d: Any) -> bool:
-    """A [[pinned]] table, or an item in a list, written the old way (untyped)."""
+    """A [[pinned]] table (Favorites, then), or an item in a list, written the old way (untyped)."""
     return not isinstance(d, dict) or d.get("type") not in FIELDS
 
 

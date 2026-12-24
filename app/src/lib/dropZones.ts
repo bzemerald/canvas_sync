@@ -1,4 +1,4 @@
-// Where dragged things can be put: Pinned, a course's tabs, its overview, its Tools and links. While
+// Where dragged things can be put: Favorites, a course's tabs, its overview, its Tools and links. While
 // something is dragged, the places that take it show it; the one under the pointer takes it on
 // drop, at the place in its list the pointer points to. Of places inside one another (Tools and links
 // is on the overview), the innermost takes it; neither takes what's dragged out of the other.
