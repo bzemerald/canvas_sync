@@ -160,7 +160,7 @@ claude mcp add --scope user canvas-sync -- /path/to/canvas-sync/.venv/bin/canvas
 |---|---|
 | `list_courses` | your courses: code, name, term, what's new, last synced |
 | `search` | everything, as the app's search finds it (recordings' transcripts too); by course, kind, dates, source (Ed) |
-| `read` | one document's whole text (with Ed replies; a recording's transcript), or a file's, in parts |
+| `read` | one document's whole text (with Ed replies; a recording's transcript, with when each paragraph is said), or a file's, in parts |
 | `view` | an image, a PDF's pages, or a picture in an announcement, page or Ed post, for the assistant to look at itself (scans, handwriting, figures). Pictures in documents: only those already on this computer |
 | `list_items`, `course_overview`, `modules`, `grades` | a course, as its tabs show it |
 | `upcoming` | what's due in the next days, with Canvas's status |

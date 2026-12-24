@@ -233,6 +233,14 @@ def as_text(transcript: list[list[Any]]) -> str:
     return "\n\n".join(str(text) for _, text in transcript) + "\n"
 
 
+def as_timed(transcript: list[list[Any]]) -> str:
+    """A transcript (`cues`) as text, each paragraph after when it begins, as the app says it: "[1:02:05] ..."."""
+    def when(seconds: float) -> str:
+        s = max(0, round(seconds))
+        return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+    return "\n\n".join(f"[{when(at)}] {text}" for at, text in transcript)
+
+
 def _clock(seconds: float) -> str:
     """00:03:24,330, as SRT writes it."""
     ms = max(0, round(seconds * 1000))

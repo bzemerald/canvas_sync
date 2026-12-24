@@ -47,6 +47,8 @@ new version.
 - AI apps aren't told where your sync folder is on the computer (a path with your user name in it)
   unless you turn on Folder location, the last of Permissions. Without it they read everything as
   before; only apps that open files themselves (Claude Code, say) need it.
+- AI apps reading a recording's transcript see when each paragraph is said, so they can tell you where
+  in the lecture something is.
 - AI apps can look at a synced image, or a PDF's pages, as pictures (`view`): scans, handwritten
   notes and figures that have no text to read. It needs no path of your computer's, and gives
   only what's shared. Pictures inside an announcement, assignment, page or Ed post too: what an

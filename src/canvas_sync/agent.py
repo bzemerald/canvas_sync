@@ -26,7 +26,7 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import __version__, assistants, content, finding
+from . import __version__, assistants, content, finding, kaltura
 from .access import KIND_VIEW, Refused, Scope, unshared, views_of
 from .config import PREFS_FILE, Account, ConfigError
 from .courses import course_label, pick_courses
@@ -484,7 +484,9 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
         or a lecture recording's transcript (course + kind + id, as search and list_items give them; the syllabus needs no id),
         or a synced file (path, relative to the sync folder: PDFs, slides, Word, notebooks, text
         and code; a slide deck slide by slide, its speaker notes apart). Long ones come in parts:
-        pass `offset` for the next. A document says where its attachments and linked files are,
+        pass `offset` for the next. Each paragraph of a transcript begins with when it's said in the
+        recording, "[23:15]" (or "[1:02:05]"), as Canvas Sync shows it: say it when pointing to a
+        moment. A document says where its attachments and linked files are,
         to read them by path; an Ed post has its replies (as of when they were last fetched), and
         `reply_count`. Pictures in a document are marked where they are, "[image 2]" (`images`:
         how many): `view` shows one."""
@@ -503,7 +505,7 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
             may = sharing(e)
             c, it = document(e, may, course, kind, id)
             text, replies, srcs = marked(it)
-            parts = [html_to_text(text)]
+            parts = [kaltura.as_timed(it["cues"]) if it.get("cues") else html_to_text(text)]
             if it.get("graded") and may.allows("grades"):  # (how it was graded on Gradescope: grades)
                 parts.append(html_to_text(it["graded"]))
             if replies:

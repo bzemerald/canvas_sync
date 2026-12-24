@@ -19,7 +19,7 @@ import tomlkit
 from fastapi.testclient import TestClient
 from mcp import Client
 
-from canvas_sync import Engine
+from canvas_sync import Engine, kaltura
 from canvas_sync.access import things_of
 from canvas_sync.agent import create_server
 from canvas_sync.config import Account, save_shares_folder, save_withheld
@@ -730,3 +730,21 @@ def test_a_picture_in_a_document_is_looked_at(root, course):
     assert "doesn't share" in call(root, "view", **doc, image=2)[1]
     save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
     assert "doesn't share this course" in call(root, "view", **doc, image=2)[1]
+
+
+def test_a_transcript_says_when_each_paragraph_is_said(root, course):
+    pull(root, course)
+    cues = [[5, "Today, eigenvalues & more."], [1395, "Take a diagonal matrix."], [3725, "Questions?"]]
+    with Engine(root) as e:
+        e.state.save_documents(1, [
+            kaltura.document(1, 9, {"id": "1_bbb", "title": "Lecture 2", "duration": 4000}, "2026-10-01T00:00:00Z", cues, None),
+            kaltura.document(1, 9, {"id": "1_ccc", "title": "Lecture 3", "duration": 4000}, "2026-10-03T00:00:00Z", [], None),
+        ], kaltura.SOURCE)
+        e.state.commit()
+        e.reindex()
+    got = ok(root, "read", course="1", kind="recording", id="1_bbb")
+    assert got["content"] == "[0:05] Today, eigenvalues & more.\n\n[23:15] Take a diagonal matrix.\n\n[1:02:05] Questions?"
+    assert ok(root, "read", course="1", kind="recording", id="1_ccc")["content"] == ""
+    # What's searched is what's said, without the times.
+    assert ok(root, "search", query="diagonal matrix")["results"]
+    assert "23:15" not in json.dumps(ok(root, "search", query="diagonal matrix"))
