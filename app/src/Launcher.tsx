@@ -18,9 +18,8 @@ import type { Found } from "./lib/find";
 import { useLoaded } from "./lib/useLoaded";
 import { friendly } from "./lib/errors";
 import { lang, t } from "./lib/i18n";
-import { type Example, examples, seeded } from "./lib/examples";
+import { type Example, examples, seeded, takingNow } from "./lib/examples";
 import { markPattern } from "./lib/marks";
-import { termRank } from "./lib/terms";
 import { type Thing, isView, thingKey, thingNamed, thingOfHit } from "./lib/things";
 
 const mod = isMac ? "⌘" : "Ctrl";
@@ -56,12 +55,8 @@ export function Launcher() {
   const makeTips = () => {
     const { catalog, vocab, courses } = made.current;
     if (!catalog) return null;
-    // (Of the newest term you sync: what you're taking now.)
-    const synced = courses.filter((c) => !c.hidden && !c.excluded);
-    const newest = Math.max(0, ...synced.map((c) => termRank(c.term)));
-    const current = synced.filter((c) => termRank(c.term) === newest).map((c) => c.id);
     const n = ++round.current;
-    const tips = examples(catalog, vocab, current, Date.now(), lang, 6, seeded(n));
+    const tips = examples(catalog, vocab, takingNow(courses), Date.now(), lang, 6, seeded(n));
     return { tips, pick: tips.length ? n % tips.length : 0 };
   };
   useEffect(() => {

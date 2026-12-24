@@ -5,7 +5,7 @@ import { type Describe, find, prepare, vocabulary } from "./find";
 import { read } from "./query";
 
 vi.mock("./i18n", () => ({ t: (s: string, v: Record<string, string> = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]) }));
-const { examples, seeded } = await import("./examples");
+const { examples, seeded, takingNow } = await import("./examples");
 
 const NOW = Date.parse("2026-10-21T19:00:00Z"); // a Wednesday
 const day = (n: number) => new Date(NOW + n * 864e5).toISOString();
@@ -68,6 +68,20 @@ describe("examples", () => {
     const said = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => all("en", seed).find((x) => x.shows === "ed")!.query));
     expect(said.size).toBeGreaterThan(1);
     expect(all("en", 5)).toEqual(all("en", 5));
+  });
+
+  it("leaves the course out for a search from inside it, and finds it there", () => {
+    const xs = examples(catalog, vocab, [EE], NOW, "en", 6, seeded(1), true);
+    expect(xs.map((x) => x.query).sort()).toEqual(["ed", expect.stringMatching(/^hw[56] sol$/), expect.stringMatching(/^hw[567]$/)]);
+    for (const x of xs) {
+      const r = find(read(x.query, vocab, NOW), catalog, { opened: {}, picks: [] }, [], [], NOW, null, { courses: [EE] });
+      expect(r.top, x.query).not.toBeNull();
+    }
+  });
+
+  it("is made from the newest term's courses that sync", () => {
+    const c = (id: number, term: string, off = {}) => ({ id, term, hidden: false, excluded: false, ...off });
+    expect(takingNow([c(1, "Fall 2026"), c(2, "Fall 2026", { hidden: true }), c(3, "Fall 2025"), c(4, "Spring 2027", { excluded: true })])).toEqual([1]);
   });
 
   it("gives none of a way the courses have nothing for", () => {

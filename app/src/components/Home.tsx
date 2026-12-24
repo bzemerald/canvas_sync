@@ -1,9 +1,12 @@
 // Home: a box that searches everything, and the courses of the term on top of the sidebar. And what it's
 // made of, which a course's new tab is too (CourseView.tsx: NewTab).
+import { useMemo } from "react";
 import type { Course } from "../lib/api";
 import { CourseIcon } from "../lib/courseIcons";
-import { tn } from "../lib/i18n";
+import { examples, takingNow } from "../lib/examples";
+import { lang, tn } from "../lib/i18n";
 import type { Thing } from "../lib/things";
+import type { Finder } from "./Found";
 import { Count } from "./Status";
 import { useThing, useThings } from "./Things";
 
@@ -26,6 +29,20 @@ export function SearchPage({ box, typing, found, children }: {
       )}
     </div>
   );
+}
+
+/** Something to search for, for the box of such a page to suggest: from the courses you're taking, or
+ * from the one it's in. Another each time you come to the page (`at`: which it is; null: none),
+ * and the same while you're on it, whatever syncs. */
+export function useExample(at: "home" | number | null, { catalog, vocab, courses }: Finder): string | null {
+  const ready = !!catalog && courses.length > 0;
+  return useMemo(() => {
+    if (at === null || !catalog || !ready) return null;
+    const some = at === "home"
+      ? examples(catalog, vocab, takingNow(courses), Date.now(), lang)
+      : examples(catalog, vocab, [at], Date.now(), lang, 6, Math.random, true);
+    return some.length ? some[Math.floor(Math.random() * some.length)].query : null;
+  }, [at, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Somewhere to go from there: its icon over its name, and how much is new in it. */

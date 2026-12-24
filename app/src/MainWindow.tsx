@@ -16,7 +16,7 @@ import { CourseOverview, LinksPage, NoteEditor } from "./components/Overview";
 import { DeleteDialog } from "./components/DeleteDialog";
 import { CourseIconDialog } from "./components/CourseIconDialog";
 import { HideCourseDialog } from "./components/HideCourseDialog";
-import { Home } from "./components/Home";
+import { Home, useExample } from "./components/Home";
 import { KeysDialog } from "./components/KeysDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./components/Menu";
 import { Notice, type NoticeAction, type NoticeState } from "./components/Notice";
@@ -486,8 +486,9 @@ export function MainWindow() {
     if (folderScope !== null) return { under: folderScope, ...(cv ? { courses: [cv.id] } : folderScope && scopeCourses.length ? { courses: scopeCourses } : {}) };
     return cv ? { courses: [cv.id], ...shownOn(cv.blank ? null : tab) } : {};
   }, [folderScope, cv?.id, cv?.blank, scopeCourses.join(","), tab && thingKey(tab)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { catalog, vocab, usage, names } = useCatalog([], courseList, query.trim() !== "" || !!smart || home);
+  const { catalog, vocab, usage, names } = useCatalog([], courseList, query.trim() !== "" || !!smart || home || !!cv?.blank);
   const finder = useMemo((): Finder => ({ catalog, vocab, usage, names, courses: courseList }), [catalog, vocab, usage, names, courseList]);
+  const example = useExample(home ? "home" : cv?.blank ? cv.id : null, finder);
   const actions = useMemo(() => actionsFor(names), [names]);
   const box = useMemo(() => ({ query: filtering ? query : "", onQuery: setQuery, onWiden: () => setWide(true) }), [filtering, query]);
   // What's marked on the page: what its box narrows it to, as you type; else what search opened it for.
@@ -1035,7 +1036,8 @@ export function MainWindow() {
   };
 
   /** The search box of a page to search from (home, a new tab), in the page. */
-  const pageBox = <SearchInput inputRef={searchBox} value={query} onChange={setQuery} placeholder={searchPlaceholder} completion={query ? completing : null} autoFocus />;
+  const pageBox = <SearchInput inputRef={searchBox} value={query} onChange={setQuery} completion={query ? completing : null} autoFocus
+    placeholder={example ? t("{search}… e.g. {example}", { search: searchPlaceholder, example }) : searchPlaceholder} />;
   /** What the open course's page shows, as its tab has it. */
   const coursePage = (cv: CourseView, course: Course, tab: Thing) => {
     if (cv.blank) {

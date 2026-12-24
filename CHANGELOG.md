@@ -154,6 +154,7 @@ new version.
 - Offline, a recording says it can't be played within 15 seconds, however many were opened before it.
 - Home, on top of the sidebar: a search box for everything in the middle of the page, over this term's courses.
   The app opens on it.
+- Home and a course's new tab suggest something to search for in their box, as the search window does.
 
 ## 0.4.0 — 2026-11-15
 

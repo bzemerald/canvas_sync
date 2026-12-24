@@ -4,6 +4,7 @@ export const zh: Record<string, string> = {
   // -- the search window
   "Search your courses… e.g. 221 mt, cs70 hw3 sol, final": "搜索课程内容… 例如 221 mt、cs70 hw3 sol、期中",
   "Search your courses… e.g. {example}": "搜索课程内容… 例如 {example}",
+  "{search}… e.g. {example}": "{search}… 例如 {example}",
   "Answers in {course}: {name}": "{course} 的答案：{name}",
   "{course}: {name}": "{course} 的 {name}",
   "{course}'s announcements": "{course} 的公告",
