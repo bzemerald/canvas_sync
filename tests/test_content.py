@@ -434,3 +434,13 @@ def test_a_page_whose_name_starts_with_ed_isnt_from_ed(root, course):
         assert "ed-discussion" in {p["id"] for p in content.CourseContent(e.state, e.root, 1).items("page")}
     assert content.on_ed("post", "ed-5") and content.on_ed("announcement", "ed-5")
     assert not content.on_ed("page", "ed-discussion") and not content.on_ed("announcement", "7")
+
+
+def test_pictures_in_a_document_are_numbered_where_they_are():
+    """For what reads its text (an AI app): each said in place, counted on through the replies."""
+    from canvas_sync.content import numbered_images
+
+    said, srcs = numbered_images('<p>See <img alt="a" src="/courses/1/files/5/preview"> and <IMG src=\'https://x.test/a.png?a=1&amp;b=2\'></p>')
+    assert said == "<p>See  [image 1]  and  [image 2] </p>" and srcs == ["/courses/1/files/5/preview", "https://x.test/a.png?a=1&b=2"]
+    assert numbered_images('<p>a reply <img src="r.png"></p>', before=2) == ("<p>a reply  [image 3] </p>", ["r.png"])
+    assert numbered_images(None) == ("", []) and numbered_images("<p>no src <img alt='x'></p>")[1] == []
