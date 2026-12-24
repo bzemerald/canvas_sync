@@ -5,6 +5,7 @@
 interface Asking<T> {
   answer: Promise<T>;
   stop: AbortController;
+  waiting: number; // how many opened it and wait
 }
 
 /** `ask` for a key (`fresh`: what it last said is no good); an answer is used again for `lasts` ms. */
@@ -20,6 +21,7 @@ export function ahead<T>(ask: (key: string, signal: AbortSignal, fresh: boolean)
     const over = () => asking.get(key) === mine && asking.delete(key);
     const mine: Asking<T> = {
       stop,
+      waiting: 0,
       answer: ask(key, stop.signal, fresh).then(
         (value) => (over() && had.set(key, { at: now(), value }), value),
         (error) => {
@@ -46,10 +48,15 @@ export function ahead<T>(ask: (key: string, signal: AbortSignal, fresh: boolean)
       const here = recent(key);
       if (here) return here.value;
       const mine = asking.get(key) ?? start(key, fresh);
+      mine.waiting++;
+      // (Let go of a moment later: one opened again at once goes on with it.)
       signal?.addEventListener("abort", () => {
-        if (asking.get(key) !== mine) return;
-        asking.delete(key);
-        mine.stop.abort();
+        mine.waiting--;
+        setTimeout(() => {
+          if (mine.waiting || asking.get(key) !== mine) return;
+          asking.delete(key);
+          mine.stop.abort();
+        });
       }, { once: true });
       return mine.answer;
     },

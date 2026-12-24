@@ -42,6 +42,7 @@ test("left before it's answered, it's let go of, and asked again when it's opene
   const left = new AbortController();
   void of.get("a", { signal: left.signal }).catch(() => {});
   left.abort();
+  await new Promise((r) => setTimeout(r));
   expect(calls[0]!.signal.aborted).toBe(true);
   const again = of.get("a");
   expect(calls.length).toBe(2);
@@ -58,5 +59,19 @@ test("one that fails isn't kept", async () => {
   await new Promise((r) => setTimeout(r));
   const again = of.get("a");
   calls[1]!.ok("A");
+  expect(await again).toBe("A");
+});
+
+test("left and opened again at once, it goes on with what was asked", async () => {
+  const { of, calls } = asked();
+  of.foresee("a");
+  const left = new AbortController();
+  void of.get("a", { signal: left.signal });
+  left.abort();
+  const again = of.get("a");
+  await new Promise((r) => setTimeout(r));
+  expect(calls.length).toBe(1);
+  expect(calls[0]!.signal.aborted).toBe(false);
+  calls[0]!.ok("A");
   expect(await again).toBe("A");
 });
