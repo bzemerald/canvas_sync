@@ -50,6 +50,7 @@ ENDED_KEPT = 600.0  # seconds a download that's over is kept, for the app to hea
 READING = 6  # recordings of a course read at a time
 SLICES, SLICE_WIDTH = 100, 160  # a video's preview: that many pictures of it, side by side in one image, each so wide
 POSTER_WIDTH = 960  # the picture in a video's place until it's there
+PICTURE_WIDTH = 320  # a recording's picture in a list
 
 # What went wrong, as the app tells it.
 SIGNED_OUT, UNREACHABLE, CHANGED = "signed out of Canvas", "can't reach Kaltura", "Kaltura changed"
@@ -274,6 +275,16 @@ def _thumbnail(about: Any) -> str | None:
 def poster(thumbnail: str | None) -> str | None:
     """The picture in a video's place until it's there (Kaltura has it ready; no sign-in needed)."""
     return f"{thumbnail}/width/{POSTER_WIDTH}" if thumbnail else None
+
+
+def pictures(raw: dict[str, Any]) -> list[str]:
+    """A recording's pictures for a list, the first of its video and then of its second: a second
+    one's for when nothing was plugged in to the first ("No signal"). From a third of the way in:
+    at its start there's often nothing yet, and what's on the board says which lecture it is."""
+    about = raw.get("kaltura") or {}
+    thumbnails = [s["thumbnail"] for s in about.get("streams") or []] or [about.get("thumbnail")]
+    at = f"/vid_sec/{int(raw['duration'] / 3)}" if raw.get("duration") else ""
+    return [f"{t}/width/{PICTURE_WIDTH}{at}" for t in thumbnails if t]
 
 
 def document(course: int, tool: int, entry: dict[str, Any], made: str | None, transcript: list[list[Any]],

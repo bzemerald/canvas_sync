@@ -305,9 +305,14 @@ def test_a_recording_plays_with_a_preview_of_each_video(synced: Path, fake: Fake
 
 
 def test_a_recording_has_its_picture_before_its_video_is_asked_for(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    kal.add_stream("1_scr", of="1_bbb")
     sync(synced, fake, kal)
     with Engine(synced) as e:
         assert content.CourseContent.of(e, 1).item("recording", "1_bbb")["poster"] == "https://cfvod.kaltura.com/thumbnail/1_bbb/width/960"
+        # In the list: from a third of the way in, of each of its videos.
+        listed = {i["id"]: i["pictures"] for i in content.CourseContent.of(e, 1).items("recording")}
+        assert listed["1_bbb"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/320/vid_sec/1679" for x in ("1_bbb", "1_scr")]
+        assert listed["1_aaa"] == ["https://cfvod.kaltura.com/thumbnail/1_aaa/width/320/vid_sec/1000"]
         # One read before pictures were kept is read once more, though it has its transcript.
         d = e.state.document(1, "recording", "1_bbb")
         d.raw["kaltura"].pop("thumbnail")

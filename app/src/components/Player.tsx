@@ -748,7 +748,8 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
             );
           })()}
         </div>
-        <div className="flex items-center gap-0.5 text-white">
+        {/* (Too narrow for all of it: the volume gives way.) */}
+        <div className="flex items-center gap-0.5 whitespace-nowrap text-white *:shrink-0">
           <button onClick={toggle} title={`${playing ? t("Pause") : t("Play")} (Space)`} className={button}>
             {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
           </button>
@@ -757,8 +758,8 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
           </button>
           <input type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} aria-label={t("Volume")}
             onChange={(e) => (setVolume(Number(e.target.value)), setMuted(Number(e.target.value) === 0))}
-            onPointerUp={(e) => e.currentTarget.blur()} className="h-1 w-16 accent-white" />
-          <span className="ml-2 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
+            onPointerUp={(e) => e.currentTarget.blur()} className="h-1 w-16 min-w-0 shrink! accent-white" />
+          <span className="ml-1.5 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
           <span className="flex-1" />
           {captioned && (
             <button onClick={caption} aria-pressed={cc} title={`${t("Captions")} (C)`} className={button}>

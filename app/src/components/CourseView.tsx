@@ -20,6 +20,9 @@ import { usePref } from "../lib/prefs";
 import { rendition } from "../lib/stream";
 import { useLoaded } from "../lib/useLoaded";
 import { foreseeRecording, leftWatching, noteWatched, recordingMedia, RESTS, useWatched, watchedOf } from "../lib/recordings";
+import { useInView } from "../lib/inView";
+import { KINDS } from "../lib/kinds";
+import { picture, pictureHere } from "../lib/pictures";
 import { goesOnFrom } from "../lib/watched";
 import { clock, shortDate, untilDue } from "../lib/dates";
 import {
@@ -730,10 +733,12 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {list === null && <li><Loading className="px-2 py-3 text-sm" /></li>}
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
-          : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (
-          <ListRow key={it.id} it={it} course={course.id} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
-            onRest={of === "recording" ? () => foreseeRecording(course.id, it.id) : undefined} />
-        ))}
+          : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (of === "recording" ? (
+          <RecordingRow key={it.id} it={it} course={course.id} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
+            onRest={() => foreseeRecording(course.id, it.id)} />
+        ) : (
+          <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
+        )))}
       </ul>
       <div className="relative w-0 shrink-0">
         <div onPointerDown={resizeList} onDoubleClick={() => setListWide(LIST)} style={{ cursor: edgeCursor(listWidth, LIST_LEAST, LIST_MOST) }}
@@ -761,31 +766,66 @@ const LIST_LEAST = 200, LIST_MOST = 2 * LIST;
 const READER_LEAST = 320; // px the list always leaves what's read beside it
 const listMost = `max(${LIST_LEAST}px, 100% - ${READER_LEAST}px)`; // as wide as a list is drawn, whatever was chosen
 
-/** A recording's line in the list: how long it is, and how far into it you are. */
-function RecordingLine({ it, course }: { it: ItemSummary; course: number }) {
-  const watched = useWatched(course, it.id, it.watched);
-  const at = goesOnFrom(watched, it.duration);
+/** A recording's picture: how long it is in its corner, and how far into it you are along its foot. */
+function RecordingPicture({ it, at, done }: { it: ItemSummary; at: number; done: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const urls = it.pictures ?? [];
+  const key = urls.join(" ");
+  const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
+  const url = pictureHere(urls) ?? (loaded?.key === key ? loaded.url : null);
+  const wanted = useInView(box, !url && urls.length > 0);
+  useEffect(() => {
+    if (!wanted || !key) return;
+    let live = true;
+    picture(key.split(" ")).then((u) => live && setLoaded({ key, url: u }), () => {});
+    return () => void (live = false);
+  }, [wanted, key]);
+  const said = at > 0 ? t("Watched to {time}", { time: clock(at) }) : done ? t("Watched") : null;
+  const Icon = KINDS.recording.icon;
   return (
-    <>
-      <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
-        <span>{[it.duration != null && clock(it.duration), it.transcript === false && t("No transcript")].filter(Boolean).join(" · ")}</span>
-        {watched?.done && <span className="ml-auto flex shrink-0 items-center gap-0.5"><Check className="size-3" aria-hidden />{t("Watched")}</span>}
-      </p>
-      {at > 0 && (
-        <div role="img" aria-label={t("Watched to {time}", { time: clock(at) })} title={t("Watched to {time}", { time: clock(at) })} className="mt-1.5 h-0.5 overflow-hidden rounded-full bg-line">
-          <div className="h-full bg-accent" style={{ width: `${(at / it.duration!) * 100}%` }} />
+    <div ref={box} className={`relative flex aspect-video w-[42%] max-w-44 shrink-0 items-center justify-center overflow-hidden rounded-md ${url ? "bg-black" : "bg-chip"}`}>
+      {url ? <img src={url} alt="" draggable={false} className="size-full object-contain" /> : <Icon className="size-5 text-muted" aria-hidden />}
+      {it.duration != null && (
+        <span className="absolute right-1 bottom-1.5 rounded bg-black/75 px-1 text-[11px] leading-4 font-medium text-white tabular-nums">{clock(it.duration)}</span>
+      )}
+      {said && (
+        <div role="img" aria-label={said} title={said} className="absolute inset-x-0 bottom-0 h-[3px] bg-white/35">
+          <div className="h-full bg-accent" style={{ width: `${at > 0 ? (at / it.duration!) * 100 : 100}%` }} />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
-/** `onRest`: the pointer has been on it a moment, so it may be opened next. */
-function ListRow({ it, course, thing, active, onClick, onRest }: { it: ItemSummary; course: number; thing: Shown; active: boolean; onClick: () => void; onRest?: () => void }) {
+/** A recording in the list, as a site of videos has it: its picture, then what it's called and when
+ * it was. `onRest`: the pointer has been on it a moment, so it may be opened next. */
+function RecordingRow({ it, course, thing, active, onClick, onRest }: { it: ItemSummary; course: number; thing: Shown; active: boolean; onClick: () => void; onRest: () => void }) {
   const props = useThing();
   const resting = useRef(0);
+  const watched = useWatched(course, it.id, it.watched);
+  const at = goesOnFrom(watched, it.duration);
   return (
-    <li onPointerEnter={onRest && (() => void (resting.current = window.setTimeout(onRest, RESTS)))} onPointerLeave={() => clearTimeout(resting.current)}>
+    <li onPointerEnter={() => void (resting.current = window.setTimeout(onRest, RESTS))} onPointerLeave={() => clearTimeout(resting.current)}>
+      <button data-item={it.id} onClick={onClick} {...props(thing)} className={`flex w-full items-start gap-2.5 rounded-lg p-1.5 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
+        <RecordingPicture it={it} at={at} done={!!watched?.done} />
+        <div className="min-w-0 flex-1 pt-px">
+          <div className="flex gap-1.5">
+            {it.new && <span className="mt-[7px] flex shrink-0"><NewDot /></span>}
+            <span title={it.title} className={`line-clamp-3 text-sm leading-5 break-words ${it.new ? "font-medium" : ""}`}>{it.title}</span>
+          </div>
+          <p className="mt-0.5 text-xs text-muted">
+            {[shortDate(it.date, false), watched?.done && t("Watched"), it.transcript === false && t("No transcript")].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      </button>
+    </li>
+  );
+}
+
+function ListRow({ it, thing, active, onClick }: { it: ItemSummary; thing: Shown; active: boolean; onClick: () => void }) {
+  const props = useThing();
+  return (
+    <li>
       <button data-item={it.id} onClick={onClick} {...props(thing)} className={`block w-full rounded-md px-2.5 py-2 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
         <div className="flex items-center gap-2">
           {it.new && <NewDot />}
@@ -795,7 +835,6 @@ function ListRow({ it, course, thing, active, onClick, onRest }: { it: ItemSumma
           <span className="ml-auto shrink-0 text-xs text-muted">{shortDate(it.date, false)}</span>
         </div>
         {it.preview && <p className="mt-0.5 line-clamp-2 text-xs text-muted">{it.preview}</p>}
-        {it.kind === "recording" && <RecordingLine it={it} course={course} />}
         {it.author && !it.preview && <p className="mt-0.5 text-xs text-muted">{it.author}</p>}
       </button>
     </li>

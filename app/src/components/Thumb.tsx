@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
+import { useInView } from "../lib/inView";
 import { slots } from "../lib/slots";
 import { FileIcon, hasThumbnail } from "./FileIcon";
 
@@ -36,18 +37,12 @@ function load(path: string, mtime: number | null, size: number): Promise<string 
  * none. */
 export function Thumb({ path, name, mtime, size, iconClass }: { path: string; name: string; mtime: number | null; size: number; iconClass: string }) {
   const box = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
   const known = done.get(keyOf(path, mtime, size * 2));
   const [loaded, setLoaded] = useState<{ path: string; url: string | null } | null>(null);
   const url = known !== undefined ? known : loaded?.path === path ? loaded.url : undefined;
   const wanted = hasThumbnail(name) && known === undefined;
 
-  useEffect(() => {
-    if (!wanted || !box.current) return;
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setVisible(true), { rootMargin: "300px" });
-    io.observe(box.current);
-    return () => io.disconnect();
-  }, [wanted]);
+  const visible = useInView(box, wanted);
 
   useEffect(() => {
     if (!visible) return;
