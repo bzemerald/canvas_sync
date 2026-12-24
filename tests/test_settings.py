@@ -13,9 +13,9 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from canvas_sync import CanvasClient, Engine, backend, server
+from canvas_sync import CanvasClient, Engine, backend, config, server
 from canvas_sync.routes import account as account_routes, opening
-from canvas_sync.config import Account, AppPrefs, Settings, save_sidebar_order, set_course_icon
+from canvas_sync.config import Account, AppPrefs, ConfigError, Settings, save_sidebar_order, set_course_icon
 from fake_canvas import BASE, FakeCanvas, pull, wait_for_sync
 
 PREFS = "prefs.toml"
@@ -920,3 +920,36 @@ def test_odd_rows_of_what_ai_apps_arent_shown_stay_and_stop_nothing(root, tmp_pa
 
         config.write_text("assistant = 3\n", encoding="utf-8")  # (not a table at all: said, not a crash)
         assert api.put("/api/assistants/access", json={"withheld": ["grades"]}).status_code == 400
+
+
+def test_a_settings_file_is_parsed_again_only_when_it_changed(tmp_path, monkeypatch):
+    path = tmp_path / "config.toml"
+    parsed: list[str] = []
+    real = config.tomlkit.parse
+    monkeypatch.setattr(config.tomlkit, "parse", lambda text: parsed.append(text) or real(text))
+
+    def write(text: str, ago: float = 10) -> None:
+        path.write_text(text, encoding="utf-8")
+        os.utime(path, (time.time() - ago,) * 2)
+
+    write("[ed.courses]\n1 = 5\n")
+    first, again = Settings.load(path), Settings.load(path)
+    assert first == again and first.ed_courses == {1: 5} and len(parsed) == 1
+    first.ed_courses[2] = 6  # (what's read is each reader's own)
+    assert Settings.load(path).ed_courses == {1: 5}
+    # Changed, by an editor or by the app: read again, though it's as long as it was.
+    write("[ed.courses]\n1 = 7\n", ago=5)
+    assert Settings.load(path).ed_courses == {1: 7} and len(parsed) == 2
+    save_sidebar_order(path, terms=["Fall 2026"])
+    assert Settings.load(path).term_order == ["Fall 2026"]
+    # Only just written: not taken for settled (two writes within a tick of the disk's clock look the same).
+    write("[ed.courses]\n1 = 8\n", ago=0)
+    was = len(parsed)
+    assert Settings.load(path).ed_courses == Settings.load(path).ed_courses == {1: 8} and len(parsed) == was + 2
+    # One that can't be read says so each time, and is read once it's right.
+    write("nonsense = = 1", ago=4)
+    for _ in range(2):
+        with pytest.raises(ConfigError):
+            Settings.load(path)
+    write("[ed.courses]\n1 = 9\n", ago=3)
+    assert Settings.load(path).ed_courses == {1: 9}

@@ -16,6 +16,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -200,6 +201,26 @@ class ConfigError(Exception):
     pass
 
 
+# Files read before: what each was then, and what it said. (Every request reads a few; parsing one that's
+# grown takes longer than most answers.)
+_READ: dict[Path, tuple[tuple[int, ...], dict[str, Any]]] = {}
+_SETTLED = 1_000_000_000  # ns: one written this lately is read again (some disks' times are too coarse to tell)
+
+
+def read_toml(path: Path) -> dict[str, Any]:
+    """A TOML file's data, parsed again only when the file has changed (by whomever). It's shared:
+    not to be changed."""
+    st = path.stat()  # (before it's read: if it's changed meanwhile, that's seen next time)
+    now = (st.st_mtime_ns, st.st_size, st.st_dev, st.st_ino)
+    kept = _READ.get(path)
+    if kept and kept[0] == now:
+        return kept[1]
+    data = tomlkit.parse(path.read_text(encoding="utf-8")).unwrap()
+    if time.time_ns() - st.st_mtime_ns > _SETTLED:
+        _READ[path] = (now, data)
+    return data
+
+
 @dataclass
 class Rule:
     match: str
@@ -246,7 +267,7 @@ class Settings:
     @classmethod
     def load(cls, path: Path) -> Settings:
         try:
-            data: dict[str, Any] = tomlkit.parse(path.read_text(encoding="utf-8")).unwrap()
+            data = read_toml(path)
         except Exception as e:
             raise ConfigError(f"{path}: {e}") from e
         d = cls()
@@ -740,7 +761,7 @@ class AppPrefs:
         """What's saved; anything missing or unrecognized is the default."""
         path = path or PREFS_FILE
         try:
-            data = tomlkit.parse(path.read_text(encoding="utf-8")).unwrap() if path.exists() else {}
+            data = read_toml(path) if path.exists() else {}
         except Exception:
             data = {}
         d = cls()
@@ -839,7 +860,7 @@ class Account:
     def load(cls) -> Account | None:
         data: dict[str, Any] = {}
         if ACCOUNT_FILE.exists():
-            data = tomlkit.parse(ACCOUNT_FILE.read_text(encoding="utf-8")).unwrap()
+            data = read_toml(ACCOUNT_FILE)
         url = os.environ.get("CANVAS_URL") or data.get("base_url")
         root = os.environ.get("CANVAS_ROOT") or data.get("root")
         if not url or not root:

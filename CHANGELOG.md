@@ -147,6 +147,7 @@ new version.
   what's read of Gradescope as assignments and grades, under the permissions those have.
 - Turning Gradescope on in Settings syncs at once, with "Syncing…" beside the switch, which is
   dimmed while a sync runs (it can't be changed then).
+- Everything in the app answers a little sooner: its settings are read again only when they've changed.
 
 ## 0.4.0 — 2026-11-15
 
