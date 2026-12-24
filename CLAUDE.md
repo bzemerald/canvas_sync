@@ -132,6 +132,10 @@ without the Canvas website or Finder.
   - `src/components/CourseView.tsx`: tabs, readers, modules, grades.
   - `src/components/Player.tsx`: a recording's player: its video, or its two (camera and screen)
     played together, the second kept with the first (`src/lib/follow.ts`); its own controls, keys.
+    The first loads first; the second, and the seek bar's previews, once it can play (each MP4 begins
+    with megabytes of index). Where they are is asked ahead and kept an hour (`src/lib/recordings.ts`,
+    `ahead.ts`). In kaltura.py: opening a course's gallery takes 3 s, so it's kept open (`_GALLERIES`);
+    a recording's page, a second; a player's session gives only its own recording's addresses.
   - `src/lib/edge.ts`: an edge dragged to resize what's beside it (the sidebar's, a list's): the
     width is set on the element while it's dragged and told to React at the end.
   - `src/lib/peek.ts`: something put away that comes out over the page while the pointer is on its

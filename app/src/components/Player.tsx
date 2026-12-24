@@ -74,9 +74,10 @@ export type Rendition = { height: number; url: string; size: number };
  * sharpest no taller, or the smallest there is. */
 export const rendition = (of: Rendition[], quality: number) => of.filter((r) => r.height <= quality).at(-1) ?? of[0];
 
-export function Player({ videos, captions, previews, slices, posters, handle, onTime, onReady, onError, onShown }: {
+export function Player({ videos, captions, captioned, previews, slices, posters, handle, onTime, onReady, onError, onShown }: {
   videos: Rendition[][]; // the video, then its second (if it has one), each in the qualities it comes in
-  captions: CaptionLine[]; // none: it has none
+  captions: CaptionLine[];
+  captioned: boolean; // whether it has any (they may come after the video)
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
@@ -92,6 +93,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const urls = useMemo(() => videos.map((v) => rendition(v, quality)?.url).filter((u) => u !== undefined), [videos, quality]);
   const [lost, setLost] = useState<string | null>(null); // the second's address, if it wouldn't play
   const two = urls.length > 1 && lost !== urls[1];
+  const [begun, setBegun] = useState(false); // the first has enough to play: what else there is to load no longer holds it up
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true); // nothing to show yet, or it stopped to load (not: paused)
   const [time, setTime] = useState(0);
@@ -122,10 +124,21 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
   const watched = !two ? "0" : layout === "side" ? (swapped ? "1,0" : "0,1") : swapped ? "1" : "0";
   useEffect(() => onShown?.(watched.split(",").map(Number)), [watched]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The previews are loaded ahead, so they're there when the bar is pointed at. Kaltura makes one
+  // Gone from the page, they stop loading: the web view would go on for a while, and the next
+  // recording's video would wait behind them. (Looked at a moment later: they're also taken off
+  // and put back, full screen and by StrictMode.)
+  useEffect(() => {
+    const all = [main.current, second.current];
+    return () => void setTimeout(() => {
+      for (const v of all) if (v && !v.isConnected) (v.removeAttribute("src"), v.load());
+    });
+  }, [two]);
+
+  // The previews are loaded ahead (after the video's start), so they're there when the bar is pointed at. Kaltura makes one
   // the first time it's asked for, which can take longer than it waits: asked again, a few times.
   const [drawn, setDrawn] = useState<string[]>([]); // the previews that have loaded
   useEffect(() => {
+    if (!begun) return;
     let over = false;
     const timers: number[] = [];
     const load = (url: string, tries: number) => {
@@ -136,7 +149,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     };
     for (const url of previews) if (url) load(url, 6);
     return () => ((over = true), timers.forEach(clearTimeout));
-  }, [previews]);
+  }, [previews, begun]);
 
   // The second, kept with the first (lib/follow.ts): whenever the first says anything of itself.
   // Not while the window is out of sight (the web view stops a silent video itself then, and a
@@ -249,7 +262,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
     if (was.playing) void m.play().catch(() => {});
   };
   const caption = () => {
-    if (!captions.length) return;
+    if (!captioned) return;
     setCc(!cc);
     say(cc ? t("Captions off") : t("Captions on"));
   };
@@ -595,13 +608,13 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
           onClick={() => press(i)} onDoubleClick={() => !isSmall(i) && (full ? leave() : void enter())}
           title={isSmall(i) ? `${t("Click to swap, drag to move")} (X)` : undefined}>
           {i === 0 ? (
-            <video ref={main} src={url} poster={posters[0] ?? undefined} preload="metadata" playsInline className="size-full object-contain"
+            <video ref={main} src={url} poster={posters[0] ?? undefined} preload="auto" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(0, e.currentTarget), carry(), told(), onReady())} onError={onError}
-              onLoadedData={told} onCanPlay={told} onStalled={told}
+              onLoadedData={told} onCanPlay={() => (setBegun(true), told())} onStalled={told}
               onPlay={told} onPlaying={told} onPause={told} onWaiting={told} onSeeking={told} onSeeked={told} onEnded={told}
               onTimeUpdate={told} onProgress={told} onRateChange={told} onDurationChange={told} />
           ) : (
-            <video ref={second} src={url} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
+            <video ref={second} src={begun ? url : undefined} poster={posters[1] ?? undefined} muted preload="metadata" playsInline className="size-full object-contain"
               onLoadedMetadata={(e) => (shaped(1, e.currentTarget), keep())} onSeeking={seeks} onSeeked={() => (moves(), keep())} onPlaying={moves} onRateChange={moves} onCanPlay={keep}
               onError={() => setLost(url)} />
           )}
@@ -689,7 +702,7 @@ export function Player({ videos, captions, previews, slices, posters, handle, on
             onPointerUp={(e) => e.currentTarget.blur()} className="h-1 w-16 accent-white" />
           <span className="ml-2 text-xs tabular-nums text-white/90">{clock(time)} / {clock(length)}</span>
           <span className="flex-1" />
-          {captions.length > 0 && (
+          {captioned && (
             <button onClick={caption} aria-pressed={cc} title={`${t("Captions")} (C)`} className={button}>
               {cc ? <Captions className="size-4" /> : <CaptionsOff className="size-4" />}
             </button>

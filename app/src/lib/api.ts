@@ -427,18 +427,21 @@ export const item = (course: number, kind: DocKind, id: string, signal?: AbortSi
   // (One on Ed comes with its replies, fetched; an assignment may come with how it was graded on Gradescope.)
   return id.startsWith("ed-") || kind === "assignment" ? afar(ask, signal) : ask();
 };
-/** What playing a recording takes (asked each time: the addresses don't last). `videos`: its video,
- * then its second's, if it has one (the screen beside the camera); `captions`: line by line
- * ([from, to (seconds in), what's said]; none: it has none); `previews`: for the seek bar. */
+/** What playing a recording takes (lib/recordings.ts keeps it a while: the addresses last a day).
+ * `videos`: its video, then its second's, if it has one (the screen beside the camera); `previews`:
+ * for the seek bar. */
 export type RecordingMedia = {
   videos: { height: number; url: string; size: number }[][]; // each in the qualities it comes in, the smallest first (size: bytes; 0: not said)
-  captions: [number, number, string][];
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
 };
-export const recordingVideo = (course: number, id: string, signal?: AbortSignal) =>
-  afar(() => api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video`, { signal }), signal);
+/** `fresh`: what it last said didn't play. */
+export const recordingVideo = (course: number, id: string, { signal, fresh = false }: { signal?: AbortSignal; fresh?: boolean } = {}) =>
+  afar(() => api<RecordingMedia>(`/courses/${course}/recordings/${encodeURIComponent(id)}/video${fresh ? "?fresh=true" : ""}`, { signal }), signal);
+/** A recording's captions, line by line: [from, to (seconds in), what's said] (none: it has none). */
+export const recordingCaptions = (course: number, id: string, signal?: AbortSignal) =>
+  afar(() => api<[number, number, string][]>(`/courses/${course}/recordings/${encodeURIComponent(id)}/captions`, { signal }), signal);
 /** A recording's videos on their way to files. */
 export type DownloadState = { state: "running" | "done" | "failed" | "stopped"; done: number; total: number; error: string | null; paths: string[] };
 /** Start fetching a recording's videos (`videos`: 0 its own, 1 its other stream) at a quality to

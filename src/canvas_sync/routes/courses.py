@@ -15,13 +15,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .. import content, ed, gradescope, kaltura, notes
-from ..api import CanvasError
+from ..api import Auth, CanvasError
 from ..backend import Backend, SyncRequest
 from ..config import save_course_place, save_pinned, save_sidebar_order, set_course_icon, set_courses_syncing
 from ..content import news, news_counts
 from ..courses import course_label, rename_course, rename_term
 from ..engine import Engine
-from ..models import Course
+from ..models import Course, Document
 from ..places import as_course, course_layout, course_place, describe, hide_courses
 from ..sync import in_menus
 from ..things import NOTE_ID, PLACES, Entry, once, parse_entry
@@ -200,20 +200,34 @@ def routes(b: Backend) -> APIRouter:
             raise HTTPException(404, "not found (pull to fetch what's new)")
         return found
 
-    @r.get("/courses/{course_id}/recordings/{entry}/video")
-    async def course_recording_video(course_id: int, entry: str) -> dict[str, Any]:
-        """What playing a recording takes (on Kaltura: asked each time it's opened). `urls`: its
-        video, then its other streams' (the screen beside the camera); `captions`: line by line."""
-        account = b.account
-        assert account is not None
+    def recording(course_id: int, entry: str) -> tuple[Document, Auth]:
+        """A recording, and the sign-in to open its course's gallery with."""
+        assert b.account is not None
         with b.engine() as e:
             d = e.state.document(course_id, "recording", entry)
-        auth = account.auth()
+        auth = b.account.auth()
         if d is None or auth is None:
             raise HTTPException(404, "not found")
+        return d, auth
+
+    @r.get("/courses/{course_id}/recordings/{entry}/video")
+    async def course_recording_video(course_id: int, entry: str, fresh: bool = False) -> dict[str, Any]:
+        """What playing a recording takes (`kaltura.play`: asked of Kaltura when it's opened).
+        `fresh`: what was last said didn't play."""
+        d, auth = recording(course_id, entry)
         try:
             async with b.canvas(auth) as client:
-                return await kaltura.play(client, course_id, d.raw["kaltura"]["tool"], entry)
+                return await kaltura.play(client, course_id, d.raw["kaltura"]["tool"], entry, known=d.raw["kaltura"], fresh=fresh)
+        except kaltura.KalturaError as err:
+            raise HTTPException(502, err.reason)
+
+    @r.get("/courses/{course_id}/recordings/{entry}/captions")
+    async def course_recording_captions(course_id: int, entry: str) -> list[list[Any]]:
+        """A recording's captions, line by line: apart from its video, which doesn't wait for them."""
+        d, auth = recording(course_id, entry)
+        try:
+            async with b.canvas(auth) as client:
+                return await kaltura.captions(client, course_id, d.raw["kaltura"]["tool"], entry)
         except kaltura.KalturaError as err:
             raise HTTPException(502, err.reason)
 
@@ -239,7 +253,7 @@ def routes(b: Backend) -> APIRouter:
             if auth is not None:
                 try:
                     async with b.canvas(auth) as client:
-                        said = (await kaltura.play(client, course_id, d.raw["kaltura"]["tool"], entry))["captions"]
+                        said = await kaltura.captions(client, course_id, d.raw["kaltura"]["tool"], entry)
                 except (kaltura.KalturaError, httpx.HTTPError, CanvasError):
                     pass
             text = kaltura.as_srt(said or kaltura.paragraphs_as_lines(d.raw["cues"], d.raw.get("duration")))

@@ -30,6 +30,9 @@ class FakeKaltura:
         self.calls: list[str] = []  # the API's, as service.action:entry
         self.cookies: list[str] = []  # every Cookie header sent to Kaltura
         self.launches = 0
+        self.ks = KS  # the players' sessions start so, then whose they are (another: those before aren't taken any more)
+        self.session = "1"  # the cookie a launch signs a browser in with (another: signed out)
+        self.pages: list[str] = []  # the recordings' pages opened
         self.kaltura_tool = True  # False: the tool's page opens something else
         self.service: str | None = None  # where the player's page says the API is (None: it doesn't say)
 
@@ -64,8 +67,8 @@ class FakeKaltura:
             return httpx.Response(200, json=self.api(path, form))
         if path == "/hosted/index/oidc-init":
             assert form["login_hint"] == "you"
-            return httpx.Response(302, headers={"location": f"{BASE}/api/lti/authorize_redirect?state=s1", "set-cookie": "kms=1; path=/"})
-        if "kms=1" not in req.headers.get("cookie", ""):
+            return httpx.Response(302, headers={"location": f"{BASE}/api/lti/authorize_redirect?state=s1", "set-cookie": f"kms={self.session}; path=/"})
+        if f"kms={self.session}" not in req.headers.get("cookie", ""):
             return httpx.Response(403, text="no session")
         if path == "/hosted/index/oauth2-launch":
             assert form == {"id_token": "who-you-are", "state": "s1"}
@@ -79,16 +82,17 @@ class FakeKaltura:
                 <a class="item_link" href="/media/t/{e['id']}/900"><span class="duration" aria-hidden="true">{e['duration']}</span></a></div>
                 <a class="item_link" href="/media/t/{e['id']}/900">{e['title']}</a></li>""" for e in shown) + "</ul>")
         if path.startswith("/media/t/"):
+            self.pages.append(path.split("/")[3])
             return httpx.Response(200, html='<script>var a = {"ks":"thumbnails-only"}; var player = {"targetId":"kplayer","provider":'
                                             '{"partnerId":9,"uiConfId":"5","env":{"cdnUrl":"x"' + (f',"serviceUrl":{json.dumps(self.service)}'.replace("/", "\\/") if self.service else "")
-                                            + '},"ks":"' + KS + '"}};</script>')
+                                            + '},"ks":"' + f"{self.ks}-{path.split('/')[3]}" + '"}};</script>')
         return httpx.Response(404)
 
     def api(self, path: str, form: dict[str, str]) -> object:
         _, service, _, action = path.removeprefix("/api_v3/").split("/")
         entry = form.get("entryId") or form.get("filter[entryIdEqual]") or form.get("filter[parentEntryIdEqual]") or (form.get("id") or "").removeprefix("cap-").removeprefix("flv-").split("-")[0]
         self.calls.append(f"{service}.{action}:{entry}")
-        if form.get("ks") != KS:
+        if not (form.get("ks") or "").startswith(f"{self.ks}-"):
             return {"objectType": "KalturaAPIException", "code": "INVALID_KS", "message": "Invalid KS"}
         if f"{service}.{action}" == "baseEntry.list":
             return {"objects": [{"id": x["id"], "parentEntryId": entry, "thumbnailUrl": f"https://cfvod.kaltura.com/thumbnail/{x['id']}"}
@@ -111,5 +115,7 @@ class FakeKaltura:
                     {"id": f"flv-{entry}-720", "status": 2, "fileExt": "mp4", "height": 720, "isOriginal": False},
                     {"id": f"flv-{entry}-1080", "status": 2, "fileExt": "mp4", "height": 1080, "isOriginal": False}]}
             case "flavorAsset.getUrl":
+                if form["ks"] != f"{self.ks}-{stream['of'] if stream else entry}":  # (a session gives only its own recording's)
+                    return {"objectType": "KalturaAPIException", "code": "INVALID_KS", "message": "Not this entry's"}
                 return f"https://cfvod.kaltura.com/{form['id']}.mp4"
         return {"objectType": "KalturaAPIException", "code": "SERVICE_FORBIDDEN", "message": json.dumps(form)}

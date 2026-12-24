@@ -35,7 +35,7 @@ def synced(root: Path, fake: FakeCanvas, kal: FakeKaltura) -> Path:
     """The course pulled, its menu with a Media Gallery; `sync` then reads Kaltura."""
     fake.tabs = [MEDIA_GALLERY]
     fake.valid_sessions = {"s"}
-    kaltura._KS.clear()
+    kaltura.forget()
     pull(root, fake)
     return root
 
@@ -181,9 +181,103 @@ def test_a_recording_with_another_stream_plays_both(synced: Path, fake: FakeCanv
     assert kal.launches == 1
 
 
+def known(root: Path, entry: str) -> dict:
+    with Engine(root) as e:
+        return e.state.document(1, "recording", entry).raw["kaltura"]
+
+
+def test_a_recording_a_sync_read_plays_by_asking_only_for_its_addresses(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    kal.add_stream("1_scr", of="1_bbb")
+    sync(synced, fake, kal)
+
+    async def play(e, client, transport):
+        return await kaltura.play(client, 1, TOOL, "1_bbb", transport, known=known(synced, "1_bbb"))
+
+    async def plainly(e, client, transport):
+        return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
+
+    kal.calls.clear()
+    got = run(synced, fake, kal, play)
+    assert {c.split(":")[0] for c in kal.calls} == {"flavorAsset.getUrl"} and kal.launches == 1  # (the sync's)
+    assert len(got["videos"]) == 2 and got == run(synced, fake, kal, plainly)
+    # What was kept isn't so any more: it's all asked.
+    api, kal.api = kal.api, lambda path, form: ({"objectType": "KalturaAPIException", "code": "FLAVOR_ASSET_ID_NOT_FOUND"}
+                                                if form.get("id") == "flv-1_scr-360" else api(path, form))
+    flavors = api("/api_v3/service/flavorAsset/action/list", {"ks": f"{kal.ks}-1_bbb", "filter[entryIdEqual]": "1_scr"})
+    now = kal.api
+    kal.api = lambda path, form: ({"objects": [f for f in flavors["objects"] if not f["id"].endswith("-360")]}
+                                  if "flavorAsset/action/list" in path and form["filter[entryIdEqual]"] == "1_scr" else now(path, form))
+    assert [[v["height"] for v in x] for x in run(synced, fake, kal, play)["videos"]] == [[360, 720, 1080], [720, 1080]]
+    assert kal.launches == 1
+
+
+def test_a_recordings_streams_are_kept_once_they_are_done(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    kal.add("1_new", "Lecture 4", captions=srt(("00:00:01,000", "Orthogonality.")), made=int(time.time()) - 3600)
+    sync(synced, fake, kal)
+    assert known(synced, "1_new")["streams"] is None and len(known(synced, "1_bbb")["streams"]) == 1  # (it may still be being made)
+    # One read by an older version: only its streams are asked, once.
+    with Engine(synced) as e:
+        docs = e.state.documents(1, "recording", "kaltura")
+        for d in docs:
+            if d.id == "1_bbb":
+                d.raw["kaltura"].pop("streams")
+        e.state.save_documents(1, docs, "kaltura")
+        e.state.commit()
+    kal.calls.clear()
+    sync(synced, fake, kal)
+    assert sorted(c for c in kal.calls if c.endswith(":1_bbb")) == ["baseEntry.list:1_bbb", "flavorAsset.list:1_bbb"]
+    assert known(synced, "1_bbb")["streams"][0]["thumbnail"] and not [c for c in kal.calls if c.endswith(":1_new")]
+    with Engine(synced) as e:
+        assert e.state.document(1, "recording", "1_bbb").raw["cues"]
+
+
+def test_a_gallery_stays_open_till_it_doesnt_answer(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    async def play(e, client, transport, entry="1_bbb", **kw):
+        return await kaltura.play(client, 1, TOOL, entry, transport, **kw)
+
+    # Several at once, of different recordings: it's opened once.
+    async def together(e, client, transport):
+        return await asyncio.gather(*(play(e, client, transport, x) for x in ("1_aaa", "1_bbb", "1_ccc")), kaltura.captions(client, 1, TOOL, "1_bbb", transport))
+
+    assert all(run(synced, fake, kal, together)) and kal.launches == 1
+    # Another recording: its page, whose session is the only one that gives its addresses. The same again: not even that.
+    kal.pages.clear()
+    for entry in ("1_aaa", "1_bbb", "1_bbb"):
+        assert run(synced, fake, kal, lambda *a: play(*a, entry))["videos"][0][0]["url"].endswith(f"{entry}-360.mp4")
+    assert kal.pages == ["1_aaa", "1_bbb"] and kal.launches == 1
+    # (What didn't play is asked from its page again; captions are told by any recording's session.)
+    run(synced, fake, kal, lambda *a: play(*a, fresh=True))
+    assert run(synced, fake, kal, lambda e, client, transport: kaltura.captions(client, 1, TOOL, "1_aaa", transport))
+    assert kal.pages == ["1_aaa", "1_bbb", "1_bbb"] and kal.launches == 1
+    # The player's session ran out: the page's next one. The gallery's did: it's opened again.
+    kal.ks = "another"
+    assert run(synced, fake, kal, play)["videos"] and kal.launches == 1
+    kal.ks, kal.session = "a third", "2"
+    assert run(synced, fake, kal, play)["videos"] and kal.launches == 2
+    # One that can't be opened fails for each that waited, and the next tries again.
+    kaltura.forget()
+    fake.valid_sessions = set()
+
+    async def failing(e, client, transport):
+        return await asyncio.gather(*(play(e, client, transport) for _ in range(2)), return_exceptions=True)
+
+    assert [str(x) for x in run(synced, fake, kal, failing)] == [kaltura.SIGNED_OUT] * 2
+    fake.valid_sessions = {"s"}
+    assert run(synced, fake, kal, play)["videos"]
+
+
+def test_a_sync_leaves_the_gallery_open_for_playing(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
+    sync(synced, fake, kal)
+
+    async def play(e, client, transport):
+        return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
+
+    assert run(synced, fake, kal, play)["videos"] and kal.launches == 1
+
+
 def test_a_recording_plays_with_its_captions_line_by_line(synced: Path, fake: FakeCanvas, kal: FakeKaltura):
     async def captions(e, client, transport):
-        return [(await kaltura.play(client, 1, TOOL, x, transport))["captions"] for x in ("1_bbb", "1_ccc")]
+        return [await kaltura.captions(client, 1, TOOL, x, transport) for x in ("1_bbb", "1_ccc")]
 
     said, none = run(synced, fake, kal, captions)
     assert said[:2] == [[5.0, 5.0, "Instructor: Today, eigenvalues."], [20.5, 20.5, "They tell you how a matrix stretches."]]
@@ -341,7 +435,7 @@ def test_a_schools_own_sign_in_page_is_signed_out_too(synced: Path, fake: FakeCa
     async def play(e, client, transport):
         return await kaltura.play(client, 1, TOOL, "1_bbb", transport)
 
-    kaltura._KS.clear()
+    kaltura.forget()
     with pytest.raises(kaltura.KalturaError, match=kaltura.SIGNED_OUT):
         run(synced, fake, kal, play)
 
@@ -402,7 +496,7 @@ def test_a_download_that_goes_wrong_any_way_is_over(synced: Path, fake: FakeCanv
     assert (job.state, job.error) == ("failed", "no such video") and job.ended
     # Kaltura answering what isn't expected.
     api, kal.api = kal.api, lambda path, form: [] if "flavorAsset/action/list" in path else api(path, form)
-    kaltura._KS.clear()
+    kaltura.forget()
     job = kaltura.Download([str(tmp_path / "x.mp4")])
     fetch(job, [0])
     assert job.state == "failed" and job.error == kaltura.CHANGED and not list(tmp_path.glob("x.mp4*"))

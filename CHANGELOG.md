@@ -11,6 +11,9 @@ new version.
   apps can read (each sort of thing, each course) is on the page, not in dialogs. "Sync when the
   app opens" is "Sync when the app starts": it's when the app is launched, not when its window
   comes back.
+- Recordings start playing sooner: a course's Kaltura stays signed in to between recordings (each used
+  to sign in again), the pointer resting on a recording in the list gets it ready, one opened lately
+  opens at once, and its video no longer waits for its captions or its second video.
 - Settings opens whole: its parts no longer come in one by one, moving the rest.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
 - Settings' parts are Account, Sync, Search, Gradescope, Ed Discussion, AI assistants, Appearance,

@@ -18,6 +18,7 @@ import { dragEdge, edgeCursor } from "../lib/edge";
 import { fileNameOf } from "../lib/filenames";
 import { usePref } from "../lib/prefs";
 import { useLoaded } from "../lib/useLoaded";
+import { foreseeRecording, recordingMedia, RESTS } from "../lib/recordings";
 import { clock, shortDate, untilDue } from "../lib/dates";
 import {
   type Shown, type Thing, type ThingOf, type ViewName, isView, ofCourse, opensElsewhere, putIn, same, thingKey,
@@ -29,7 +30,7 @@ import { ReadingBar, useNarrowing } from "./Found";
 import type { MenuItem } from "./Menu";
 import { Marked, useAsked } from "./Marked";
 import { usePlace, usePlaceDrag } from "./Place";
-import { Player, type PlayerHandle, Spinning, rendition } from "./Player";
+import { type CaptionLine, Player, type PlayerHandle, Spinning, rendition } from "./Player";
 import { formatSize } from "./FileBrowser";
 import { RenameInput } from "./RenameInput";
 import { Count, Loading, NewDot } from "./Status";
@@ -728,7 +729,8 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {list?.length === 0 && !searching && <li className="px-2 py-3 text-sm text-muted">{syncing ? t("Syncing…") : t("Nothing here")}</li>}
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
           : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (
-          <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
+          <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
+            onRest={of === "recording" ? () => foreseeRecording(course.id, it.id) : undefined} />
         ))}
       </ul>
       <div className="relative w-0 shrink-0">
@@ -757,10 +759,12 @@ const LIST_LEAST = 200, LIST_MOST = 2 * LIST;
 const READER_LEAST = 320; // px the list always leaves what's read beside it
 const listMost = `max(${LIST_LEAST}px, 100% - ${READER_LEAST}px)`; // as wide as a list is drawn, whatever was chosen
 
-function ListRow({ it, thing, active, onClick }: { it: ItemSummary; thing: Shown; active: boolean; onClick: () => void }) {
+/** `onRest`: the pointer has been on it a moment, so it may be opened next. */
+function ListRow({ it, thing, active, onClick, onRest }: { it: ItemSummary; thing: Shown; active: boolean; onClick: () => void; onRest?: () => void }) {
   const props = useThing();
+  const resting = useRef(0);
   return (
-    <li>
+    <li onPointerEnter={onRest && (() => void (resting.current = window.setTimeout(onRest, RESTS)))} onPointerLeave={() => clearTimeout(resting.current)}>
       <button data-item={it.id} onClick={onClick} {...props(thing)} className={`block w-full rounded-md px-2.5 py-2 text-left ${active ? "bg-selected" : "hover:bg-chip"}`}>
         <div className="flex items-center gap-2">
           {it.new && <NewDot />}
@@ -1084,6 +1088,7 @@ function ItemView({ course, kind, id, onLoaded }: {
 
 // -- Recordings ----------------------------------------------------------------------------
 
+const NO_CAPTIONS: CaptionLine[] = [];
 const FOLLOWS_AGAIN = 5000; // ms after you scroll a transcript that it follows the video again
 
 /** A lecture recording: its video (or its two: components/Player.tsx), which stays in view, over
@@ -1093,6 +1098,7 @@ const FOLLOWS_AGAIN = 5000; // ms after you scroll a transcript that it follows 
 function Recording({ course, courseName, it }: { course: number; courseName: string; it: Item }) {
   const player = useRef<PlayerHandle>(null);
   const [media, setMedia] = useState<api.RecordingMedia | null>(null);
+  const [captions, setCaptions] = useState<CaptionLine[] | null>(null); // (null: not here yet)
   const [failed, setFailed] = useState(false);
   const [saying, setSaying] = useState(-1); // which paragraph, as it plays
   const resume = useRef<number | null>(null); // where it was, when asked for again
@@ -1100,11 +1106,11 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   const request = useRef<AbortController | null>(null); // (it can take long: let go of when it's left)
   const cues = it.cues ?? [];
 
-  const ask = () => {
+  const ask = (fresh = false) => {
     const mine = ++asked.current;
     request.current?.abort();
     request.current = new AbortController();
-    api.recordingVideo(course, it.id, request.current.signal).then(
+    recordingMedia(course, it.id, { signal: request.current.signal, fresh }).then(
       (v) => mine === asked.current && (setFailed(false), setMedia(v)),
       () => mine === asked.current && setFailed(true),
     );
@@ -1117,6 +1123,15 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [course, it.id]);
+
+  // Its captions, once its video is known: that doesn't wait for them.
+  useEffect(() => {
+    if (!media || captions) return;
+    const left = new AbortController();
+    api.recordingCaptions(course, it.id, left.signal).then(setCaptions, () => !left.signal.aborted && setCaptions([]));
+    return () => left.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media]);
 
   const playing = useRef(false);
   const onTime = (now: number, going: boolean) => {
@@ -1156,7 +1171,7 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
   const onError = () => {
     if (!player.current || resume.current !== null) return setFailed(true); // (asked again already)
     resume.current = player.current.time();
-    ask();
+    ask(true);
   };
   const onReady = () => {
     if (resume.current) player.current?.playFrom(resume.current);
@@ -1272,10 +1287,10 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
         {failed ? (
           <div className="flex aspect-video max-h-[45vh] w-full flex-col items-center justify-center gap-2 rounded-lg bg-chip text-sm text-muted">
             <span>{t("The video can't be played right now.")}</span>
-            <button onClick={ask} className="text-accent hover:underline">{t("Try again")}</button>
+            <button onClick={() => ask(true)} className="text-accent hover:underline">{t("Try again")}</button>
           </div>
         ) : media ? (
-          <Player videos={media.videos} captions={media.captions} previews={media.previews} slices={media.slices}
+          <Player videos={media.videos} captions={captions ?? NO_CAPTIONS} captioned={captions ? captions.length > 0 : cues.length > 0} previews={media.previews} slices={media.slices}
             posters={media.posters.map((p, i) => p ?? (i === 0 ? it.poster : null) ?? null)} handle={player} onTime={onTime} onReady={onReady} onError={onError}
             onShown={setWatched} />
         ) : (
