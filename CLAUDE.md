@@ -144,7 +144,9 @@ without the Canvas website or Finder.
     from what's new: opening one marks it seen.
     Its picture in the list (`src/lib/pictures.ts`, `kaltura.pictures`) is a third of the way in, as its
     start is often black; a room's camera or screen may have no signal all term, and then it's the
-    second video's (a picture with nothing in it is known by its size).
+    second video's (a picture with nothing in it is known by its size). The player opens with the
+    second large when three more looks at the first are blank too (`emptyFirst`): never animated, and not
+    once you've arranged them.
   - `src/lib/edge.ts`: an edge dragged to resize what's beside it (the sidebar's, a list's): the
     width is set on the element while it's dragged and told to React at the end.
   - `src/lib/peek.ts`: something put away that comes out over the page while the pointer is on its

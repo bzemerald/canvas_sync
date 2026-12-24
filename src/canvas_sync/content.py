@@ -25,7 +25,7 @@ from .discover import FILE_REF, file_refs
 from .layout import Layout, sanitize
 from .courses import course_label, term_label
 from .documents import body, canvas_copy, how_graded, on_ed, relative_url, together
-from .kaltura import pictures, poster
+from .kaltura import looks, pictures, posters
 from .paths import META_DIR
 from .state import NEWS_KINDS, FileRecord, State
 from .text import html_to_text
@@ -217,7 +217,7 @@ def _summary(course_id: int, kind: str, doc_id: str, title: str, raw: dict[str, 
         out |= {"date": raw.get("updated_at"), "front_page": bool(raw.get("front_page"))}
     elif kind == "recording":  # (see kaltura.document)
         out |= {"date": raw.get("posted_at"), "duration": raw.get("duration"), "transcript": bool(raw.get("cues")),
-                "poster": poster((raw.get("kaltura") or {}).get("thumbnail")), "pictures": pictures(raw)}
+                "posters": posters(raw), "pictures": pictures(raw), "looks": looks(raw)}
     return out
 
 

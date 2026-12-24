@@ -59,8 +59,9 @@ export interface ItemSummary {
   ed?: EdInfo; // from Ed: where it is there, who wrote it, how it's going
   duration?: number | null; // a recording: how long it is, in seconds
   transcript?: boolean; // a recording: whether what's said in it is written down
-  poster?: string | null; // a recording: the picture in its video's place until that's there
+  posters?: (string | null)[]; // a recording: the picture in its video's place until that's there, and in its second's
   pictures?: string[]; // a recording: its picture in a list, and its second video's (lib/pictures.ts)
+  looks?: string[]; // a recording of two videos: more pictures of the first, which may have nothing in it
   watched?: Watched | null; // a recording: how far into it you are (null: not begun)
 }
 

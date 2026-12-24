@@ -20,6 +20,7 @@ new version.
 - A new recording is marked as new until you open it, and counted in Recordings, the course and the sidebar.
 - Recordings are listed with a picture of each, from partway into the lecture (of its second video when
   the first had no signal), how long it is, and its date.
+- A recording whose first video had no signal all through opens with its second as the large one.
 - A recording goes on from where you left it (or Start over), and its picture in the list shows how far
   into it you are, or that you've watched it to the end.
 - Settings opens whole: its parts no longer come in one by one, moving the rest.

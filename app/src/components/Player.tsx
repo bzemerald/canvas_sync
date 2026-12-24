@@ -91,7 +91,7 @@ function useStreamed(video: RefObject<HTMLVideoElement | null>, source: Source |
   }, [video, streamed, url]);
 }
 
-export function Player({ videos, auto, captions, captioned, previews, slices, posters, handle, onTime, onReady, onError, onShown }: {
+export function Player({ videos, auto, captions, captioned, previews, slices, posters, secondFirst, handle, onTime, onReady, onError, onShown }: {
   videos: Rendition[][]; // the video, then its second (if it has one), each in the qualities it comes in
   auto: (string | null)[]; // for each of `videos`: where it's streamed in all its qualities (null: it isn't)
   captions: CaptionLine[];
@@ -99,6 +99,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   previews: (string | null)[]; // for each of `videos`: an image of `slices` pictures of it, start to end, side by side
   slices: number;
   posters: (string | null)[]; // for each of `videos`: the picture in its place until it's there
+  secondFirst: boolean; // there's nothing in the first: the second is the large one, till you say otherwise
   handle: RefObject<PlayerHandle | null>;
   onTime: (seconds: number, playing: boolean, length: number) => void; // (`length`: 0 until it's known)
   onReady: () => void; // the first can be played from anywhere
@@ -127,7 +128,9 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   const [cc, setCc] = usePref("recording.captions", false);
   const [menu, setMenu] = useState<"speed" | "layout" | "quality" | null>(null); // which menu is open
   const [ratios, setRatios] = useState([16 / 9, 16 / 9]); // each video's picture, width to height
-  const [swapped, setSwapped] = useState(false); // the second is the large one (the left one, the only one)
+  const [swapped, setSwapped] = useState(secondFirst); // the second is the large one (the left one, the only one)
+  const arranged = useRef(false); // you put them where they are
+  const swap = (to: boolean) => ((arranged.current = true), setSwapped(to));
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true); // the pointer moved lately
   const [flash, setFlash] = useState(""); // what a key just did
@@ -438,7 +441,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
       Comma: () => faster(-1), Period: () => faster(1),
       KeyF: () => (full ? leave() : void enter()),
       KeyS: nextLayout,
-      KeyX: () => two && setSwapped(!swapped),
+      KeyX: () => two && swap(!swapped),
       KeyC: caption,
       ...(full ? { Escape: leave } : {}),
     };
@@ -579,10 +582,19 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   // no longer shown shrinks into the layout button (as a window put away does), and comes back out of it.
   const places = useRef<(HTMLDivElement | null)[]>([]);
   const layouts = useRef<HTMLButtonElement>(null);
+  // (Not when it's not your doing: the first turned out to have nothing in it.)
+  const quietly = useRef(false);
+  useLayoutEffect(() => {
+    if (!secondFirst || arranged.current || swapped) return;
+    quietly.current = true;
+    setSwapped(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secondFirst]);
   const before = useRef<{ key: string; boxes: (Box | null)[]; roles: (string | undefined)[] } | null>(null);
   useLayoutEffect(() => {
     const key = `${layout} ${swapped} ${two}`, was = before.current;
-    const changed = !!was && was.key !== key.concat(` ${full}`) && was.key.endsWith(` ${full}`) && !still();
+    const changed = !!was && was.key !== key.concat(` ${full}`) && was.key.endsWith(` ${full}`) && !still() && !quietly.current;
+    if (swapped) quietly.current = false;
     if (changed) for (const el of places.current) el?.getAnimations().forEach((a) => a.cancel());
     // Where each is, to go from at the next change: not where it's seen on its way there (drawn
     // again meanwhile, that's what would be found), so what was found stays, and it's found again once there.
@@ -618,18 +630,18 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
   });
   const press = (i: number) => {
     if (!isSmall(i)) return toggle();
-    if (!dragged.current) setSwapped(!swapped); // (dragged: it was moved, not pressed)
+    if (!dragged.current) swap(!swapped); // (dragged: it was moved, not pressed)
     dragged.current = false;
   };
   // On a video, under the pointer, when both are shown: enlarge it (the small one: side by side;
   // one of two side by side: the large one, the other inside it), or close it (only the other).
   const enlarge = (i: number) => {
     if (isSmall(i)) return setLayout("side");
-    setSwapped(i === 1);
+    swap(i === 1);
     setLayout("inset");
   };
   const close = (i: number) => {
-    setSwapped(i === 0);
+    swap(i === 0);
     setLayout("one");
   };
   // What a video shows under the pointer: not once the pointer has gone (it's still there, unseen).
@@ -692,7 +704,7 @@ export function Player({ videos, auto, captions, captioned, previews, slices, po
       ))}
       {two && layout === "side" && (
         // Between the two side by side, with the pointer on either's picture: the other way round.
-        <button onClick={() => setSwapped(!swapped)} title={`${t("Swap sides")} (X)`}
+        <button onClick={() => swap(!swapped)} title={`${t("Swap sides")} (X)`}
           className={`absolute top-1/2 left-1/2 z-10 -translate-1/2 rounded-full bg-black/60 text-white opacity-0 ring-1 ring-white/30 transition-opacity hover:bg-black/85 ${shown ? "hover:opacity-100 group-has-[[data-picture]:hover]/player:opacity-100" : ""} ${full ? "p-2.5" : "p-1.5"}`}>
           <ArrowLeftRight className={full ? "size-6" : "size-4"} />
         </button>

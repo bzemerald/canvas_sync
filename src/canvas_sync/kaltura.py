@@ -282,9 +282,27 @@ def pictures(raw: dict[str, Any]) -> list[str]:
     one's for when nothing was plugged in to the first ("No signal"). From a third of the way in:
     at its start there's often nothing yet, and what's on the board says which lecture it is."""
     about = raw.get("kaltura") or {}
-    thumbnails = [s["thumbnail"] for s in about.get("streams") or []] or [about.get("thumbnail")]
     at = f"/vid_sec/{int(raw['duration'] / 3)}" if raw.get("duration") else ""
-    return [f"{t}/width/{PICTURE_WIDTH}{at}" for t in thumbnails if t]
+    return [f"{t}/width/{PICTURE_WIDTH}{at}" for t in _thumbnails(about) if t]
+
+
+def looks(raw: dict[str, Any]) -> list[str]:
+    """More pictures of the first of a recording's two videos, from all through it: whether there's
+    ever anything in it (else the second is the one to show). [] when it has only one."""
+    first = _thumbnails(raw.get("kaltura") or {})
+    if len(first) < 2 or not first[0] or not raw.get("duration"):
+        return []
+    return [f"{first[0]}/width/{PICTURE_WIDTH}/vid_sec/{int(raw['duration'] * part)}" for part in (1 / 6, 1 / 2, 5 / 6)]
+
+
+def posters(raw: dict[str, Any]) -> list[str | None]:
+    """The picture in each of a recording's videos' place, as far as they're known (`poster`)."""
+    return [poster(t) for t in _thumbnails(raw.get("kaltura") or {})]
+
+
+def _thumbnails(about: dict[str, Any]) -> list[str | None]:
+    """Of each of its videos; only its own while they aren't known."""
+    return [s["thumbnail"] for s in about.get("streams") or []] or [about.get("thumbnail")]
 
 
 def document(course: int, tool: int, entry: dict[str, Any], made: str | None, transcript: list[list[Any]],

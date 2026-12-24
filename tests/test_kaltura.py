@@ -308,11 +308,16 @@ def test_a_recording_has_its_picture_before_its_video_is_asked_for(synced: Path,
     kal.add_stream("1_scr", of="1_bbb")
     sync(synced, fake, kal)
     with Engine(synced) as e:
-        assert content.CourseContent.of(e, 1).item("recording", "1_bbb")["poster"] == "https://cfvod.kaltura.com/thumbnail/1_bbb/width/960"
+        assert content.CourseContent.of(e, 1).item("recording", "1_bbb")["posters"] == [
+            f"https://cfvod.kaltura.com/thumbnail/{x}/width/960" for x in ("1_bbb", "1_scr")]
         # In the list: from a third of the way in, of each of its videos.
         listed = {i["id"]: i["pictures"] for i in content.CourseContent.of(e, 1).items("recording")}
         assert listed["1_bbb"] == [f"https://cfvod.kaltura.com/thumbnail/{x}/width/320/vid_sec/1679" for x in ("1_bbb", "1_scr")]
         assert listed["1_aaa"] == ["https://cfvod.kaltura.com/thumbnail/1_aaa/width/320/vid_sec/1000"]
+        # And whether there's ever anything in the first, when there's a second.
+        seen = {i["id"]: i["looks"] for i in content.CourseContent.of(e, 1).items("recording")}
+        assert seen["1_bbb"] == [f"https://cfvod.kaltura.com/thumbnail/1_bbb/width/320/vid_sec/{s}" for s in (839, 2519, 4199)]
+        assert seen["1_aaa"] == []
         # One read before pictures were kept is read once more, though it has its transcript.
         d = e.state.document(1, "recording", "1_bbb")
         d.raw["kaltura"].pop("thumbnail")

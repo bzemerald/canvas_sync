@@ -22,7 +22,7 @@ import { useLoaded } from "../lib/useLoaded";
 import { foreseeRecording, leftWatching, noteWatched, recordingMedia, RESTS, useWatched, watchedOf } from "../lib/recordings";
 import { useInView } from "../lib/inView";
 import { KINDS } from "../lib/kinds";
-import { picture, pictureHere } from "../lib/pictures";
+import { emptyFirst, looksOf, pictures } from "../lib/pictures";
 import { goesOnFrom } from "../lib/watched";
 import { clock, shortDate, untilDue } from "../lib/dates";
 import {
@@ -735,7 +735,7 @@ export function CourseReader({ course, of, selected, onSelect, onSeen, box, sync
         {of === "assignment" ? <AssignmentList course={course.id} list={list ?? []} current={current} onSelect={onSelect} />
           : of === "ed" ? <EdList course={course.id} list={list ?? []} current={current} onSelect={onSelect} rows={edRows} /> : (list ?? []).map((it) => (of === "recording" ? (
           <RecordingRow key={it.id} it={it} course={course.id} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)}
-            onRest={() => foreseeRecording(course.id, it.id)} />
+            onRest={() => (foreseeRecording(course.id, it.id), void emptyFirst.get(looksOf(it)).catch(() => {}))} />
         ) : (
           <ListRow key={it.id} it={it} thing={docThing(course.id, it)} active={it.id === current} onClick={() => onSelect(it.id)} />
         )))}
@@ -772,12 +772,12 @@ function RecordingPicture({ it, at, done }: { it: ItemSummary; at: number; done:
   const urls = it.pictures ?? [];
   const key = urls.join(" ");
   const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
-  const url = pictureHere(urls) ?? (loaded?.key === key ? loaded.url : null);
+  const url = pictures.here(urls)?.url ?? (loaded?.key === key ? loaded.url : null);
   const wanted = useInView(box, !url && urls.length > 0);
   useEffect(() => {
     if (!wanted || !key) return;
     let live = true;
-    picture(key.split(" ")).then((u) => live && setLoaded({ key, url: u }), () => {});
+    pictures.get(key.split(" ")).then((p) => live && setLoaded({ key, url: p.url }), () => {});
     return () => void (live = false);
   }, [wanted, key]);
   const said = at > 0 ? t("Watched to {time}", { time: clock(at) }) : done ? t("Watched") : null;
@@ -1189,6 +1189,18 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [media]);
 
+  // Nothing was plugged in to its first video: the second is the large one. (Known at once if it's
+  // been looked at; else a moment later, and the videos change places then.)
+  const looks = looksOf(it);
+  const [empty, setEmpty] = useState(() => emptyFirst.here(looks) ?? false);
+  useEffect(() => {
+    let live = true;
+    emptyFirst.get(looks).then((x) => live && setEmpty(x), () => {});
+    return () => void (live = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [looks.join(" ")]);
+  const poster = it.posters?.[empty || (looks.length && pictures.here(it.pictures!)?.blank) ? 1 : 0];
+
   const playing = useRef(false);
   // It goes on from where you left it, and how far you are is noted once it has played (lib/watched.ts).
   const begun = useRef(false); // it's where it goes on from
@@ -1368,11 +1380,11 @@ function Recording({ course, courseName, it }: { course: number; courseName: str
           </div>
         ) : media ? (
           <Player videos={media.videos} auto={media.auto} captions={captions ?? NO_CAPTIONS} captioned={captions ? captions.length > 0 : cues.length > 0} previews={media.previews} slices={media.slices}
-            posters={media.posters.map((p, i) => p ?? (i === 0 ? it.poster : null) ?? null)} handle={player} onTime={onTime} onReady={onReady} onError={onError}
+            posters={media.posters.map((p, i) => p ?? it.posters?.[i] ?? null)} secondFirst={empty} handle={player} onTime={onTime} onReady={onReady} onError={onError}
             onShown={setWatched} />
         ) : (
           <div className="relative aspect-video max-h-[45vh] w-full overflow-hidden rounded-lg bg-black">
-            {it.poster && <img src={it.poster} alt="" draggable={false} className="size-full object-contain" />}
+            {poster && <img src={poster} alt="" draggable={false} className="size-full object-contain" />}
             <Spinning />
           </div>
         )}
