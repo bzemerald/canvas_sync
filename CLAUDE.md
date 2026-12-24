@@ -155,6 +155,8 @@ without the Canvas website or Finder.
   - `src/lib/pointing.ts`: the pointer, for how what it lights up looks (index.css: `hover:` comes
     on at once and fades out, `--fade`): whether it's in use or the keys are (`data-pointing`), and
     what it went over too fast to have been on, lit as if it had been (`data-hover`).
+  - `src/components/Home.tsx`: home, and what it and a course's new tab are made of (`SearchPage`: a
+    box in the middle over tiles, what's found under it as you type).
   - `src/components/Overview.tsx`: the overview's cards.
   - `src/components/Settings.tsx`: Settings, one page read as a form: what a setting is called on the
     left, what changes it beside it with its choices in sight (no dropdown or dialog for a few

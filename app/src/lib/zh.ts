@@ -94,6 +94,8 @@ export const zh: Record<string, string> = {
   "Sync": "同步",
   "Not signed in to Canvas, so nothing syncs. Click to sign in.": "还没有登录 Canvas，不能同步。点这里登录。",
   "Search": "搜索",
+  "Home": "主页",
+  "Search all courses": "搜索全部课程",
   "All files": "全部文件",
   "Add to pinned": "添加到置顶",
   "Course #{id}": "课程 #{id}",

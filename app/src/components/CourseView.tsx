@@ -32,6 +32,7 @@ import {
 import { Button, Dialog } from "./Dialog";
 import { FileIcon } from "./FileIcon";
 import { ReadingBar, useNarrowing } from "./Found";
+import { SearchPage, Tile } from "./Home";
 import type { MenuItem } from "./Menu";
 import { Marked, useAsked } from "./Marked";
 import { usePlace, usePlaceDrag } from "./Place";
@@ -289,8 +290,7 @@ export function CourseTabs({
 
 /** A new tab: where to go next in the course: a box to search it, and its views (hidden ones too,
  * to bring them back) and Tools and links; what else is hidden there. What's picked is shown instead of
- * it; not yet a tab, it's one now, the last. Nothing typed: the box and the views, in the middle;
- * typing: the box at the top, what's found below. */
+ * it; not yet a tab, it's one now, the last. */
 export function NewTab({ course, overview, entries, box, typing, found, onOpen, onShow }: {
   course: Course;
   overview: Overview | null;
@@ -314,27 +314,15 @@ export function NewTab({ course, overview, entries, box, typing, found, onOpen, 
     onOpen(putIn(entries, shown, x, shown.length), thingOf(x));
   };
   return (
-    <div className={`flex min-h-0 flex-1 flex-col ${typing ? "" : "justify-center pb-[12vh]"}`}>
-      <div className={`mx-auto w-full max-w-2xl px-6 ${typing ? "pt-10" : ""}`}>{box}</div>
-      {typing ? (
-        <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col px-2 pt-2">{found}</div>
-      ) : (
-      <div className="mx-auto flex w-full max-w-2xl flex-wrap justify-center gap-2 px-6 pt-6">
-        {views.map((e) => {
-          const count = isView(e) ? fresh[e.view] : 0;
-          const here = shown.some((x) => same(x, e));
-          return (
-            <button key={thingKey(e)} onClick={() => pick(e)} title={here ? t("In the tab bar: go there") : t("Open in this tab")}
-              className={`relative flex w-[7.25rem] flex-col items-center gap-2 rounded-lg px-0.5 py-3 text-sm hover:bg-chip hover:text-fg ${here ? "text-fg-soft" : "text-muted"}`}>
-              <ThingIcon thing={e} courses={things.courses} className="size-5" />
-              <span className="max-w-full truncate">{thingName(e, things.courses, "tab")}</span>
-              {!!count && <span className="absolute top-1.5 right-2"><Count n={count} label={tn("1 new", "{n} new", { n: count })} /></span>}
-            </button>
-          );
-        })}
-      </div>
-      )}
-    </div>
+    <SearchPage box={box} typing={typing} found={found}>
+      {views.map((e) => {
+        const here = shown.some((x) => same(x, e));
+        return (
+          <Tile key={thingKey(e)} icon={<ThingIcon thing={e} courses={things.courses} className="size-5" />} name={thingName(e, things.courses, "tab")}
+            count={isView(e) ? fresh[e.view] : 0} faint={!here} title={here ? t("In the tab bar: go there") : t("Open in this tab")} onClick={() => pick(e)} />
+        );
+      })}
+    </SearchPage>
   );
 }
 

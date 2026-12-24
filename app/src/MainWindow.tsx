@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  ChevronLeft, ChevronRight, Eye, EyeOff, FolderTree, LayoutGrid, List, ListChecks, PanelLeft, Paperclip, Plus, RefreshCw, Search,
+  ChevronLeft, ChevronRight, Eye, EyeOff, FolderTree, House, LayoutGrid, List, ListChecks, PanelLeft, Paperclip, Plus, RefreshCw, Search,
   Settings as SettingsIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +16,7 @@ import { CourseOverview, LinksPage, NoteEditor } from "./components/Overview";
 import { DeleteDialog } from "./components/DeleteDialog";
 import { CourseIconDialog } from "./components/CourseIconDialog";
 import { HideCourseDialog } from "./components/HideCourseDialog";
+import { Home } from "./components/Home";
 import { KeysDialog } from "./components/KeysDialog";
 import { ContextMenu, type MenuItem, type MenuState } from "./components/Menu";
 import { Notice, type NoticeAction, type NoticeState } from "./components/Notice";
@@ -346,6 +347,7 @@ export function MainWindow() {
   const tabEntry = tab ? tabs.find((e) => same(e, tab)) ?? tab : null;
   const filesTab = showsFiles(view);
   const filesView = view.kind === "browse" || view.kind === "course"; // has a search box for where it is
+  const home = view.kind === "home"; // (its box searches everything)
   const browsing = filesView ? view.path : null; // (a course's other tabs remember a folder, but don't show it)
 
   /** Go to a folder: inside a course, that's the course's page (in Files, or a folder tab that has
@@ -357,6 +359,12 @@ export function MainWindow() {
     const stay = cv && cv.id === c.id && tab && (isView(tab, "files") || (tab.type === "folder" && under(path, tab.path)));
     if (stay && path === inlineOf(c, tab)) path = c.dir; // (it's shown as the course's own)
     go({ kind: "course", id: c.id, tab: stay ? tab : { type: "folder", path }, path, select, found });
+  };
+  /** Home, its box empty and ready to type in (there already too). */
+  const goHome = () => {
+    if (!home) return go({ kind: "home" });
+    setQuery("");
+    searchBox.current?.focus();
   };
   /** Go into a folder from the one showing: All files stays All files, even in a course's folder. */
   const goFolder = (path: string) => (view.kind === "browse" ? go({ kind: "browse", path }) : goPath(path));
@@ -453,7 +461,7 @@ export function MainWindow() {
   useEffect(() => {
     if (!query.trim()) setWide(false);
   }, [query]);
-  const searching = filesView && query.trim() !== "" && !filtering;
+  const searching = (filesView || home) && query.trim() !== "" && !filtering;
   const searchPlaceholder =
     cv && course
       ? wide || courseWide
@@ -463,7 +471,7 @@ export function MainWindow() {
           : t("Search {scope}", { scope: tabName })
       : view.kind === "browse"
         ? t("Search “{name}”", { name: folderName(view.path) })
-        : t("Search");
+        : home ? t("Search all courses") : t("Search");
   // A smart folder's results (typing in its box searches where it is instead: below).
   const smart = searched && !query.trim() ? searched : null;
   const smartReloaded = useReloads("smart-folder");
@@ -478,7 +486,7 @@ export function MainWindow() {
     if (folderScope !== null) return { under: folderScope, ...(cv ? { courses: [cv.id] } : folderScope && scopeCourses.length ? { courses: scopeCourses } : {}) };
     return cv ? { courses: [cv.id], ...shownOn(cv.blank ? null : tab) } : {};
   }, [folderScope, cv?.id, cv?.blank, scopeCourses.join(","), tab && thingKey(tab)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { catalog, vocab, usage, names } = useCatalog([], courseList, query.trim() !== "" || !!smart);
+  const { catalog, vocab, usage, names } = useCatalog([], courseList, query.trim() !== "" || !!smart || home);
   const finder = useMemo((): Finder => ({ catalog, vocab, usage, names, courses: courseList }), [catalog, vocab, usage, names, courseList]);
   const actions = useMemo(() => actionsFor(names), [names]);
   const box = useMemo(() => ({ query: filtering ? query : "", onQuery: setQuery, onWiden: () => setWide(true) }), [filtering, query]);
@@ -1026,12 +1034,14 @@ export function MainWindow() {
     );
   };
 
+  /** The search box of a page to search from (home, a new tab), in the page. */
+  const pageBox = <SearchInput inputRef={searchBox} value={query} onChange={setQuery} placeholder={searchPlaceholder} completion={query ? completing : null} autoFocus />;
   /** What the open course's page shows, as its tab has it. */
   const coursePage = (cv: CourseView, course: Course, tab: Thing) => {
     if (cv.blank) {
       return (
         <NewTab course={course} overview={overview} entries={tabs} typing={searching} found={foundHere}
-          box={<SearchInput inputRef={searchBox} value={query} onChange={setQuery} placeholder={searchPlaceholder} completion={query ? completing : null} autoFocus />}
+          box={pageBox}
           onOpen={(next, x) => {
             intoNewTab(x);
             arrangeLayout("tabs", next, x);
@@ -1119,7 +1129,7 @@ export function MainWindow() {
     );
   };
   const foundHere = (
-    <FoundHere box={searchBox} query={query} onQuery={setQuery} scope={scope} finder={finder} actions={actions} onOpen={openFound} props={hitMenu} onCompletion={setCompleting} hover={!!cv?.blank}
+    <FoundHere box={searchBox} query={query} onQuery={setQuery} scope={scope} finder={finder} actions={actions} onOpen={openFound} props={hitMenu} onCompletion={setCompleting} hover={!!cv?.blank || home}
       note={scopeNote && (
         <span className="flex items-center gap-2">
           {scopeNote.text}
@@ -1215,6 +1225,7 @@ export function MainWindow() {
             onSignIn={() => setSigningIn(true)} />
         )}
         <nav ref={scrolled} onScroll={(e) => void (navTop.current = e.currentTarget.scrollTop)} className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          <NavItem icon={<House className="size-4" />} active={home} onClick={goHome} title={t("Home")} />
           <NavItem icon={<Search className="size-4" />} active={false} onPress={pressSearchButton} onClick={clickSearchButton} title={t("Search")} keys={launcherKeys} />
           <NavItem icon={<FolderTree className="size-4" />} active={view.kind === "browse" && view.path === ""} onClick={() => go({ kind: "browse", path: "" })} title={t("All files")} />
 
@@ -1327,6 +1338,7 @@ export function MainWindow() {
               />
             )}
             {view.kind === "search" && <SmartTitle folder={view.search} name={folderEntry ? nameOf(folderEntry) : nameOf(view.search)} courses={courseList} />}
+            {home && <span className="text-sm font-medium">{t("Home")}</span>}
             {view.kind === "settings" && <span className="text-sm font-medium">{t("Settings")}</span>}
           </div>
           {view.kind !== "settings" && (
@@ -1381,6 +1393,8 @@ export function MainWindow() {
             onSync={() => void startSync({}, t("All courses"))}
             onAccount={(a) => (setAccount(a), refresh())}
           />
+        ) : home ? (
+          <Home courses={groups[0]?.courses ?? []} box={pageBox} typing={searching} found={foundHere} />
         ) : page ? (
           page
         ) : view.kind === "browse" && !searching ? (

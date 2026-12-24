@@ -1,4 +1,4 @@
-// Where the main window is (all files, a course's page on one of its tabs, a smart folder,
+// Where the main window is (home, all files, a course's page on one of its tabs, a smart folder,
 // settings), the history of that, and how a course's page gets from one thing to another: to a
 // tab, to the tab that shows a thing, to the tab at the end (a new tab, or something shown that
 // isn't one of its tabs) and back. Just the rules, as functions of where it is and the course's
@@ -18,6 +18,7 @@ export type View =
   | CourseView // first: opened on its first tab
   | { kind: "browse"; path: string; select?: string; found?: string }
   | { kind: "search"; search: ThingOf<"search">; found?: string }
+  | { kind: "home"; found?: undefined }
   | { kind: "settings"; found?: undefined };
 
 /** Where each kind of document is listed. */
