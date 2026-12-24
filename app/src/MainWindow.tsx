@@ -1301,7 +1301,7 @@ export function MainWindow() {
             }
             empty={
               <p className="px-2 py-1 text-xs leading-relaxed text-muted">
-                {t("Drag courses, folders, files, announcements, pages, tools or tabs here.")}
+                {t("Drag anything here")}
               </p>
             }
             render={renderFavorite}

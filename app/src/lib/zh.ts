@@ -64,7 +64,7 @@ export const zh: Record<string, string> = {
   "Drag it off the tabs to remove it": "拖离标签栏可以移除",
   "Couldn't open it": "打开失败",
   "Drop here to add to favorites": "放在这里收藏",
-  "Drag courses, folders, files, announcements, pages, tools or tabs here.": "把课程、文件夹、文件、公告、页面、工具、标签拖到这里。",
+  "Drag anything here": "把任何东西拖到这里",
   "This file isn't there any more": "找不到这个文件了",
   "No longer on Canvas": "Canvas 上已经没有了",
   "Move up": "上移",

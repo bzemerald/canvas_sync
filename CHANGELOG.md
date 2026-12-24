@@ -157,6 +157,7 @@ new version.
 - Home and a course's new tab suggest something to search for in their box, as the search window does.
 - What search suggests includes a course's recordings, and no longer takes a section (LEC 001) for lecture 1.
 - Pinned, in the sidebar, is called Favorites now: Add to favorites puts something there. What you had pinned is in it.
+- Favorites, when there's nothing in it, says just “Drag anything here”.
 - Pin to top keeps something first in its own list: an announcement, an assignment, a page, a recording,
   a post on Ed, a module, a grade, or a file or folder in its folder.
 - Add to overview, in the menu of whatever a course's overview can have a card for, puts it there.
