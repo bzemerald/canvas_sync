@@ -79,6 +79,17 @@ describe("examples", () => {
     }
   });
 
+  it("has recordings, and doesn't take a section's number for a lecture's", () => {
+    const rec = (name: string, n: number) => doc(NEU, "recording", name, { date: day(-n) });
+    const recs = prepare([things[1], ...[1, 2, 3].map((n) => rec("NEU 198, LEC 001 & 002 (Fall 2026)", n)), rec("Lecture 9", 4), rec("Lecture 8", 5)],
+      describe_, { lec: ["lecture"] });
+    const words = vocabulary(recs, { recordings: "recording", 录课: "recording" }); // i18n-ignore
+    for (const seed of [1, 2, 3, 4]) {
+      expect(examples(recs, words, [NEU], NOW, "en", 6, seeded(seed), true).map((x) => x.query)).toEqual([expect.stringMatching(/^lec[89]$/), "recordings"]);
+    }
+    expect(examples(recs, words, [NEU], NOW, "zh", 6, seeded(1), true)[1].query).toBe("录课"); // i18n-ignore
+  });
+
   it("is made from the newest term's courses that sync", () => {
     const c = (id: number, term: string, off = {}) => ({ id, term, hidden: false, excluded: false, ...off });
     expect(takingNow([c(1, "Fall 2026"), c(2, "Fall 2026", { hidden: true }), c(3, "Fall 2025"), c(4, "Spring 2027", { excluded: true })])).toEqual([1]);

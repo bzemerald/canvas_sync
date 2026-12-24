@@ -155,6 +155,7 @@ new version.
 - Home, on top of the sidebar: a search box for everything in the middle of the page, over this term's courses.
   The app opens on it.
 - Home and a course's new tab suggest something to search for in their box, as the search window does.
+- What search suggests includes a course's recordings, and no longer takes a section (LEC 001) for lecture 1.
 
 ## 0.4.0 — 2026-11-15
 

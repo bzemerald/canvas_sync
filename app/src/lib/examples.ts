@@ -1,13 +1,13 @@
 // Example searches, made from your own courses: what the search window suggests (in its box, and
 // as tips before you've opened anything), and Home and a course's new tab, in theirs. Each shows a way to search (a course's code with a
-// numbered thing, an abbreviation, a kind, a time, a status, Ed) on something that's there; and
+// numbered thing, an abbreviation, a kind, recordings, a time, a status, Ed) on something that's there; and
 // each is proven, searched for here, to find something (by name only: search finds at least that).
 import { type Catalog, type Prepared, find } from "./find";
 import { t } from "./i18n";
 import { type Vocabulary, key, read, shortCode } from "./query";
 import { termRank } from "./terms";
 
-export type Shows = "number" | "answer" | "kind" | "due" | "status" | "ed";
+export type Shows = "number" | "answer" | "kind" | "recordings" | "due" | "status" | "ed";
 export interface Example {
   query: string;
   what: string; // what it finds, in a few words
@@ -17,10 +17,11 @@ export interface Example {
 
 // What's typed for each, in the app's language (the reader knows both).
 const WORDS = {
-  zh: { announcements: "公告", due: "本周截止", todo: "未交" }, // i18n-ignore
-  en: { announcements: "announcements", due: "due this week", todo: "todo" },
+  zh: { announcements: "公告", recordings: "录课", due: "本周截止", todo: "未交" }, // i18n-ignore
+  en: { announcements: "announcements", recordings: "recordings", due: "due this week", todo: "todo" },
 };
 const ANSWER = /\b(sol|sols|soln|solns|solutions?|answers?|answer key|key)\b/i;
+const SECTION = /(?<!\d)0\d\d(?!\d)/g; // a section's number, in what's named after it ("LEC 001"): no lecture 1
 const DAY = 864e5;
 
 interface Candidate extends Example {
@@ -47,11 +48,12 @@ function candidates(catalog: Catalog, current: number[], now: number, lang: "zh"
     const mine = catalog.entries.filter((p) => p.course === c && p.entry.type !== "course" && p.entry.type !== "view");
     const add = (x: Omit<Candidate, "course">) => out.push({ ...x, course: c });
     for (const p of mine) {
-      const s = p.series.find((x) => isSeries(x, catalog));
+      const own = p.entry.name ?? p.entry.title;
+      const sections = (own.match(SECTION) ?? []).map(Number);
+      const s = p.series.find((x) => isSeries(x, catalog) && !sections.includes(x.n));
       if (!s) continue;
       const sw = seriesWord(s.name, catalog.abbreviations);
       const said = of(/^[a-z]{1,3}$/.test(sw) ? `${sw}${s.n}` : `${sw} ${s.n}`); // "hw8", "week 3"
-      const own = p.entry.name ?? p.entry.title;
       if (p.entry.type === "file" && ANSWER.test(own.replace(/[_.-]/g, " "))) {
         add({ query: `${said} sol`, what: t("Answers in {course}: {name}", { course: name(c), name: own }), shows: "answer", near: near(p), target: p.key });
       } else {
@@ -61,6 +63,8 @@ function candidates(catalog: Catalog, current: number[], now: number, lang: "zh"
     const docs = (kind: string) => mine.filter((p) => p.entry.type === "doc" && p.entry.kind === kind);
     const anns = docs("announcement");
     if (anns.length) add({ query: of(w.announcements), what: t("{course}'s announcements", { course: name(c) }), shows: "kind", near: Math.min(...anns.map(near)) });
+    const recs = docs("recording");
+    if (recs.length) add({ query: of(w.recordings), what: t("{course}'s recordings", { course: name(c) }), shows: "recordings", near: Math.min(...recs.map(near)) });
     const hws = docs("assignment");
     const soon = hws.filter((p) => p.entry.due && Date.parse(p.entry.due) > now && Date.parse(p.entry.due) < now + 7 * DAY);
     if (soon.length) add({ query: of(w.due), what: t("{course}'s assignments due this week", { course: name(c) }), shows: "due", near: Math.min(...soon.map(near)) });

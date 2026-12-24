@@ -8,6 +8,7 @@ export const zh: Record<string, string> = {
   "Answers in {course}: {name}": "{course} 的答案：{name}",
   "{course}: {name}": "{course} 的 {name}",
   "{course}'s announcements": "{course} 的公告",
+  "{course}'s recordings": "{course} 的录课",
   "{course}'s assignments due this week": "{course} 这周要交的作业",
   "{course}'s assignments not handed in": "{course} 还没交的作业",
   "{course}'s posts and announcements on Ed": "{course} 在 Ed 上的帖子和公告",
