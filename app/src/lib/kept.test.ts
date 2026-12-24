@@ -25,6 +25,16 @@ test("nothing changes before it's loaded", () => {
   expect(b.sent).toEqual([]);
 });
 
+test("what it was last time shows until it's loaded, and can't be changed", () => {
+  const k = kept<S>(() => {}, { off: ["old"] });
+  const b = backend();
+  k.change(add("a"), b.send, () => {});
+  expect(k.shown()).toEqual({ off: ["old"] });
+  k.said({ off: [] });
+  expect(k.shown()).toEqual({ off: [] });
+  expect(b.sent).toEqual([]);
+});
+
 test("changes show at once and are sent one at a time, each from the answer before", async () => {
   const k = kept<S>(() => {});
   const b = backend();

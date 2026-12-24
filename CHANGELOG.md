@@ -11,6 +11,7 @@ new version.
   apps can read (each sort of thing, each course) is on the page, not in dialogs. "Sync when the
   app opens" is "Sync when the app starts": it's when the app is launched, not when its window
   comes back.
+- Settings opens whole: its parts no longer come in one by one, moving the rest.
 - Settings stops at its top and bottom when scrolled, and doesn't bounce past them.
 - Settings' parts are Account, Sync, Search, Gradescope, Ed Discussion, AI assistants, Appearance,
   General. A setting that couldn't be saved says so beside it.

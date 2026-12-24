@@ -18,7 +18,9 @@ import { chooseLauncherKeys, keysLabel, keysOf, restoreKeys, setKeys, turnLaunch
 import { fileManager, isMac } from "../lib/keys";
 import { SCHEMES, type Scheme } from "../lib/schemes";
 import { termRank } from "../lib/terms";
+import { settingsAreHere, settingsHere } from "../lib/settingsLoads";
 import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
+import { useRemembered } from "../lib/useLoaded";
 import { BrandIcon, brandOf, type Brand } from "./BrandIcon";
 import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
 import { ChangelogDialog } from "./ChangelogDialog";
@@ -40,14 +42,33 @@ const MODES: [Mode, React.ReactNode][] = [
 ];
 const BAR = 45; // the bar's height: a part gone to stops just under it
 
-export function Settings({ account, sync, onSync, onAccount }: {
+type Check = { ok: boolean; error?: string };
+/** Whether the sign-in to Canvas worked when last asked, for the account as the window was told it:
+ * told anew (signed in again), it's a new one, and nothing's known of it yet. */
+const checks = new WeakMap<AccountInfo, Check>();
+
+interface SettingsProps {
   account: AccountInfo | null; // the main window's (signing in again happens there too)
   sync: SyncState | null;
   onSync: () => void;
   onAccount: (a: AccountInfo) => void; // signed in or out
-}) {
-  const [check, setCheck] = useState<{ ok: boolean; error?: string } | null>(null);
-  const [prefs, setPrefs] = useState<Prefs | null>(null);
+}
+
+/** The page, once what it shows is here, so it's drawn whole and its parts don't come in one by
+ * one, each moving the rest (lib/settingsLoads.ts: the window has usually loaded it already). */
+export function Settings(props: SettingsProps) {
+  const [here, setHere] = useState(settingsAreHere);
+  useEffect(() => {
+    let live = true;
+    if (!here) void settingsHere().then(() => live && setHere(true));
+    return () => void (live = false);
+  }, [here]);
+  return here ? <Page {...props} /> : <div className="min-h-0 flex-1" />;
+}
+
+function Page({ account, sync, onSync, onAccount }: SettingsProps) {
+  const [check, setCheck] = useState<Check | null>(() => (account && checks.get(account)) ?? null);
+  const [prefs, setPrefs] = useRemembered<Prefs>("prefs");
   const [signingIn, setSigningIn] = useState(false); // again, to this account (SignInDialog)
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -58,7 +79,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
   const failed = (at: string) => (e: unknown) => setError({ at, text: friendly((e as Error).message) });
 
   const changed = onAccount;
-  const saved = useRef<Prefs | null>(null); // (as the backend last said: what a look that wasn't kept goes back to)
+  const saved = useRef(prefs); // (as the backend last said: what a look that wasn't kept goes back to)
   const keep = (p: Prefs) => (saved.current = p, setPrefs(p));
   useEffect(() => {
     void api.prefs().then(keep, () => {});
@@ -66,7 +87,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
   // Again whenever the account is told anew: signed in again, here or from the sidebar.
   useEffect(() => {
     if (!account?.signed_in) return void setCheck(null);
-    void api.checkAccount().then(setCheck, () => setCheck(null));
+    void api.checkAccount().then((c) => (checks.set(account, c), setCheck(c)), () => setCheck(null));
   }, [account]);
 
   /** `at`: the row it's changed on, where it's said if it couldn't be kept. Whether it was. */
@@ -263,7 +284,7 @@ export function Settings({ account, sync, onSync, onAccount }: {
   );
 }
 
-function AccountStatus({ account, check }: { account: AccountInfo; check: { ok: boolean; error?: string } | null }) {
+function AccountStatus({ account, check }: { account: AccountInfo; check: Check | null }) {
   if (!account.signed_in) {
     return <span className="flex shrink-0 items-center gap-1 text-xs text-muted"><CircleAlert className="size-3.5" />{t("Signed out@@none")}</span>;
   }
@@ -280,12 +301,12 @@ function AccountStatus({ account, check }: { account: AccountInfo; check: { ok: 
 /** Ed: reading it when syncing (signed in to through Canvas: nothing to type), how that's going,
  * and which course each Ed course is. */
 function EdSection({ syncing, onSync }: { syncing: boolean; onSync?: () => void }) {
-  const [state, setState] = useState<api.EdState | null>(null);
+  const [state, setState] = useRemembered<api.EdState>("ed");
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     void api.ed().then(setState, () => {}); // (again after a sync: how it went)
-  }, [syncing]);
+  }, [syncing, setState]);
   if (!state) return null;
   const act = (call: Promise<api.EdState>) => {
     setError(null);
@@ -348,12 +369,12 @@ function EdSection({ syncing, onSync }: { syncing: boolean; onSync?: () => void 
 /** Gradescope: reading it when syncing (off until turned on: it isn't something Gradescope allows),
  * how that's going, and which course each course is there. */
 function GradescopeSection({ syncing, onSync }: { syncing: boolean; onSync?: () => void }) {
-  const [state, setState] = useState<api.GradescopeState | null>(null);
+  const [state, setState] = useRemembered<api.GradescopeState>("gradescope");
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     void api.gradescope().then(setState, () => {}); // (again after a sync: how it went)
-  }, [syncing]);
+  }, [syncing, setState]);
   if (!state) return null;
   const act = (call: Promise<api.GradescopeState>) => {
     setError(null);
@@ -544,9 +565,9 @@ function SchemeCard({ scheme, dark, chosen, onChoose }: { scheme: Scheme; dark: 
 
 /** Version: this one, and Check for updates (which the app also does by itself now and then). */
 function VersionRow() {
-  const [version, setVersion] = useState("");
+  const [version, setVersion] = useRemembered<string>("version");
   const update = useUpdate();
-  useEffect(() => void getVersion().then(setVersion, () => {}), []);
+  useEffect(() => void getVersion().then(setVersion, () => {}), [setVersion]);
   const status = update.phase === "failed" ? null : updateSaying(update);
   const available = update.phase === "available" && update.notes.length ? update : null;
   const [changelog, setChangelog] = useState(false);
@@ -581,7 +602,7 @@ function VersionRow() {
 /** Searching by meaning (English, a model downloaded when it's turned on): on or off, and how
  * getting it ready is going (shown as it goes). */
 function MeaningRow() {
-  const [state, setState] = useState<api.MeaningState | null>(null);
+  const [state, setState] = useRemembered<api.MeaningState>("meaning");
   const [error, setError] = useState<string | null>(null);
   const busy = state?.phase === "downloading" || state?.phase === "indexing";
   useEffect(() => {
@@ -593,7 +614,7 @@ function MeaningRow() {
       live = false;
       clearInterval(timer);
     };
-  }, [busy]);
+  }, [busy, setState]);
   if (!state) return null;
   const turn = (on: boolean) => {
     setError(null);
@@ -688,9 +709,9 @@ function MoveFolderDialog({ root, onClose }: { root: string; onClose: () => void
 function AssistantSection() {
   const of = useAssistants();
   const access = useAccess();
-  const [how, setHow] = useState<{ command: string; args: string[] } | null>(null);
+  const [how, setHow] = useRemembered<{ command: string; args: string[] }>("mcp-command");
   const [asking, setAsking] = useState<{ app: api.Assistant; preview: api.AssistantPreview } | null>(null);
-  useEffect(() => void api.mcpCommand().then(setHow, () => {}), []);
+  useEffect(() => void api.mcpCommand().then(setHow, () => {}), [setHow]);
   const ask = (a: api.Assistant) => void of.act(a, async () => setAsking({ app: a, preview: await api.assistantPreview(a.id) }));
   const installed = (of.apps ?? []).filter((a) => a.installed || a.old);
   const servers = how && { "canvas-sync": { command: how.command, args: how.args } };

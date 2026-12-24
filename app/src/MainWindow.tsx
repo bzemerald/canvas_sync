@@ -50,6 +50,7 @@ import { SLIDE, usePeek } from "./lib/peek";
 import { usePref } from "./lib/prefs";
 import { useSearch } from "./lib/useSearch";
 import { useSync } from "./lib/useSync";
+import { loadSettings } from "./lib/settingsLoads";
 import { CourseIcon } from "./lib/courseIcons";
 import { moved, useReorder } from "./lib/reorder";
 import {
@@ -243,6 +244,12 @@ export function MainWindow() {
     }, () => {});
   }, [titlesReloaded]);
   useEffect(() => void api.account().then(setAccount, () => {}), []);
+  // What Settings shows, loaded ahead (once the window has what it needs itself), so it opens whole.
+  useEffect(() => {
+    if (!account) return;
+    const soon = setTimeout(() => void loadSettings(), 1000);
+    return () => clearTimeout(soon);
+  }, [account]);
   // The sync: where it's got to, starting one; when one ends, what it changed is loaded again.
   const { sync, label: syncLabel, busy: syncBusy, run: runSync, renewing, stale } = useSync({
     account, onAccount: setAccount, onFinished: refresh, signIn: (site) => browserSignIn(site, true),

@@ -2,12 +2,13 @@ import { emitTo } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { applyLanguage, t, type LangPref } from "../lib/i18n";
+import { recall } from "../lib/useLoaded";
 import { Segmented } from "./Controls";
 
 /** Language, in Settings (`spread`: every one in sight) and on the sign-in page. Changing it
  * reloads the windows. */
 export function LanguagePicker({ spread = false }: { spread?: boolean }) {
-  const [value, setValue] = useState<LangPref | null>(null);
+  const [value, setValue] = useState<LangPref | null>(() => recall<api.Prefs>("prefs")?.language ?? null);
   useEffect(() => void api.prefs().then((p) => setValue(p.language), () => setValue("system")), []);
   const choose = async (language: LangPref) => {
     setValue(language);

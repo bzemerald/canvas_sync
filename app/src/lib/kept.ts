@@ -13,13 +13,14 @@ export interface Kept<S> {
   change(change: (state: S) => S, send: (to: S) => Promise<S>, failed: (error: Error) => void): void;
 }
 
-/** `onChange`: what's shown may be different now. */
-export function kept<S>(onChange: () => void): Kept<S> {
+/** `onChange`: what's shown may be different now. `before`: what to show until the backend has
+ * said (as it was last time); nothing changes until then, since it may not be so any more. */
+export function kept<S>(onChange: () => void, before: S | null = null): Kept<S> {
   let server: S | null = null;
   const waiting: ((state: S) => S)[] = [];
   let turn: Promise<void> = Promise.resolve();
   return {
-    shown: () => (server === null ? null : waiting.reduce<S>((s, change) => change(s), server)),
+    shown: () => (server === null ? before : waiting.reduce<S>((s, change) => change(s), server)),
     said(state) {
       server = state;
       onChange();

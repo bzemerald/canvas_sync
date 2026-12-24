@@ -13,25 +13,25 @@ import { t, tn } from "../lib/i18n";
 import { kept, type Kept } from "../lib/kept";
 import { VIEWS } from "../lib/kinds";
 import type { ViewName } from "../lib/things";
-import { useReloads } from "../lib/useLoaded";
+import { recall, remember, useReloads, useRemembered } from "../lib/useLoaded";
 import { BrandIcon, brandOf } from "./BrandIcon";
 import { Button } from "./Dialog";
 import { PluginGuide } from "./PluginGuide";
 
 export function useAssistants() {
-  const [apps, setApps] = useState<api.Assistant[] | null>(null);
+  const [apps, setApps] = useRemembered<api.Assistant[]>("assistants");
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [given, setGiven] = useState<Record<string, boolean>>({}); // handed over just now: opened in the app, or not
-  const [links, setLinks] = useState<Awaited<ReturnType<typeof api.assistantLinks>> | null>(null);
-  useEffect(() => void api.assistants().then(setApps, () => setApps([])), []);
+  const [links, setLinks] = useRemembered<Awaited<ReturnType<typeof api.assistantLinks>>>("assistant-links");
+  useEffect(() => void api.assistants().then(setApps, () => setApps([])), [setApps]);
   // Who's linked, as it is now: an app just installed says so here once it has started the server.
   useEffect(() => {
     const look = () => void api.assistantLinks().then(setLinks, () => {});
     look();
     const again = setInterval(look, 4000);
     return () => clearInterval(again);
-  }, []);
+  }, [setLinks]);
   // What it does is said on the app's row (an error too, and then nothing opens).
   const act = async (a: api.Assistant, what: () => Promise<void>) => {
     setBusy(a.id);
@@ -165,7 +165,10 @@ export function useAccess() {
   const [, redraw] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const store = useRef<Kept<api.AssistantAccess>>(null);
-  store.current ??= kept(() => redraw((n) => n + 1));
+  store.current ??= kept(() => {
+    remember("assistant-access", store.current?.shown());
+    redraw((n) => n + 1);
+  }, recall<api.AssistantAccess>("assistant-access"));
   const { current: of } = store;
   const reloaded = useReloads("courses");
   useEffect(() => {
@@ -242,9 +245,10 @@ export function PermissionSwitches({ of: { access, error, turnView, turnFolder }
  * at all. Those the sidebar has first; the rest (hidden, or not synced any more: not shared
  * unless turned on here) are put away below, with how many of them are shared said beside. */
 export function CourseSwitches({ of: { access, error, turnCourse } }: { of: Access }) {
-  const [courses, setCourses] = useState<api.Course[]>([]);
+  const [known, setCourses] = useRemembered<api.Course[]>("courses");
+  const courses = known ?? [];
   const reloaded = useReloads("courses"); // (hidden or shown since: where each is listed)
-  useEffect(() => void api.courses().then(setCourses, () => {}), [reloaded]);
+  useEffect(() => void api.courses().then(setCourses, () => {}), [reloaded, setCourses]);
   if (!access) return null;
   const away = (c: api.Course) => c.hidden || c.excluded;
   const group = (list: api.Course[]) => [...new Set(list.map((c) => c.term_label ?? ""))].map((term) => (

@@ -4,12 +4,26 @@
 //
 // What changed is said with `reload(...)`: what follows it (`useReloads`, or `useLoaded` with
 // `follow`) loads again, by key: "overview" is every `overview:<id>`; nothing named is everything.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 const remembered = new Map<string, unknown>();
 
 /** Change what's remembered for `key` (what was typed in a note, say). */
 export const remember = (key: string, value: unknown) => void remembered.set(key, value);
+
+/** What's remembered for `key` (undefined: nothing yet). */
+export const recall = <T>(key: string) => remembered.get(key) as T | undefined;
+
+/** `useState`, remembered for `key`: starts as it was last left (null: never set), so what's drawn
+ * from it is there at once. For what's changed where it's shown, as well as loaded. */
+export function useRemembered<T>(key: string): [T | null, (value: T) => void] {
+  const [value, setValue] = useState<T | null>(() => recall<T>(key) ?? null);
+  const set = useCallback((v: T) => {
+    remembered.set(key, v);
+    setValue(v);
+  }, [key]);
+  return [value, set];
+}
 
 const following = new Set<{ key: string; again: () => void }>();
 

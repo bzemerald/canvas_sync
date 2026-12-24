@@ -145,6 +145,8 @@ without the Canvas website or Finder.
     choices: `Controls.tsx` has the switch, the segmented choice); parts under headings
     with a line between, and a bar that stays at the top to go to each. A dialog is for what's
     confirmed or done in steps.
+    What it shows is loaded before it's opened (`src/lib/settingsLoads.ts`) and remembered
+    (`useRemembered`), so it's drawn whole: what a new part loads goes there too.
   - `src/components/Setup.tsx`: getting to the app, a stack of screens (sign in, a missing folder,
     the courses; Ed and Gradescope, `OtherSites.tsx`, when a course that syncs has one in its menu:
     `GET /courses/menus` asks Canvas, `sync.in_menus`; last, the first time, linking an AI app or
