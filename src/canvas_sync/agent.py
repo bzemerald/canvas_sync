@@ -18,6 +18,7 @@ import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -361,17 +362,19 @@ def create_server(account: Account | None, prefs_path: Path = PREFS_FILE,
                 return may.note({"results": []})
             limit = max(1, min(limit, LIST_MAX))
             # A kind not shared isn't searched. What else isn't (a course's; what's on Ed among the
-            # kinds that are, an announcement there) is taken out of what was found: more is asked
-            # for until there's enough.
-            asked = limit
+            # kinds that are, an announcement there) is taken out of what was found: so more is asked
+            # for from the start (a search costs far more than each thing it gives), and again until
+            # there's enough.
+            asked = limit * 8 if may.courses or "ed" in may.withheld else limit
             while True:
                 hits, corrected = finding.find(e, query, asked, ids, shared if kinds or len(shared) < len(KINDS) else None,
                                                since, until, source, literal=bool(course), prefs_path=prefs_path)
-                results = [h for h in hits if may.course(h.course_id) and may.shows(h.kind, h.doc_id)]
+                results = list(islice((h for h in hits if may.course(h.course_id) and may.shows(h.kind, h.doc_id)), limit))
                 if len(results) >= limit or len(hits) < asked or asked >= LIST_MAX * 8:
                     break
-                asked *= 2
-            return may.note({"results": [found(e, h) for h in results[:limit]],                              # (Words taken for others say what's written somewhere: only when it's somewhere shared.)
+                asked *= 8
+            return may.note({"results": [found(e, h) for h in results],
+                             # (Words taken for others say what's written somewhere: only when it's somewhere shared.)
                              **({"corrected": corrected} if corrected and results else {})})
 
     def shared_file(e: Engine, may: Scope, path: str) -> tuple[str, Path]:

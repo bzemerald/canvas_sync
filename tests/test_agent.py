@@ -19,11 +19,11 @@ import tomlkit
 from fastapi.testclient import TestClient
 from mcp import Client
 
-from canvas_sync import Engine, kaltura
+from canvas_sync import Engine, finding, kaltura
 from canvas_sync.access import things_of
 from canvas_sync.agent import create_server
 from canvas_sync.config import Account, save_shares_folder, save_withheld
-from canvas_sync.models import Course
+from canvas_sync.models import Course, Document
 from canvas_sync.server import create_app
 from fake_canvas import BASE, COURSE, FakeCanvas, make_pdf, pull
 
@@ -504,6 +504,24 @@ def test_a_term_deleted_from_the_disk_with_a_course_that_isnt_shared(root, cours
     save_withheld(config, things_of([], [1, 2]))
     top = ok(root, "list_files")
     assert top["entries"] == [] and "some courses" in top["withheld"]
+
+
+def test_a_search_finds_what_is_shared_past_what_isnt(root, course, monkeypatch):
+    for n in range(30):
+        course.announcements.append({"id": 100 + n, "title": f"Eigenvalues {n}", "posted_at": iso(NOW), "message": "<p>eigenvalues</p>"})
+    synced(root, course)
+    with Engine(root) as e:  # (one of a course that is shared, found after all of those: only its text matches)
+        e.state.save_course(Course(2, "Physics", "PHYSICS 7B", "Fall 2026"))
+        e.state.save_documents(2, [Document(2, "page", "p", "Oscillations", None, {"body": "<p>modes and eigenvalues</p>"})])
+        e.state.commit()
+        e.reindex()
+    save_withheld(root / ".canvas" / "config.toml", things_of([], [1]))
+    searches: list[int] = []
+    real = finding.find
+    monkeypatch.setattr(finding, "find", lambda *a, **kw: searches.append(1) or real(*a, **kw))
+    got = ok(root, "search", query="eigenvalues", limit=5)
+    assert [r["title"] for r in got["results"]] == ["Oscillations"] and "some courses" in got["withheld"]
+    assert len(searches) == 1
 
 
 def other_ways(root: Path, path: str) -> list[str]:
