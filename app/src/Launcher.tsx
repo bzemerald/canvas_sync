@@ -174,8 +174,8 @@ export function Launcher() {
                 onValueChange={setQuery}
                 onMouseDown={dragPastText}
                 placeholder={tips.length
-                  ? t("Search your courses… e.g. {example}", { example: tips[ahead!.pick].query })
-                  : t("Search your courses… e.g. 221 mt, cs70 hw3 sol, final")}
+                  ? t("Search your courses… Try {example}", { example: tips[ahead!.pick].query })
+                  : t("Search your courses… Try 221 mt, cs70 hw3 sol, final")}
                 className="h-14 w-full bg-transparent text-lg text-fg outline-none placeholder:text-muted"
               />
               <CompletionGhost query={query} completion={completed} className="text-lg" />
