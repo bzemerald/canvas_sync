@@ -161,6 +161,9 @@ new version.
 - Pin to top keeps something first in its own list: an announcement, an assignment, a page, a recording,
   a post on Ed, a module, a grade, or a file or folder in its folder.
 - Add to overview, in the menu of whatever a course's overview can have a card for, puts it there.
+- A course that hides its list of pages has them synced all the same: its front page, and the pages
+  that it, announcements, assignments and other pages link to, with the files on them.
+- A link to a file that's gone from Canvas no longer has every sync say some things couldn't be read.
 
 ## 0.4.0 — 2026-11-15
 

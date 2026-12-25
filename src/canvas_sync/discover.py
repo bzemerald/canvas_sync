@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
+from urllib.parse import unquote
 
 import httpx
 
@@ -23,6 +24,8 @@ T = TypeVar("T")
 
 # Matches /courses/1/files/2, /api/v1/courses/1/files/2, /files/2, and (to reject) /users/1/files/2.
 FILE_REF = re.compile(r"(?:/(courses|users|groups)/(\d+))?/files/(\d+)")
+# Matches /courses/1/pages/week-1 (and /api/v1/..., and the older /courses/1/wiki/week-1).
+PAGE_REF = re.compile(r"/courses/(\d+)/(?:pages|wiki)/([^/?#\"'<>\s&]+)")
 
 ATTACHMENT_DIRS = {
     "page": "Pages",
@@ -57,6 +60,11 @@ def file_refs(html: str | None, course_id: int) -> list[int]:
         if not scope or (scope == "courses" and int(owner) == course_id):
             ids.append(int(file_id))
     return list(dict.fromkeys(ids))
+
+
+def page_refs(html: str | None, course_id: int) -> list[str]:
+    """The course's pages that some HTML links to, as the links have them."""
+    return list(dict.fromkeys(url for owner, url in PAGE_REF.findall(html or "") if int(owner) == course_id))
 
 
 def _folder_parts(full_name: str) -> tuple[str, ...]:
@@ -126,11 +134,25 @@ async def discover_course(client: CanvasClient, course: Course) -> CourseSnapsho
             elif kind == "Assignment" and item.get("content_id"):
                 assignment_modules[item["content_id"]].append(src)
 
-    # 3. HTML bodies. The pages list may be disabled while module pages still load.
+    # 3. HTML bodies. The pages list may be disabled while the pages themselves still load: then
+    #    they're found from the modules, the front page, and whatever links to them, pages included.
     page_urls = list(dict.fromkeys([p["url"] for p in pages if p.get("url")] + list(page_modules)))
-    bodies = await asyncio.gather(
-        *(fetch(f"page {u}", client.page(cid, u), None) for u in page_urls)
-    )
+    asking = [fetch(f"page {u}", client.page(cid, u), None) for u in page_urls]
+    unlisted = "pages" in snap.unavailable
+    if unlisted:
+        asking.append(fetch("front page", client.front_page(cid), None))
+    bodies = {p["url"]: p for p in await asyncio.gather(*asking) if p}
+    if unlisted:
+        asked = set(map(unquote, page_urls)) | set(bodies)
+        texts = [p.get("body") for p in bodies.values()] + [a.get("description") for a in assignments] \
+            + [a.get("message") for a in announcements] + [(syllabus or {}).get("syllabus_body")]
+        while linked := {unquote(u): u for text in texts for u in page_refs(text, cid) if unquote(u) not in asked}:
+            asked |= set(linked)
+            got = await asyncio.gather(*(fetch(f"page {u}", client.page(cid, u), None) for u in linked.values()))
+            found = {p["url"]: p for p in got if p and p["url"] not in bodies}  # (one renamed answers to its old name too)
+            asked |= set(found)
+            bodies |= found
+            texts = [p.get("body") for p in found.values()]
 
     def collect(kind: str, doc_id: Any, title: str, updated: str | None, html: str | None,
                 raw: dict[str, Any], also: Sequence[Source] = ()) -> None:
@@ -140,10 +162,9 @@ async def discover_course(client: CanvasClient, course: Course) -> CourseSnapsho
             refs[fid].append(Source("attachments", folder))
             refs[fid].extend(also)
 
-    for p in bodies:
-        if p:
-            collect("page", p["url"], p.get("title") or p["url"], p.get("updated_at"),
-                    p.get("body"), p, page_modules.get(p["url"], []))
+    for p in bodies.values():
+        collect("page", p["url"], p.get("title") or p["url"], p.get("updated_at"),
+                p.get("body"), p, page_modules.get(p["url"], []))
     for a in assignments:
         collect("assignment", a["id"], a.get("name") or str(a["id"]), a.get("updated_at"),
                 a.get("description"), a, assignment_modules.get(a["id"], []))
@@ -158,16 +179,12 @@ async def discover_course(client: CanvasClient, course: Course) -> CourseSnapsho
         collect("syllabus", cid, "Syllabus", None, syllabus["syllabus_body"],
                 {"syllabus_body": syllabus["syllabus_body"]})
 
-    # 4. Files we only know by id (Files tab hidden, or linked from HTML).
+    # 4. Files we only know by id (Files tab hidden, or linked from HTML). A link to one that's
+    #    gone, or not for you, says so every time: nothing to warn of.
     missing = [fid for fid in refs if fid not in snap.files]
-    if missing:
-        found = await asyncio.gather(*(_try_file(client, cid, fid) for fid in missing))
-        for d in found:
-            if d is not None:
-                snap.files[d["id"]] = RemoteFile.from_api(d, cid)
-        gone = sum(d is None for d in found)
-        if gone:
-            snap.warnings.append(f"{gone} linked file(s) are not accessible")
+    for d in await asyncio.gather(*(fetch(f"file {fid}", client.file(cid, fid), None) for fid in missing)):
+        if d is not None:
+            snap.files[d["id"]] = RemoteFile.from_api(d, cid)
 
     for fid, sources in refs.items():
         if fid in snap.files:
@@ -186,10 +203,3 @@ def _grades(course: dict[str, Any]) -> dict[str, Any]:
                 "final_score": e.get("computed_final_score"), "final_grade": e.get("computed_final_grade"),
             }
     return {}
-
-
-async def _try_file(client: CanvasClient, course_id: int, file_id: int) -> dict[str, Any] | None:
-    try:
-        return await client.file(course_id, file_id)
-    except (CanvasError, httpx.HTTPError):
-        return None

@@ -44,7 +44,9 @@ without the Canvas website or Finder.
     only the folders.
   - `finding.py`: the app's search of what things say (`find`: the index's, with misspellings
     taken for what's there, and by meaning when that's on).
-  - `discover.py`: finding files through modules and pages.
+  - `discover.py`: finding files through modules and pages; and pages, when a course hides its list
+    of them, through its front page and what links to them. (What Canvas refuses, a link to a file
+    that's gone say, is no warning: it would be one every sync. What couldn't be asked is.)
   - `ed.py`: Ed (edstem.org): its unofficial API (read-only; off until turned on in Settings, `ed`
     in `~/.config/canvas-sync/config.toml`). Signed in to by opening a course's Ed from Canvas
     (`sign_in`, an LTI launch: lti.py), which leaves a sign-in that lasts two weeks and is renewed

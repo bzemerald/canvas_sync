@@ -7,7 +7,7 @@ import os
 import pytest
 
 from canvas_sync import Engine, Kind
-from fake_canvas import COURSE, kinds, pull, set_config
+from fake_canvas import BASE, COURSE, kinds, pull, set_config
 
 MOD = f"{COURSE}/Modules/01 Week 1/lec1.pdf"
 FILES = f"{COURSE}/Files/Lectures/lec1.pdf"
@@ -138,6 +138,37 @@ def test_files_linked_from_a_module_page_land_in_that_module(root, fake):
     pull(root, fake)
     assert (root / COURSE / "Modules/01 Week 1/paper.pdf").read_bytes() == b"p"
     assert (root / COURSE / "Files/paper.pdf").is_symlink()
+
+
+def test_hidden_pages_tab_still_finds_pages_by_links(root, fake):
+    """From the front page and announcements, and from page to page; one that's gone, or another
+    course's, is left out, and one linked by its old name is there once."""
+    fake.pages_tab_hidden = True
+    fake.put(102, "paper.pdf", b"p", listed=False)
+    page = lambda url, body, **more: {"url": url, "title": url, "body": body, **more}  # noqa: E731
+    fake.pages = {
+        "home": page("home", '<a href="/courses/1/pages/week-1">1</a> <a href="/courses/2/pages/theirs">x</a>', front_page=True),
+        "week-1": page("week-1", f'<a href="{BASE}/courses/1/pages/week-2?module_item_id=3#top">2</a> <a href="/courses/1/pages/home">home</a>'),
+        "week-2": page("week-2", '<a href="/courses/1/files/102">paper</a> <a href="/courses/1/pages/gone">gone</a> <a href="/courses/1/pages/old-name">1</a>'),
+        "recording": page("recording", "<p>x</p>"),
+        "theirs": page("theirs", ""), "unlinked": page("unlinked", ""),
+    }
+    fake.pages["old-name"] = fake.pages["week-1"]
+    fake.announcements = [{"id": 5, "title": "Recording", "message": '<a href="/courses/1/pages/recording">here</a>'}]
+    plan = pull(root, fake)
+    assert plan.warnings == []
+    assert sorted(d.id for d in plan.snapshots[0].documents if d.kind == "page") == ["home", "recording", "week-1", "week-2"]
+    assert (root / COURSE / "Attachments/Pages/week-2/paper.pdf").read_bytes() == b"p"
+
+
+def test_a_dead_link_to_a_file_is_nothing_to_warn_of(root, fake):
+    """It would say so every sync. One that couldn't be asked for now does, and isn't taken for deleted."""
+    fake.put(102, "paper.pdf", b"p", listed=False)
+    fake.announcements = [{"id": 5, "title": "HW", "message": '<a href="/courses/1/files/102">a</a> <a href="/courses/1/files/999">b</a>'}]
+    assert pull(root, fake).warnings == []
+    fake.broken_files = {102}
+    plan = pull(root, fake)
+    assert [w.split(":")[1].strip() for w in plan.warnings] == ["file 102"] and plan.actions == []
 
 
 def test_rules_relocate_files(root, fake):

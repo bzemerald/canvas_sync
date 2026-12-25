@@ -282,6 +282,9 @@ class CanvasClient:
     async def page(self, course_id: int, url: str) -> dict[str, Any]:
         return await self.get(f"/api/v1/courses/{course_id}/pages/{url}")
 
+    async def front_page(self, course_id: int) -> dict[str, Any]:
+        return await self.get(f"/api/v1/courses/{course_id}/front_page")
+
     async def assignments(self, course_id: int) -> list[dict[str, Any]]:
         # With your submission: whether you handed it in, and its grade once posted.
         return await self.get_all(f"/api/v1/courses/{course_id}/assignments", {"include[]": ["submission"]})

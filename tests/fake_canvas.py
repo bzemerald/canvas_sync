@@ -26,6 +26,8 @@ class FakeCanvas:
         self.assignments: list[dict] = []
         self.announcements: list[dict] = []
         self.files_tab_hidden = False
+        self.pages_tab_hidden = False  # the list of pages is refused; each still answers
+        self.broken_files: set[int] = set()  # asked for by id, a failure (not a refusal)
         self.media: dict[str, tuple[bytes, str]] = {}  # other paths: (body, content type)
         self.modules_status = 200  # e.g. 400 (a failure) or 404 (modules turned off)
         self.tabs: list[dict] | None = None  # None: the tabs endpoint 404s
@@ -118,12 +120,18 @@ class FakeCanvas:
         if path in self.media:
             body, ctype = self.media[path]
             return httpx.Response(200, content=body, headers={"content-type": ctype})
+        if path == "/api/v1/courses/1/pages" and self.pages_tab_hidden:
+            return httpx.Response(404, json={"message": "That page has been disabled for this course"})
+        if path == "/api/v1/courses/1/front_page" and (front := next((p for p in self.pages.values() if p.get("front_page")), None)):
+            return httpx.Response(200, json=front)
         if path in routes:
             return httpx.Response(200, json=routes[path]())
         if path == "/api/v1/courses/1/files":
             if self.files_tab_hidden:
                 return httpx.Response(403, json={"errors": [{"message": "unauthorized"}]})
             return httpx.Response(200, json=[public(f) for f in self.files.values() if not f.get("_unlisted")])
+        if (m := re.fullmatch(r"/api/v1/courses/1/files/(\d+)", path)) and int(m[1]) in self.broken_files:
+            return httpx.Response(400, json={"errors": [{"message": "nope"}]})
         if (m := re.fullmatch(r"/api/v1/courses/1/files/(\d+)", path)) and int(m[1]) in self.files:
             return httpx.Response(200, json=public(self.files[int(m[1])]))
         if (m := re.fullmatch(r"/api/v1/courses/1/pages/(.+)", path)) and m[1] in self.pages:
