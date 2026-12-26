@@ -16,7 +16,7 @@ describe("noteItems", () => {
 describe("releases", () => {
   it("are the versions, newest first, without Unreleased", () => {
     const text = "# Changelog\n\nAbout it.\n\n## Unreleased\n\n- Soon.\n\n## 0.4.0 — 2026-11-15\n\n- One\n  line.\n- Two.\n\n## 0.3.0\n- Old.\n";
-    expect(releases(text)).toEqual([
+    expect(releases(text, "0.4.0")).toEqual([
       { version: "0.4.0", date: "2026-11-15", items: ["One line.", "Two."] },
       { version: "0.3.0", date: "", items: ["Old."] },
     ]);
