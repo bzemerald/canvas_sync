@@ -5,13 +5,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { useSyncExternalStore } from "react";
-import { noteItems } from "./changelog";
+import { type NotePart, noteParts } from "./changelog";
 
 export type UpdateState =
   | { phase: "idle" }
   | { phase: "checking" }
   | { phase: "latest" } // checked, nothing newer
-  | { phase: "available"; version: string; notes: string[] } // notes: what's new in it, an item each
+  | { phase: "available"; version: string; notes: NotePart[] } // notes: what's new in it
   | { phase: "downloading"; version: string; progress: number | null } // 0..1, null: size unknown
   | { phase: "installing"; version: string }
   | { phase: "failed"; error: string; version?: string };
@@ -37,7 +37,7 @@ export async function checkForUpdate(quiet = false) {
   if (!quiet) set({ phase: "checking" });
   try {
     found = await check();
-    set(found ? { phase: "available", version: found.version, notes: noteItems(found.body) } : { phase: "latest" });
+    set(found ? { phase: "available", version: found.version, notes: noteParts(found.body) } : { phase: "latest" });
   } catch (e) {
     set(quiet ? before : { phase: "failed", error: String(e) });
   }

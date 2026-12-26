@@ -4,21 +4,35 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState } from "react";
 import changelog from "../../../CHANGELOG.md?raw";
 import { version as running } from "../../package.json";
+import { t } from "./i18n";
 
-export type Release = { version: string; date: string; items: string[] };
+export type NotePart = { name: string; items: string[] };
+export type Release = { version: string; date: string; parts: NotePart[] };
 
-/** A version's notes ("- " items, wrapped lines indented) as items: CHANGELOG.md's, or a release's
- * (its part of CHANGELOG.md, which Check for updates finds). */
-export function noteItems(body: string | undefined): string[] {
-  const items: string[] = [];
+/** A version's notes ("- " items, wrapped lines indented) by part ("### Added"; "" for items under
+ * none, as older versions have them): CHANGELOG.md's, or a release's (its part of CHANGELOG.md,
+ * which Check for updates finds). */
+export function noteParts(body: string | undefined): NotePart[] {
+  const parts: NotePart[] = [];
+  let part: NotePart = { name: "", items: [] };
   for (const line of (body ?? "").split(/\r?\n/)) {
     const text = line.trim();
     if (!text) continue;
-    if (/^\s/.test(line) && items.length) items[items.length - 1] += " " + text;
-    else items.push(text.replace(/^[-*]\s+/, ""));
+    const heading = /^### (.+)/.exec(text);
+    if (heading) {
+      part = { name: heading[1], items: [] };
+      continue;
+    }
+    if (!part.items.length) parts.push(part);
+    if (/^\s/.test(line) && part.items.length) part.items[part.items.length - 1] += " " + text;
+    else part.items.push(text.replace(/^[-*]\s+/, ""));
   }
-  return items;
+  return parts;
 }
+
+/** What a part is called in the app's language (one it doesn't know: as written). */
+export const partName = (name: string) =>
+  ({ Added: t("Added@@changes"), Changed: t("Changed@@changes"), Fixed: t("Fixed@@changes") })[name] ?? name;
 
 /** The released versions, newest first ("## 0.4.0 — 2026-11-15"; not what's before the
  * first). Unreleased is only there in a beta, as the beta's own. */
@@ -26,11 +40,11 @@ export function releases(text: string = changelog, version: string = running): R
   return text.split(/^## /m).slice(1).flatMap((part) => {
     const [heading, ...body] = part.split(/\r?\n/);
     if (/^Unreleased\s*$/.test(heading)) {
-      const items = version.includes("-") ? noteItems(body.join("\n")) : [];
-      return items.length ? [{ version, date: "", items }] : [];
+      const parts = version.includes("-") ? noteParts(body.join("\n")) : [];
+      return parts.length ? [{ version, date: "", parts }] : [];
     }
     const m = /^(\d+\.\d+\.\d+)(?:\s+—\s+(\S+))?/.exec(heading.trim());
-    return m ? [{ version: m[1], date: m[2] ?? "", items: noteItems(body.join("\n")) }] : [];
+    return m ? [{ version: m[1], date: m[2] ?? "", parts: noteParts(body.join("\n")) }] : [];
   });
 }
 

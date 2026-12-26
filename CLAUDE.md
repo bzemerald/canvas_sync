@@ -20,8 +20,9 @@ without the Canvas website or Finder.
   don't ask the user to choose.
 - Requests come as numbered batches. Do them all, check each one in the running app, then
   report per item in Chinese, with the commit for each.
-- What changes for users goes in `CHANGELOG.md`'s `## Unreleased`, in the same commit: a line
-  each, in English, written like a commit subject. Not refactors, tests, or the repo's own docs.
+- What changes for users goes in `CHANGELOG.md`'s `## Unreleased`, in the same commit, under
+  `### Added`, `### Changed` or `### Fixed`: one sentence each, in English, written like a commit
+  subject, without how it works; what's about the same thing is one entry. Not refactors, tests, or the repo's own docs.
 
 ## Git
 

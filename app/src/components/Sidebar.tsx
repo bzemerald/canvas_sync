@@ -3,7 +3,7 @@
 import { ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
 import type { Course, SidebarOrder, SyncState } from "../lib/api";
-import { useUpdated } from "../lib/changelog";
+import { partName, useUpdated } from "../lib/changelog";
 import { shortDate } from "../lib/dates";
 import { edSaying, fileSaying, gradescopeSaying, syncSaying } from "../lib/errors";
 import { locale, t, tn } from "../lib/i18n";
@@ -307,7 +307,7 @@ export function UpdateNotice() {
       : t("Installing, restarting soon…");
   return (
     <button onClick={() => void installUpdate()} disabled={update.phase !== "available"}
-      title={update.phase === "available" && update.notes.length ? update.notes.map((n) => `• ${n}`).join("\n") : undefined}
+      title={update.phase === "available" && update.notes.length ? update.notes.map((p) => [...(p.name ? [partName(p.name)] : []), ...p.items.map((n) => `• ${n}`)].join("\n")).join("\n\n") : undefined}
       className="mb-1 w-full rounded-md bg-selected px-2.5 py-1.5 text-left text-xs text-accent hover:opacity-90 disabled:opacity-80">
       {label}
     </button>

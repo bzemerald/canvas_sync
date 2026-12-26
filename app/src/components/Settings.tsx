@@ -23,6 +23,7 @@ import { checkForUpdate, installUpdate, useUpdate } from "../lib/update";
 import { useRemembered } from "../lib/useLoaded";
 import { BrandIcon, brandOf, type Brand } from "./BrandIcon";
 import { AssistantButtons, AssistantLinked, AssistantNotes, CourseSwitches, PermissionSwitches, useAccess, useAssistants } from "./Assistants";
+import { partName } from "../lib/changelog";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChooseCourses } from "./ChooseCourses";
 import { Button, Dialog } from "./Dialog";
@@ -581,7 +582,12 @@ function VersionRow() {
         {available && (
           <span className="mt-1.5 block text-fg-soft">
             {t("What's new in {v}:", { v: available.version })}
-            {available.notes.map((n, i) => <span key={i} className="mt-0.5 flex gap-1.5"><span>•</span><span>{n}</span></span>)}
+            {available.notes.map((p) => (
+              <span key={p.name} className="block">
+                {p.name && <span className="mt-1.5 block font-medium">{partName(p.name)}</span>}
+                {p.items.map((n, i) => <span key={i} className="mt-0.5 flex gap-1.5"><span>•</span><span>{n}</span></span>)}
+              </span>
+            ))}
           </span>
         )}
       </>
