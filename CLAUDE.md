@@ -239,7 +239,9 @@ without the Canvas website or Finder.
   CHANGELOG.md's Unreleased as it (refusing an empty one), commits and tags; pushing the tag runs
   `.github/workflows/release.yml` (Mac and Windows, a draft release with `latest.json`; its notes
   are the version's part of CHANGELOG.md, `scripts/changelog.mjs`, and the app shows them with
-  the update); publishing the draft is what Check for updates sees. Updates are signed with
+  the update); publishing the draft is what Check for updates sees. A beta is the same with `0.5.0-beta.1`:
+  Unreleased is its notes and stays as it is, and GitHub has it as a pre-release, which Check for
+  updates doesn't see (from a beta, it finds the version itself, not the next beta). Updates are signed with
   `~/.tauri/canvas-sync.key` (the GitHub secret `TAURI_SIGNING_PRIVATE_KEY`); its public half
   is in tauri.conf.json, so a lost key means apps already out can't update.
 - Running the app: `npm run tauri dev` in `app/`. It's usually already running in the user's

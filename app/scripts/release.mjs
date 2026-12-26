@@ -1,6 +1,9 @@
 // Starts a release: writes the version everywhere it's kept, dates CHANGELOG.md's Unreleased as
 // this version (its notes; there must be some), commits, and tags v<version>.
 //   npm run release -- 0.2.0
+//   npm run release -- 0.2.0-beta.1   a beta: its notes are Unreleased, which stays as it is, for
+//                                     the version itself; GitHub has it as a pre-release, which
+//                                     the apps' Check for updates doesn't see
 // Pushing the tag (git push origin main v0.2.0) is what builds it: .github/workflows/release.yml
 // makes the Mac and Windows apps and a draft release on GitHub; publishing that draft is what
 // the apps' Check for updates sees.
@@ -8,12 +11,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHANGELOG, dated, notes } from "./changelog.mjs";
+import { CHANGELOG, dated, isBeta, notes } from "./changelog.mjs";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const version = process.argv[2]?.replace(/^v/, "");
-if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
-  console.error("usage: npm run release -- <major.minor.patch>");
+if (!version || !/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(version)) {
+  console.error("usage: npm run release -- <major.minor.patch>[-beta.<n>]");
   process.exit(1);
 }
 const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
@@ -26,7 +29,8 @@ if (git("tag", "--list", `v${version}`)) {
   process.exit(1);
 }
 
-// What's new in it: Unreleased, which becomes the version's part (the release's notes).
+// What's new in it: Unreleased, which becomes the version's part (the release's notes); a beta
+// leaves it.
 const changelog = readFileSync(CHANGELOG, "utf8");
 if (!notes(changelog, "Unreleased")) {
   console.error("CHANGELOG.md's Unreleased is empty: write what changed first");
@@ -49,7 +53,7 @@ const files = [
 ];
 // Every file is changed in memory first: one without its version stops the release before
 // anything is written.
-const changed = new Map([[CHANGELOG, dated(changelog, version, today)]]);
+const changed = new Map(isBeta(version) ? [] : [[CHANGELOG, dated(changelog, version, today)]]);
 for (const [file, pattern] of files) {
   const path = join(repo, file);
   const text = changed.get(path) ?? readFileSync(path, "utf8");

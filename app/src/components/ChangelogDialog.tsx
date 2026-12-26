@@ -1,4 +1,4 @@
-import { releases } from "../lib/changelog";
+import { newer, releases } from "../lib/changelog";
 import { t } from "../lib/i18n";
 import { Dialog } from "./Dialog";
 
@@ -6,7 +6,7 @@ import { Dialog } from "./Dialog";
  * it is marked new. */
 export function ChangelogDialog({ since, onClose }: { since?: string; onClose: () => void }) {
   const all = releases();
-  const fresh = since ? all.findIndex((r) => r.version === since) : 0; // (how many are new)
+  const fresh = since ? all.filter((r) => newer(r.version, since)).length : 0; // (how many are new)
   return (
     <Dialog title={t("Changelog")} onClose={onClose}>
       <div className="max-h-[60vh] space-y-4 overflow-y-auto pb-3">

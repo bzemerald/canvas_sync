@@ -1,10 +1,14 @@
 // CHANGELOG.md's parts: a version's notes (its "## <version>" part), and Unreleased dated as a
 // version (by release.mjs).
-//   node app/scripts/changelog.mjs 0.4.0   prints that version's notes (the release workflow's)
+//   node app/scripts/changelog.mjs 0.4.0   prints that version's notes (the release workflow's);
+//   a beta's (0.5.0-beta.1) are Unreleased
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const CHANGELOG = fileURLToPath(new URL("../../CHANGELOG.md", import.meta.url));
+
+/** Whether a version is a beta (0.5.0-beta.1). */
+export const isBeta = (version) => version.includes("-beta.");
 
 /** What's under "## <name>" (a version, or "Unreleased"), up to the next "## "; null: no such part. */
 export function notes(text, name) {
@@ -23,7 +27,7 @@ export function dated(text, version, date) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const version = process.argv[2]?.replace(/^v/, "");
-  const found = version && notes(readFileSync(CHANGELOG, "utf8"), version);
+  const found = version && notes(readFileSync(CHANGELOG, "utf8"), isBeta(version) ? "Unreleased" : version);
   if (!found) {
     console.error(`CHANGELOG.md has no notes for ${version ?? "(no version given)"}`);
     process.exit(1);

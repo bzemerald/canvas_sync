@@ -3,6 +3,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState } from "react";
 import changelog from "../../../CHANGELOG.md?raw";
+import { version as running } from "../../package.json";
 
 export type Release = { version: string; date: string; items: string[] };
 
@@ -19,20 +20,28 @@ export function noteItems(body: string | undefined): string[] {
   return items;
 }
 
-/** The released versions, newest first ("## 0.4.0 — 2026-11-15"; not Unreleased, nor what's
- * before the first). */
-export function releases(text: string = changelog): Release[] {
+/** The released versions, newest first ("## 0.4.0 — 2026-11-15"; not what's before the
+ * first). Unreleased is only there in a beta, as the beta's own. */
+export function releases(text: string = changelog, version: string = running): Release[] {
   return text.split(/^## /m).slice(1).flatMap((part) => {
     const [heading, ...body] = part.split(/\r?\n/);
+    if (/^Unreleased\s*$/.test(heading)) {
+      const items = version.includes("-") ? noteItems(body.join("\n")) : [];
+      return items.length ? [{ version, date: "", items }] : [];
+    }
     const m = /^(\d+\.\d+\.\d+)(?:\s+—\s+(\S+))?/.exec(heading.trim());
     return m ? [{ version: m[1], date: m[2] ?? "", items: noteItems(body.join("\n")) }] : [];
   });
 }
 
-/** Whether version a comes after b (both "major.minor.patch"). */
+/** Whether version a comes after b ("major.minor.patch", or a beta of it, "0.5.0-beta.1", which
+ * comes before it). */
 export function newer(a: string, b: string): boolean {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  const [x, y] = [a, b].map((v) => {
+    const [numbers, beta] = v.split("-beta.");
+    return [...numbers.split(".").map(Number), beta === undefined ? Infinity : Number(beta)];
+  });
+  for (let i = 0; i < 4; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   return false;
 }
 
