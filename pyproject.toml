@@ -1,6 +1,6 @@
 [project]
 name = "canvas-sync"
-version = "0.5.0-beta.1"
+version = "1.0.0-beta.1"
 description = "Mirror Canvas LMS course files into a local folder, git-pull style."
 requires-python = ">=3.11"
 dependencies = [
